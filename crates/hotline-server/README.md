@@ -5,6 +5,8 @@ gives each one a `Session`. A second listener on the next port takes
 the `HTXF` file transfers. The application supplies the storage
 through traits, so this crate keeps no data of its own.
 
+This crate is unstable. Each 0.x minor release can break its API.
+
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 
 ## Example

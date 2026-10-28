@@ -5,6 +5,8 @@ decodes transactions, fields, the handshakes, and the `HTXF` file
 transfer framing. It has no I/O and no async, so you can use it in a
 dissector, a fuzzer, or a synchronous program.
 
+This crate is unstable. Each 0.x minor release can break its API.
+
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 
 ## Example

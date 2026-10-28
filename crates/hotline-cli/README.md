@@ -3,6 +3,9 @@
 `hlc`, a terminal [Hotline] client. It runs [`hotline-client`] in a
 [ratatui] interface.
 
+This crate is unstable. Each 0.x minor release can change its
+options, its settings file, and its `.hpf` partial download files.
+
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 [`hotline-client`]: https://crates.io/crates/hotline-client
 [ratatui]: https://ratatui.rs

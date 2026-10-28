@@ -6,6 +6,8 @@ A [`tokio_util`] codec that frames [Hotline] transactions.
 `tokio_util::codec::Framed` to get a `Stream` of transactions and a
 `Sink` for them. The codec handles TCP fragmentation.
 
+This crate is unstable. Each 0.x minor release can break its API.
+
 [`tokio_util`]: https://docs.rs/tokio-util
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 [`hotline-proto`]: https://crates.io/crates/hotline-proto

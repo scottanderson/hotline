@@ -5,6 +5,8 @@ does the `TRTP` handshake, and logs in. Each request returns the
 server's reply. The server's pushes, such as chat and user changes,
 come through a channel.
 
+This crate is unstable. Each 0.x minor release can break its API.
+
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 
 ## Example

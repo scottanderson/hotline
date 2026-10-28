@@ -3,6 +3,9 @@
 `hls`, a [Hotline] server. It runs [`hotline-server`] with its data on
 disk.
 
+This crate is unstable. Each 0.x minor release can change its
+options and its data files.
+
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 [`hotline-server`]: https://crates.io/crates/hotline-server
 

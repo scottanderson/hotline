@@ -22,6 +22,9 @@ protocol reference.
 
 ## Status
 
+Every crate is unstable. Each 0.x minor release can break an API, an
+option, or a data file format.
+
 These parts work end to end:
 
 * Transaction framing, field encoding, and the handshake.

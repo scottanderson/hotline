@@ -5,6 +5,8 @@ server list over TCP. A server sends a beacon to a tracker over UDP to
 stay in the list. This crate encodes and decodes those messages. It has
 no I/O.
 
+This crate is unstable. Each 0.x minor release can break its API.
+
 [Hotline]: https://en.wikipedia.org/wiki/Hotline_Communications
 
 ## Example
