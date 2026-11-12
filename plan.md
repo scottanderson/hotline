@@ -156,6 +156,13 @@ works this way.
   of 0 is empty, openline adds an article with ID 0 instead, and
   replies with an error. `hls` adds nothing and replies with an error
   (`Silent::NoArticleId`).
+- **A port past 65535 is an error.** openline adds 1, 2, and 3 to its
+  `Uint16` base port for the file transfer port and the two HTTP
+  tunnel ports, so a sum past 65535 wraps. Its Options window refuses
+  a base port of 65535, but `ReadPrefs` reads any value. On Linux, a
+  wrapped port 0 binds a random port, and port 1 needs root. `hls`
+  refuses to start when the file transfer port, or a tunnel port that
+  it opens, is past 65535.
 - **A zero uploaded type reads as the type for the name.** openline's
   Mac `_FSSetFlatFileInfo` stores the `INFO` fork's type and creator as
   they are, also a zero type. `hls` stores them too, but a stored zero
