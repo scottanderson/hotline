@@ -67,6 +67,14 @@ works this way.
   Without the drain, unread client data makes the close a reset, and
   the client can lose the notice. A full queue drops the notice. A
   disconnect with no notice drops the queue at once, as openline does.
+- **A file request checks each name of its path for a drop box.** For
+  a user without `VIEW_DROP_BOXES`, openline checks only some names
+  (`HotlineServTrans.cp`). Its file list checks the listed folder's own
+  name, so a folder inside a drop box lists in full. Its file download
+  does not check the name of the file. Its get info, new folder, and
+  comments check nothing. In `hls`, a file list, a download, get info,
+  a new folder, a rename, and the comments check the item's name and
+  each folder of its path, as mhxd's `check_dropbox` (`files.c`) does.
 - **Move and alias check drop boxes.** openline's `ProcessTran_MoveFile`
   and `ProcessTran_MakeFileAlias` check no drop box. A user who knows a
   name can move a file out of a drop box, or alias it, and then
@@ -129,6 +137,12 @@ works this way.
   `-`. `hls` cuts a name at 255 UTF-8 bytes, at a character boundary.
   It also maps the name of a new alias, which openline's
   `ProcessTran_MakeFileAlias` does not.
+- **Accounts have mhxd's extra privileges.** openline has none of
+  them. `AccessExtra` holds each one, such as `USER_GETLIST` for
+  `myTran_GetUserNameList` (300), `CHAT_PRIVATE` for the private chat
+  requests, and `MSG_OVERRIDE`, which sends a message without
+  `myAcc_SendMessage`. A new account gets mhxd's defaults, so it can
+  do what an openline account can do.
 - **The client info text lists each transfer.** openline's
   `ProcessTran_GetClientInfoText` stops a section of the transfer list
   when less than 40 of its 512 bytes are free, and keeps at most 1024
@@ -251,19 +265,6 @@ works this way.
   (`CMyTracker::RemoveSelectedItem` in `HotlineTracker.cp`). `hlc` asks
   first, as for a file, an account, or news, and removes the bookmark
   from the settings file.
-
-## Openline vs. mhxd divergences (resolved)
-
-Where openline and mhxd disagree, this server matched mhxd in every case
-found so far: chat room password/invite gating, chat subject checks, chat
-invite reply behavior, dropbox path substring matching, login case
-folding, the `USER_GETLIST` access check,
-`AccessExtra::CHAT_PRIVATE` gating chat-room membership opcodes, and
-`AccessExtra::MSG_OVERRIDE` as an alternative to `Access::SEND_MESSAGE`.
-One exception: `on_invite_new_chat`'s invite-target handling matched neither and
-was fixed toward openline's shape (loop over every `Uid`, one shared room,
-skip undeliverable targets), since that fits this server's existing
-one-shared-room model.
 
 ## Backlog, in priority order
 
