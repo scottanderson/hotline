@@ -47,7 +47,7 @@ use crate::state::download_queue::{DownloadQueue, Limits, QueueUpdate};
 use crate::state::progress::RunningTransfers;
 use crate::state::recipient::{self, Recipient};
 use crate::state::{
-    AccessUpdate, Connection, ConsoleUpdate, NotReplaced, PendingTransfer, ProgressGuard,
+    AccessUpdate, Connection, ConsoleUpdate, HtxfMiss, NotReplaced, PendingTransfer, ProgressGuard,
     RecipientMessage, ReplacedAccount, TransferDirection, TransferKind, TransferProgress,
     TransferRef, TransferReport, UserEntry, dropbox_access, dropbox_blocked, is_dropbox_name,
     upload_destination_access,
@@ -1127,17 +1127,25 @@ impl SharedState {
     }
 
     /// Like [`Self::take_transfer`], but only if an `HTXF` header of
-    /// `transfer_type` finds the transfer. Otherwise the transfer stays.
+    /// `transfer_type` from `peer_ip` finds the transfer. Otherwise the
+    /// transfer stays.
     pub(crate) async fn take_htxf_transfer(
         &self,
         reference: TransferRef,
         transfer_type: HtxfType,
-    ) -> Option<PendingTransfer> {
+        peer_ip: IpAddr,
+    ) -> Result<PendingTransfer, HtxfMiss> {
         let mut transfers = self.transfers.write().await;
-        transfers
+        let transfer = transfers
             .get(&reference)
-            .filter(|transfer| transfer.accepts(transfer_type))?;
-        transfers.remove(&reference)
+            .filter(|transfer| transfer.accepts(transfer_type))
+            .ok_or(HtxfMiss::NotFound)?;
+        if transfer.client_ip != peer_ip {
+            return Err(HtxfMiss::WrongAddress {
+                expected: transfer.client_ip,
+            });
+        }
+        transfers.remove(&reference).ok_or(HtxfMiss::NotFound)
     }
 
     /// Track `reference`'s progress until the guard drops. `None` for a banner.

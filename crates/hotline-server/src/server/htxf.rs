@@ -18,8 +18,8 @@ use crate::file::{FileProvider, FileRequester};
 use crate::server::counting_stream::CountingStream;
 use crate::server::idle_stream::IdleStream;
 use crate::state::{
-    FileTransfer, FolderTransfer, PendingTransfer, ProgressGuard, SharedState, TransferDirection,
-    TransferKind, TransferRef, TransferTarget,
+    FileTransfer, FolderTransfer, HtxfMiss, PendingTransfer, ProgressGuard, SharedState,
+    TransferDirection, TransferKind, TransferRef, TransferTarget,
 };
 
 /// Time a new `HTXF` connection may take to send its header.
@@ -74,18 +74,20 @@ async fn handle_htxf_connection(
     let header = HtxfHeader::decode(&header_buf)?;
 
     let reference = TransferRef(header.reference);
-    let Some(transfer) = state
-        .take_htxf_transfer(reference, header.transfer_type)
+    let transfer = match state
+        .take_htxf_transfer(reference, header.transfer_type, peer.ip())
         .await
-    else {
-        tracing::debug!(%peer, reference = header.reference, transfer_type = ?header.transfer_type, "htxf: no pending transfer of this type for reference");
-        return Ok(());
+    {
+        Ok(transfer) => transfer,
+        Err(HtxfMiss::NotFound) => {
+            tracing::debug!(%peer, reference = header.reference, transfer_type = ?header.transfer_type, "htxf: no pending transfer of this type for reference");
+            return Ok(());
+        }
+        Err(HtxfMiss::WrongAddress { expected }) => {
+            tracing::debug!(%peer, %expected, "htxf: connection from wrong address for reference");
+            return Ok(());
+        }
     };
-    if transfer.client_ip != peer.ip() {
-        tracing::debug!(%peer, expected = %transfer.client_ip, "htxf: connection from wrong address for reference");
-        state.release_download_slot(reference).await;
-        return Ok(());
-    }
 
     let progress = state.start_progress(reference, &transfer);
     if transfer.direction == TransferDirection::Get
@@ -1067,9 +1069,8 @@ mod tests {
         assert_eq!(buf, b"hello there");
     }
 
-    /// A wrong-address connection still frees the download's slot.
     #[tokio::test]
-    async fn htxf_connection_from_the_wrong_address_releases_the_download_slot() {
+    async fn htxf_connection_from_the_wrong_address_leaves_the_transfer() {
         let files = InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hello");
         let state = state_with_files(files);
@@ -1115,7 +1116,7 @@ mod tests {
             .await
             .unwrap();
 
-        // `held`'s slot is free, so a second download starts active.
+        // `held` keeps its slot, so a second download waits.
         let second = state
             .register_transfer(PendingTransfer {
                 kind: TransferKind::File(FileTransfer {
@@ -1138,7 +1139,21 @@ mod tests {
                 user_id: 2,
             })
             .await;
-        assert_eq!(state.admit_download(second, 2).await, 0);
+        assert_eq!(state.admit_download(second, 2).await, 1);
+        let owner = "10.0.0.1".parse().unwrap();
+        assert_eq!(
+            state
+                .take_htxf_transfer(held, HtxfType::File, "10.0.0.2".parse().unwrap())
+                .await
+                .err(),
+            Some(HtxfMiss::WrongAddress { expected: owner })
+        );
+        assert!(
+            state
+                .take_htxf_transfer(held, HtxfType::File, owner)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

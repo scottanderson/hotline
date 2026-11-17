@@ -133,6 +133,13 @@ divergence below that names a `Silent` case works this way.
 - **An `HTXF` connection must send its header within 60 seconds.**
   openline has no such timer. Without it, silent sockets on the transfer
   port, which the connection limits do not cover, stayed open forever.
+- **An `HTXF` connection must come from the address of its session.**
+  openline finds a transfer by its reference number only
+  (`GetDownloadByRefNum` and the others in `HotlineServ.cp`), so a
+  connection from any address takes it. `hls` gives a transfer only to
+  a connection from the address of the session that asked for it. A
+  connection from another address gets nothing, and the transfer stays
+  for its owner.
 - **Connection limits count from accept.** openline counts a
   connection against `nMaxConnectionsIP` only after its handshake, and
   it closes an over-limit connection after it accepts the handshake.
