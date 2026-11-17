@@ -5,7 +5,6 @@ use std::fmt;
 use std::num::{NonZeroU16, TryFromIntError};
 #[cfg(feature = "locale")]
 use std::sync::OnceLock;
-use std::time::SystemTime;
 
 #[cfg(feature = "chrono")]
 use chrono::{DateTime, Datelike, Days, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
@@ -37,7 +36,7 @@ pub struct HlDate {
     clippy::arithmetic_side_effects,
     reason = "each caller passes a year far inside the safe range"
 )]
-pub const fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+const fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -50,11 +49,12 @@ pub const fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 /// Inverse of [`days_from_civil`]: proleptic Gregorian `(year, month,
 /// day)` for days since 1970-01-01. Each step stays inside `i64` for a
 /// year within ±10¹².
+#[cfg(any(test, not(feature = "locale")))]
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "each caller passes days far inside the safe range"
 )]
-pub const fn civil_from_days(z: i64) -> (i64, u32, u32) {
+const fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = z - era * 146097;
@@ -66,26 +66,6 @@ pub const fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let y = if m <= 2 { y + 1 } else { y };
     (y, m, d)
-}
-
-impl From<SystemTime> for HlDate {
-    /// The UTC date and time of `time`. A time before 1970 gives 1970.
-    fn from(time: SystemTime) -> Self {
-        let since_epoch = time
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let secs = since_epoch.as_secs();
-        let days = (secs / 86400) as i64;
-        let (year, _month, _day) = civil_from_days(days);
-        let days_since_jan1 = days.saturating_sub(days_from_civil(year, 1, 1));
-        Self {
-            year: year as u16,
-            milliseconds: since_epoch.subsec_millis() as u16,
-            seconds: (days_since_jan1 as u32)
-                .saturating_mul(86400)
-                .saturating_add((secs % 86400) as u32),
-        }
-    }
 }
 
 impl HlDate {
@@ -378,19 +358,5 @@ mod tests {
     fn epoch_is_1970_01_01() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(days_from_civil(1970, 1, 1), 0);
-    }
-
-    #[test]
-    fn from_system_time_counts_seconds_from_january_1() {
-        // 2024-03-01 00:00:01.5 UTC, 60 days into the leap year.
-        let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(1_709_251_201_500);
-        assert_eq!(
-            HlDate::from(time),
-            HlDate {
-                year: 2024,
-                milliseconds: 500,
-                seconds: 60 * 86400 + 1,
-            }
-        );
     }
 }

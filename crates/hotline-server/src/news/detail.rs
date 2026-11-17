@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use hotline_proto::types::HlDate;
+use chrono::{DateTime, Utc};
 
 use crate::news::NewsArticleView;
 
@@ -15,7 +15,7 @@ pub struct NewsArticleDetail {
     /// The name of the user who posted it.
     pub poster: Box<str>,
     /// When it was posted.
-    pub date: HlDate,
+    pub date: DateTime<Utc>,
     /// The preceding sibling's article ID, or `0` if it's the first.
     pub prev_id: u32,
     /// The following sibling's article ID, or `0` if it's the last.

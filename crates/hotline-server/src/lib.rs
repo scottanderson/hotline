@@ -27,6 +27,7 @@ mod banner;
 mod bitflags_serde;
 mod chat_room;
 mod console;
+mod date;
 mod error;
 mod file;
 mod flood;
@@ -60,9 +61,7 @@ pub use news::{
     FlatNewsProvider, HLNZ_MAGIC, InMemoryNewsProvider, NewsArticle, NewsArticleDetail, NewsBundle,
     NewsCategory, NewsItemKind, NewsListKind, PostError, ThreadedNewsProvider,
 };
-pub use policy::{
-    ChatRooms, OpenlinePolicy, ServerPolicy, Silent, TakenLogin, TextLimits, TimeZone,
-};
+pub use policy::{ChatRooms, OpenlinePolicy, ServerPolicy, Silent, TakenLogin, TextLimits};
 pub use providers::Providers;
 pub use server::{
     DEFAULT_LOGIN_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,

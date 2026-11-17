@@ -554,7 +554,7 @@ impl Session {
             .file_comment(&*store, requester, &dir, &name, self.access)
             .await?;
         let times = store.times(requester, &dir, &name).await;
-        let date = |time: Option<SystemTime>| state.wire_date(time).encode().to_vec();
+        let date = |time: Option<SystemTime>| state.file_date(time).encode().to_vec();
         let mut fields = if info.is_folder() {
             vec![
                 Field::string(FieldId::FileTypeString, "Folder"),

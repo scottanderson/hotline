@@ -11,7 +11,7 @@ keywords.workspace = true
 categories = ["network-programming", "asynchronous"]
 
 [dependencies]
-hotline-proto = { workspace = true }
+hotline-proto = { workspace = true, features = ["chrono"] }
 hotline-codec = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }

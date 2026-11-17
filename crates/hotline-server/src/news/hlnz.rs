@@ -9,7 +9,6 @@ use uuid::Uuid;
 
 use crate::news::category::MAX_REPLY_CHAIN_LEN;
 use crate::news::{NewsArticle, NewsCategory, body_from_wire};
-use crate::policy::to_utc;
 
 /// The file's type code and first four bytes.
 pub const HLNZ_MAGIC: &[u8; 4] = b"HLNZ";
@@ -115,8 +114,9 @@ impl ItemBlock {
 }
 
 /// A walk over one file's article tree.
-struct Reader<'a> {
+struct Reader<'a, Z> {
     file: &'a [u8],
+    zone: &'a Z,
     block_size: u32,
     encoding: Encoding,
     remaining: u32,
@@ -125,7 +125,7 @@ struct Reader<'a> {
     articles: HashMap<u32, NewsArticle>,
 }
 
-impl Reader<'_> {
+impl<Z: chrono::TimeZone> Reader<'_, Z> {
     /// The bytes from block `offset` to the end of the file.
     fn block(&self, offset: u32) -> Result<&[u8], &'static str> {
         let start = u64::from(offset)
@@ -183,7 +183,7 @@ impl Reader<'_> {
                 NewsArticle {
                     parent_id,
                     flags: item.flags,
-                    date: item.date,
+                    date: item.date.to_utc(self.zone),
                     title: self.pstring(&item.title),
                     poster: self.pstring(&item.poster),
                     data,
@@ -246,6 +246,7 @@ impl NewsCategory {
         )?;
         let mut reader = Reader {
             file,
+            zone,
             block_size: header.block_size,
             encoding,
             remaining: header.article_count,
@@ -265,14 +266,10 @@ impl NewsCategory {
         } else {
             after_last.max(header.next_article_id)
         };
-        let mut articles = reader.articles;
-        for article in articles.values_mut() {
-            article.date = to_utc(article.date, zone);
-        }
         Ok(Self::from_articles(
             header.guid,
             next_article_id,
-            articles,
+            reader.articles,
             roots,
         ))
     }
@@ -439,7 +436,7 @@ mod tests {
         assert_eq!(&*first.title, "caf\u{e9}");
         assert_eq!(&*first.poster, "bob");
         assert_eq!(first.flags, 10);
-        assert_eq!(first.date, date());
+        assert_eq!(first.date.to_rfc3339(), "2001-01-01T01:00:00+00:00");
         assert_eq!(&*first.data["text/plain"], "na\u{ef}ve".as_bytes());
         assert_eq!(first.children, [3]);
         assert_eq!(category.articles[&3].parent_id, 1);
@@ -453,12 +450,8 @@ mod tests {
         let category =
             NewsCategory::from_hlnz(&file(&thread(), 3, 9), text_encoding::DEFAULT, &east).unwrap();
 
-        let utc = HlDate {
-            year: 2000,
-            milliseconds: 0,
-            seconds: 365 * 86400 + 23 * 3600,
-        };
-        assert_eq!(category.articles[&1].date, utc);
+        let date = category.articles[&1].date;
+        assert_eq!(date.to_rfc3339(), "2000-12-31T23:00:00+00:00");
     }
 
     #[test]

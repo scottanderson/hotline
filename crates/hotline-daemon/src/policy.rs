@@ -2,16 +2,17 @@
 
 use std::borrow::Cow;
 
+use chrono::{DateTime, NaiveDateTime, Utc};
 use hotline_proto::consts::Access;
 use hotline_server::{
-    Account, ChatRooms, ServerPolicy, Silent, TakenLogin, TimeZone, TransferReport, UserEntry,
+    Account, ChatRooms, ServerPolicy, Silent, TakenLogin, TransferReport, UserEntry,
 };
 
 /// `hls` replies with an error in each case where openline sends none,
-/// sends dates in [`TimeZone::Utc`], refuses a rename onto a taken login,
-/// lets a user into a private chat room by invite or password, sends more
-/// lines in the client info text, and keeps an account field that an edit
-/// leaves out.
+/// sends dates in UTC, refuses a rename onto a taken login, lets a user
+/// into a private chat room by invite or password, sends more lines in
+/// the client info text, and keeps an account field that an edit leaves
+/// out.
 pub struct HlsPolicy;
 
 impl ServerPolicy for HlsPolicy {
@@ -29,8 +30,8 @@ impl ServerPolicy for HlsPolicy {
         }
     }
 
-    fn time_zone(&self) -> TimeZone {
-        TimeZone::Utc
+    fn local_time(&self, at: DateTime<Utc>) -> NaiveDateTime {
+        at.naive_utc()
     }
 
     fn taken_login(&self) -> TakenLogin {

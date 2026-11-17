@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use hotline_proto::types::HlDate;
+use chrono::{DateTime, Utc};
 
 /// One posted article. `NewsCategory` owns this type's
 /// JSON shape.
@@ -13,7 +13,7 @@ pub struct NewsArticle {
     /// [`myField_NewsArtFlags`]: hotline_proto::FieldId::NewsArtFlags
     pub flags: u32,
     /// When it was posted.
-    pub date: HlDate,
+    pub date: DateTime<Utc>,
     /// The article's subject line.
     pub title: Box<str>,
     /// The name of the user who posted it.

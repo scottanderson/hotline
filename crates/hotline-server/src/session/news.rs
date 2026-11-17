@@ -208,7 +208,7 @@ impl Session {
             Field::string(FieldId::NewsArtPoster, detail.poster.into_string()),
             Field::bytes(
                 FieldId::NewsArtDate,
-                state.wire_article_date(detail.date).encode().to_vec(),
+                state.wire_date(detail.date).encode().to_vec(),
             ),
             Field::u32(FieldId::NewsArtPrevArt, detail.prev_id),
             Field::u32(FieldId::NewsArtNextArt, detail.next_id),

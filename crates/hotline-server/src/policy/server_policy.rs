@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 use std::io;
 
+use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use hotline_proto::consts::Access;
 
-use super::{OpenlinePolicy, TimeZone};
+use super::OpenlinePolicy;
 use crate::account::Account;
 use crate::state::{TransferReport, UserEntry};
 
@@ -123,9 +124,9 @@ pub trait ServerPolicy: Send + Sync {
         None
     }
 
-    /// The time zone of each date that the server sends.
-    fn time_zone(&self) -> TimeZone {
-        TimeZone::default()
+    /// The wall-clock time at `at` of each date that the server sends.
+    fn local_time(&self, at: DateTime<Utc>) -> NaiveDateTime {
+        at.with_timezone(&Local).naive_local()
     }
 
     /// What a rename onto a taken login does.

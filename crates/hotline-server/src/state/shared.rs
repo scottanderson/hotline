@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::time::{Duration, SystemTime};
 
+use chrono::{DateTime, Utc};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
 
@@ -30,6 +31,7 @@ use crate::console::fields::{
     format_access, format_access_extra, parse_0wn_fields, parse_access_fields,
 };
 use crate::console::{ChatCommandActor, ChatCommandDispatcher, ConsoleReply};
+use crate::date;
 use crate::file::{
     BoxedReader, FileProvider, FileRequester, FinderInfo, FolderItem, PARTIAL_TYPE, is_link_name,
     partial_upload_name,
@@ -39,7 +41,7 @@ use crate::news::{
     FlatNewsProvider, NewsArticleDetail, NewsItemKind, NewsListKind, PostError,
     ThreadedNewsProvider, body_to_wire,
 };
-use crate::policy::{ChatRooms, ServerPolicy, Silent, TakenLogin, TimeZone};
+use crate::policy::{ChatRooms, ServerPolicy, Silent, TakenLogin};
 use crate::providers::Providers;
 use crate::random::random_u32;
 use crate::server::{DEFAULT_MAX_DOWNLOADS, DEFAULT_MAX_DOWNLOADS_PER_CLIENT};
@@ -60,6 +62,13 @@ const TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(500);
 
 /// The bytes an upload must leave free on the disk.
 const UPLOAD_SPACE_MARGIN: u64 = 512_000;
+
+/// The wire date of a file time that has no wire date: 1997-01-01.
+const UNREADABLE_FILE_DATE: HlDate = HlDate {
+    year: 1997,
+    milliseconds: 0,
+    seconds: 0,
+};
 
 /// The error for a news post that makes no article.
 const INVALID_POST: &str = "Cannot post article because invalid data was specified.";
@@ -139,18 +148,20 @@ impl SharedState {
         })
     }
 
-    /// `time` as a wire date in the policy's time zone, or the zero date
-    /// for none.
-    pub(crate) fn wire_date(&self, time: Option<SystemTime>) -> HlDate {
-        time.map_or(HlDate::default(), |time| {
-            self.policy().time_zone().convert(HlDate::from(time))
-        })
+    /// The wire date of `at` in the policy's local time. A time with no
+    /// wire date gives the zero date.
+    pub(crate) fn wire_date(&self, at: DateTime<Utc>) -> HlDate {
+        HlDate::try_from(self.policy().local_time(at)).unwrap_or_default()
     }
 
-    /// An article's stored UTC `date` as a wire date in the policy's time
-    /// zone.
-    pub(crate) fn wire_article_date(&self, date: HlDate) -> HlDate {
-        self.policy().time_zone().convert(date)
+    /// The wire date of a file's `time`. No time gives the zero date. A
+    /// time with no wire date gives [`UNREADABLE_FILE_DATE`].
+    pub(crate) fn file_date(&self, time: Option<SystemTime>) -> HlDate {
+        time.map_or_else(HlDate::default, |time| {
+            date::utc(time)
+                .and_then(|at| HlDate::try_from(self.policy().local_time(at)).ok())
+                .unwrap_or(UNREADABLE_FILE_DATE)
+        })
     }
 
     /// The server's behavior choices.
@@ -1292,8 +1303,8 @@ impl SharedState {
             file_type,
             creator,
             platform_flags: flags.into(),
-            created: self.wire_date(times.created),
-            modified: self.wire_date(times.modified),
+            created: self.file_date(times.created),
+            modified: self.file_date(times.modified),
             name: Cow::Borrowed(name),
             comment: comment.map(Cow::Owned).unwrap_or_default(),
             ..FlatFileInfo::default()
@@ -1388,10 +1399,7 @@ impl SharedState {
 
         const FOOTER_DIVIDER: &str = "__________________________________________________________";
 
-        let now = match self.policy().time_zone() {
-            TimeZone::Local => chrono::Local::now().naive_local(),
-            TimeZone::Utc => chrono::Utc::now().naive_utc(),
-        };
+        let now = self.policy().local_time(Utc::now());
         let month = now.format("%b");
         let entry = format!(
             "From {poster} ({month}{day:02} {hour:02}:{minute:02}):\r\r{text}\r{FOOTER_DIVIDER}\r",
@@ -1453,7 +1461,7 @@ impl SharedState {
                 .into_iter()
                 .map(|(id, article)| NewsArticleSummary {
                     id,
-                    date: self.wire_article_date(article.date),
+                    date: self.wire_date(article.date),
                     parent_id: article.parent_id,
                     flags: article.flags,
                     title: article.title,
@@ -1991,6 +1999,34 @@ mod tests {
     use super::*;
     use crate::file::InMemoryFileProvider;
     use crate::news::InMemoryNewsProvider;
+
+    /// A policy whose clock is 90 minutes ahead of UTC.
+    struct AheadClock;
+
+    impl ServerPolicy for AheadClock {
+        fn local_time(&self, at: DateTime<Utc>) -> chrono::NaiveDateTime {
+            at.naive_utc() + chrono::TimeDelta::minutes(90)
+        }
+    }
+
+    #[test]
+    fn wire_date_takes_the_local_time_of_the_policy() {
+        let state = SharedState::new(Providers {
+            policy: Arc::new(AheadClock),
+            ..Providers::default()
+        });
+        let at = DateTime::from_timestamp(1_704_067_200, 0).unwrap();
+        let date = HlDate {
+            year: 2024,
+            milliseconds: 0,
+            seconds: 5400,
+        };
+        assert_eq!(state.wire_date(at), date);
+        assert_eq!(state.file_date(Some(SystemTime::from(at))), date);
+        assert_eq!(state.file_date(None), HlDate::default());
+        let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 50);
+        assert_eq!(state.file_date(Some(far)), UNREADABLE_FILE_DATE);
+    }
 
     #[tokio::test]
     async fn a_running_transfer_reports_its_bytes_until_its_guard_drops() {

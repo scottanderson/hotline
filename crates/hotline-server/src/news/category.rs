@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::SystemTime;
 
-use hotline_proto::types::HlDate;
+use chrono::{DateTime, Utc};
 use serde::de::Error as _;
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -126,7 +125,7 @@ impl NewsCategory {
             NewsArticle {
                 parent_id,
                 flags,
-                date: HlDate::from(SystemTime::now()),
+                date: Utc::now(),
                 title,
                 poster,
                 data: [(mime_type, data)].into(),
@@ -266,7 +265,7 @@ struct ArticleNode {
     #[serde(default)]
     flags: u32,
     #[serde(with = "iso_date")]
-    date: HlDate,
+    date: DateTime<Utc>,
     title: Box<str>,
     poster: Box<str>,
     #[serde(with = "flavor_map")]
