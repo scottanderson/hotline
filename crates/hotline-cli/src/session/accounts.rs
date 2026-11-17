@@ -15,7 +15,7 @@ use hotline_client::{AccountChange, HotlineClient, UserAccount};
 use hotline_proto::consts::Access;
 
 use super::{ClientSession, Pending, failure};
-use crate::line::LineKind;
+use crate::line::{Line, LineKind};
 
 /// The lowest server version that lists and saves accounts in bulk.
 const BULK_ACCOUNTS_VERSION: u16 = 184;
@@ -91,28 +91,23 @@ impl ClientSession {
         }
         let client = client.clone();
         let login = account.login.clone();
-        Pending::wait({
-            let client = client.clone();
-            async move {
-                if bulk {
-                    let change = AccountChange::Save { old_login, account };
-                    client.set_user_list(&[change]).await
-                } else if old_login.is_none() {
-                    client.new_user(&account).await
-                } else {
-                    client.set_user(&account).await
-                }
+        Pending::wait(async move {
+            if bulk {
+                let change = AccountChange::Save { old_login, account };
+                client.set_user_list(&[change]).await
+            } else if old_login.is_none() {
+                client.new_user(&account).await
+            } else {
+                client.set_user(&account).await
             }
+            .map_err(|e| Line::error(failure(format_args!("failed to save {login}"), &e)))?;
+            Ok((client, login))
         })
-        .and_then(move |session, saved| match saved {
-            Ok(()) if bulk => session.list_accounts(&client),
-            Ok(()) => Self::open_account(&client, &login).map(|_, _| ()),
-            Err(e) => {
-                session.push(
-                    failure(format_args!("failed to save {login}"), &e),
-                    LineKind::Error,
-                );
-                Pending::ready(())
+        .report_then(move |session, (client, login)| {
+            if bulk {
+                session.list_accounts(&client)
+            } else {
+                Self::open_account(&client, &login).map(|_, _| ())
             }
         })
     }

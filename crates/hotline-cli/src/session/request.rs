@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use hotline_client::ClientError;
 
 use super::{ClientSession, display_text};
-use crate::line::LineKind;
+use crate::line::{Line, LineKind};
 
 /// The error line of a request that fails with `e`. A server error shows
 /// only its text, or `failed` with "unknown error" when it has no text.
@@ -131,6 +131,23 @@ impl<T: 'static> Pending<T> {
                 Next::Then(request) => self = request,
             }
         }
+    }
+}
+
+impl<T: 'static> Pending<Result<T, Line>> {
+    /// After this reply, run the request that `next` makes with its value. A
+    /// failure shows its line, and ends the chain.
+    pub(super) fn report_then(
+        self,
+        next: impl FnOnce(&mut ClientSession, T) -> Pending<()> + Send + 'static,
+    ) -> Pending<()> {
+        self.and_then(move |session, result| match result {
+            Ok(value) => next(session, value),
+            Err(line) => {
+                session.push(line.text, line.kind);
+                Pending::ready(())
+            }
+        })
     }
 }
 

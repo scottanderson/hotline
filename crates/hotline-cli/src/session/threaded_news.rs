@@ -7,7 +7,7 @@ use hotline_proto::text_encoding;
 use hotline_proto::types::{HlDate, HlPath, NewsArticleSummary, NewsCategoryListEntry};
 
 use super::{ClientSession, Pending, failure};
-use crate::line::LineKind;
+use crate::line::{Line, LineKind};
 
 /// The kind of folder in threaded news.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,20 +389,15 @@ impl ClientSession {
         };
         let title = title.to_string();
         let text = text_encoding::to_wire_lines(text);
-        Pending::wait({
-            let client = client.clone();
-            async move { client.post_news_art(&path, parent_id, &title, &text).await }
+        let client = client.clone();
+        Pending::wait(async move {
+            client
+                .post_news_art(&path, parent_id, &title, &text)
+                .await
+                .map_err(|e| Line::error(failure("failed to post", &e)))
+                .map(|()| client)
         })
-        .and_then({
-            let client = client.clone();
-            move |session, posted| match posted {
-                Ok(()) => session.list_news_threads(&client),
-                Err(e) => {
-                    session.push(failure("failed to post", &e), LineKind::Error);
-                    Pending::ready(())
-                }
-            }
-        })
+        .report_then(|session, client| session.list_news_threads(&client))
     }
 
     /// `true` if the user may delete the folder at `index`. A bundle needs
@@ -493,26 +488,23 @@ impl ClientSession {
                     return Pending::ready(());
                 };
                 let id = thread.summary.id;
-                Pending::wait({
-                    let client = client.clone();
-                    async move { client.del_news_art(&path, id, replies).await }
+                let client = client.clone();
+                Pending::wait(async move {
+                    client
+                        .del_news_art(&path, id, replies)
+                        .await
+                        .map_err(|e| Line::error(failure("failed to delete", &e)))
+                        .map(|()| client)
                 })
-                .and_then({
-                    let client = client.clone();
-                    move |session, deleted| {
-                        if let Err(e) = deleted {
-                            session.push(failure("failed to delete", &e), LineKind::Error);
-                            return Pending::ready(());
-                        }
-                        if session
-                            .news_preview
-                            .as_ref()
-                            .is_some_and(|article| article.id == id)
-                        {
-                            session.news_preview = None;
-                        }
-                        session.list_news_threads(&client)
+                .report_then(move |session, client| {
+                    if session
+                        .news_preview
+                        .as_ref()
+                        .is_some_and(|article| article.id == id)
+                    {
+                        session.news_preview = None;
                     }
+                    session.list_news_threads(&client)
                 })
             }
         }
@@ -550,37 +542,26 @@ impl ClientSession {
                 NewsFolder::Category => self.news_folder_parent(index),
             }
         });
-        let path = bundle.and_then(|index| self.news_folder_path(index));
+        let path = bundle
+            .and_then(|index| self.news_folder_path(index))
+            .unwrap_or_default();
         let name = name.to_string();
-        Pending::wait({
-            let client = client.clone();
-            let path = path.clone().unwrap_or_default();
-            async move {
-                let created = match kind {
-                    NewsFolder::Category => client.new_news_cat(&path, &name).await,
-                    NewsFolder::Bundle => client.new_news_fldr(&path, &name).await,
-                };
-                (created, name)
-            }
+        let client = client.clone();
+        Pending::wait(async move {
+            let created = match kind {
+                NewsFolder::Category => client.new_news_cat(&path, &name).await,
+                NewsFolder::Bundle => client.new_news_fldr(&path, &name).await,
+            };
+            created
+                .map_err(|e| Line::error(failure(format_args!("failed to create {name}"), &e)))
+                .map(|()| (client, path))
         })
-        .and_then({
-            let client = client.clone();
-            move |session, (created, name)| {
-                if let Err(e) = created {
-                    session.push(
-                        failure(format_args!("failed to create {name}"), &e),
-                        LineKind::Error,
-                    );
-                    return Pending::ready(());
-                }
-                match path.and_then(|path| session.news_folder_row(&path)) {
-                    Some(index) => {
-                        session.collapse_news_folder(index);
-                        session.expand_news_folder(&client, index)
-                    }
-                    None => session.list_threaded_news(&client),
-                }
-            }
+        .report_then(|session, (client, path)| {
+            let Some(index) = session.news_folder_row(&path) else {
+                return session.list_threaded_news(&client);
+            };
+            session.collapse_news_folder(index);
+            session.expand_news_folder(&client, index)
         })
     }
 }

@@ -5,7 +5,7 @@ use hotline_proto::types::HlPath;
 
 use super::{ClientSession, Pending, failure};
 use crate::file_edit::FileEdit;
-use crate::line::LineKind;
+use crate::line::Line;
 
 impl ClientSession {
     /// The current folder as `/`-separated text.
@@ -38,26 +38,15 @@ impl ClientSession {
     pub(crate) fn delete_file(&self, client: &HotlineClient, name: &str) -> Pending<()> {
         let path = self.file_path.clone();
         let name = name.to_string();
-        Pending::wait({
-            let client = client.clone();
-            async move {
-                let deleted = client.delete_file(&path, &name).await;
-                (deleted, name)
-            }
+        let client = client.clone();
+        Pending::wait(async move {
+            client
+                .delete_file(&path, &name)
+                .await
+                .map_err(|e| Line::error(failure(format_args!("failed to delete {name}"), &e)))
+                .map(|()| client)
         })
-        .and_then({
-            let client = client.clone();
-            move |session, (deleted, name)| match deleted {
-                Ok(()) => session.refresh_files(&client),
-                Err(e) => {
-                    session.push(
-                        failure(format_args!("failed to delete {name}"), &e),
-                        LineKind::Error,
-                    );
-                    Pending::ready(())
-                }
-            }
-        })
+        .report_then(|session, client| session.refresh_files(&client))
     }
 
     /// Apply `edit` with `text` to the file or folder `name` in the current
@@ -72,35 +61,28 @@ impl ClientSession {
         let path = self.file_path.clone();
         let label = if name.is_empty() { text } else { name }.to_string();
         let (name, text) = (name.to_string(), text.to_string());
-        Pending::wait({
-            let client = client.clone();
-            async move {
-                match edit {
-                    FileEdit::NewFolder => client.new_folder(&path, &text).await,
-                    FileEdit::Rename => client.set_file_info(&path, &name, &text, None).await,
-                    FileEdit::Comment => client.set_file_info(&path, &name, "", Some(&text)).await,
-                    FileEdit::Move => client.move_file(&path, &name, &parse_folder(&text)).await,
-                    FileEdit::Alias => {
-                        client
-                            .make_file_alias(&path, &name, &parse_folder(&text))
-                            .await
-                    }
+        let client = client.clone();
+        Pending::wait(async move {
+            match edit {
+                FileEdit::NewFolder => client.new_folder(&path, &text).await,
+                FileEdit::Rename => client.set_file_info(&path, &name, &text, None).await,
+                FileEdit::Comment => client.set_file_info(&path, &name, "", Some(&text)).await,
+                FileEdit::Move => client.move_file(&path, &name, &parse_folder(&text)).await,
+                FileEdit::Alias => {
+                    client
+                        .make_file_alias(&path, &name, &parse_folder(&text))
+                        .await
                 }
             }
+            .map_err(|e| {
+                Line::error(failure(
+                    format_args!("failed to {} {label}", edit.verb()),
+                    &e,
+                ))
+            })
+            .map(|()| client)
         })
-        .and_then({
-            let client = client.clone();
-            move |session, done| match done {
-                Ok(()) => session.refresh_files(&client),
-                Err(e) => {
-                    session.push(
-                        failure(format_args!("failed to {} {label}", edit.verb()), &e),
-                        LineKind::Error,
-                    );
-                    Pending::ready(())
-                }
-            }
-        })
+        .report_then(|session, client| session.refresh_files(&client))
     }
 
     /// List the current folder again.
