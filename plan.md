@@ -5,10 +5,54 @@ below, in priority order.
 
 ## Known deliberate divergences from openline
 
-Where openline sends no error and goes on, `ServerPolicy::error` can
-send one. By default it sends none, as openline does. `hls` sends the
-errors in `HlsPolicy`. A divergence below that names a `Silent` case
-works this way.
+Each `ServerPolicy` method does what openline does by default. The
+first entry lists each choice where `HlsPolicy` differs. Where openline
+sends no error and goes on, `ServerPolicy::error` can send one. A
+divergence below that names a `Silent` case works this way.
+
+- **`hls` makes its own policy choices.** `HlsPolicy` in
+  `hotline-daemon` differs from openline in these methods:
+  - `error` replies with an error in these `Silent` cases:
+    - `MessageWithoutData`: openline's `ProcessTran_SendInstantMsg` and
+      `ProcessTran_UserBroadcast` handle a message with no
+      `myField_Data` (101) as an empty message, and reply with success.
+    - `ChatRequest`: openline's `ProcessTran_InviteToChat` and
+      `ProcessTran_SetChatSubject` send no reply on a failure, and its
+      client does not wait for one. `hls` sends no reply on success.
+      `hlc` sends both without waiting and shows an error reply.
+    - `NoArticleId`: see the entry for a post with no article ID left.
+    - `CommentWrite`: openline's `ProcessTran_SetFileInfo` ignores a
+      failed comment write and still renames. `hls` replies with the
+      error and does not rename.
+  - `local_time` gives UTC. openline's `UDateTime::GetDateTimeStamp`
+    sends the server's local time. With UTC, a client sees the same
+    times from every `hls`, in any zone.
+  - `taken_login` gives `TakenLogin::Refuse`. openline's
+    `ProcessTran_SetUserList` fails the folder rename, then still
+    writes the record over the other account with `SetUser`. `hls`
+    leaves both accounts as they were, so a typo in a login change
+    cannot destroy another account. It also sends a `myTran_ServerMsg`
+    (104) notice that names the taken login. Both reply "Error saving
+    list of accounts."
+  - `chat_rooms` gives `ChatRooms::Invited`. openline's
+    `ProcessTran_JoinChat` and `ProcessTran_SetChatSubject` let each
+    user join each open private room and set its subject, and a room
+    password has no effect. `hls` lets a user join with a pending
+    invite or the room's password, as mhxd does. Only a member sets
+    the subject or the password of a room.
+  - `client_info_text` shows more. openline's
+    `ProcessTran_GetClientInfoText` sends `Nickname:`, `Name:`,
+    `Account:`, and `Address:` with the IP address only. `hls` also
+    sends `Icon:`, `Version:` when the client sent `myField_Vers`
+    (160), and `Online:` with the minutes and seconds since login. It
+    adds the port to `Address:`. It shows an empty account name as
+    `(none)` and an empty login as `(guest)`, where openline shows an
+    empty value.
+  - `edit_account` keeps a field that `myTran_SetUser` (353) leaves
+    out. openline's `ProcessTran_SetUser` clears the record, so a
+    missing `myField_UserName` (102) or `myField_UserAccess` (110)
+    gives an empty name or no access. openline's client always sends
+    both fields.
 
 - **Some error texts are hls's own.** hls sends openline's text for
   each error that openline sends, with these exceptions:
