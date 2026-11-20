@@ -34,13 +34,16 @@ enum Kind {
     Login,
     /// The start of a transfer, whose own row follows it.
     Transfer,
+    /// A request to a tracker, which goes on when the connection ends. The
+    /// user can cancel it.
+    Tracker,
 }
 
 impl Kind {
     /// What Enter does on the request.
     const fn stop(self) -> Option<Stop> {
         match self {
-            Self::Read => Some(Stop::Cancel),
+            Self::Read | Self::Tracker => Some(Stop::Cancel),
             Self::Login => Some(Stop::Disconnect),
             Self::Change | Self::Transfer => None,
         }
@@ -79,6 +82,11 @@ impl Task {
     /// The start of a transfer.
     pub fn transfer(label: impl Into<Box<str>>) -> Self {
         Self::new(Kind::Transfer, label)
+    }
+
+    /// A request to a tracker.
+    pub fn tracker(label: impl Into<Box<str>>) -> Self {
+        Self::new(Kind::Tracker, label)
     }
 
     /// A request with no row, such as a keep-alive.
@@ -204,10 +212,11 @@ impl Tasks {
                 let failed = failed || session.error_count() != errors;
                 match next {
                     Next::Done(value) => {
-                        if !keeps_row || failed {
+                        then(value, session, view, tasks);
+                        // A `then` that shows an error fails the chain too.
+                        if !keeps_row || failed || session.error_count() != errors {
                             tasks.forget(TaskId::Request(id));
                         }
-                        then(value, session, view, tasks);
                     }
                     Next::Then(request) => {
                         tasks.spawn(id, started, next_task, request, then, failed);
@@ -235,6 +244,22 @@ impl Tasks {
             self.running.remove(pos).abort.abort();
         }
         self.forget(TaskId::Request(id));
+    }
+
+    /// Stop each request of the connection, and drop the rows of the
+    /// connection. A request to a tracker goes on.
+    pub fn end_connection(&mut self) {
+        self.running.retain(|r| {
+            let keep = r.task.kind == Kind::Tracker;
+            if !keep {
+                r.abort.abort();
+            }
+            keep
+        });
+        let running = &self.running;
+        self.shown
+            .retain(|(_, row)| running.iter().any(|r| TaskId::Request(r.id) == row.id));
+        self.finished.clear();
     }
 
     /// Remove task `id` from the list when it ends, with no finished row.
@@ -319,6 +344,7 @@ impl Tasks {
 mod tests {
     use anyhow::Context;
     use hotline_client::HotlineClient;
+    use hotline_proto::text_encoding;
     use hotline_proto::types::HlPath;
 
     use super::*;
@@ -467,6 +493,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rows_drop_a_request_whose_then_shows_an_error() -> anyhow::Result<()> {
+        let (mut tasks, mut session, client) = tasks().await?;
+        tasks.start(
+            Task::read("Listing root folder..."),
+            ClientSession::get_msgs(&client),
+            |(), session, _, _| session.show_error("not shown"),
+        );
+        assert_eq!(update(&mut tasks, &mut session).len(), 1);
+        let step = tasks.next().await.context("missing")?;
+        step(&mut session, &mut View::default(), &mut tasks);
+        assert!(update(&mut tasks, &mut session).is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn rows_drop_a_chain_whose_first_request_failed() -> anyhow::Result<()> {
         let (mut tasks, mut session, client) = tasks().await?;
         let missing = HlPath::new(["missing"]);
@@ -507,6 +548,32 @@ mod tests {
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         tasks.cancel(1);
         assert!(update(&mut tasks, &mut session).is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn end_connection_keeps_a_tracker_request() -> anyhow::Result<()> {
+        let (mut tasks, mut session, client) = tasks().await?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?.to_string();
+        drop(listener);
+        tasks.run(
+            Task::read("Listing root folder..."),
+            ClientSession::get_msgs(&client),
+        );
+        let request = ClientSession::list_tracker(address.into_boxed_str(), text_encoding::DEFAULT);
+        tasks.start(
+            Task::tracker("Listing tracker “a”"),
+            request,
+            |_, _, _, _| {},
+        );
+        assert_eq!(update(&mut tasks, &mut session).len(), 2);
+        tasks.end_connection();
+        let rows = update(&mut tasks, &mut session);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].label, "Listing tracker “a”");
+        assert!(tasks.next().await.is_some());
+        assert!(tasks.next().await.is_none());
         Ok(())
     }
 

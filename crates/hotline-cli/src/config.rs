@@ -42,6 +42,9 @@ pub struct Config {
     /// The saved servers, in the order of the server list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bookmarks: Vec<Bookmark>,
+    /// The trackers of the tracker list, in its order.
+    #[serde(skip_serializing_if = "Tracker::are_default")]
+    pub trackers: Vec<Tracker>,
 }
 
 /// A saved server, and the login on it.
@@ -94,6 +97,49 @@ impl Bookmark {
     }
 }
 
+/// A tracker, which lists the servers that it knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tracker {
+    pub name: Box<str>,
+    /// `host` or `host:port`.
+    pub address: Box<str>,
+}
+
+impl Tracker {
+    /// The trackers of a new settings file, as `(name, address)`.
+    const DEFAULT: [(&str, &str); 6] = [
+        ("Featured Servers", "hltracker.com"),
+        ("Higher Intellect", "tracker.preterhuman.net"),
+        ("VesperNet", "tracker.vespernet.net"),
+        ("Nailbat", "tracked.nailbat.com"),
+        ("Test Pattern", "hotline.duckdns.org"),
+        ("UberSoft", "hotline.ubersoft.org"),
+    ];
+
+    /// The trackers of a new settings file.
+    pub fn defaults() -> Vec<Self> {
+        Self::DEFAULT
+            .into_iter()
+            .map(|(name, address)| Self {
+                name: name.into(),
+                address: address.into(),
+            })
+            .collect()
+    }
+
+    /// `true` if `trackers` are the trackers of a new settings file.
+    fn are_default(trackers: &[Self]) -> bool {
+        trackers.len() == Self::DEFAULT.len()
+            && trackers
+                .iter()
+                .zip(Self::DEFAULT)
+                .all(|(tracker, (name, address))| {
+                    *tracker.name == *name && *tracker.address == *address
+                })
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -107,6 +153,7 @@ impl Default for Config {
             bell: Bell::DEFAULT,
             auto_connect: None,
             bookmarks: Vec::new(),
+            trackers: Tracker::defaults(),
         }
     }
 }
@@ -441,6 +488,32 @@ mod tests {
         assert!(!text.contains("name ="), "{text}");
         assert_eq!(read(&file)?, config);
         assert_eq!(&*bookmark.name(), "alice@example.com");
+        Ok(())
+    }
+
+    #[test]
+    fn write_leaves_out_only_the_default_trackers() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("config.toml");
+        write(&file, &Config::default())?;
+        let text = std::fs::read_to_string(&file)?;
+        assert!(!text.contains("trackers"), "{text}");
+        assert_eq!(read(&file)?.trackers, Tracker::defaults());
+
+        for trackers in [
+            Vec::new(),
+            vec![Tracker {
+                name: "Home".into(),
+                address: "tracker.example.com:5498".into(),
+            }],
+        ] {
+            let config = Config {
+                trackers,
+                ..Config::default()
+            };
+            write(&file, &config)?;
+            assert_eq!(read(&file)?, config);
+        }
         Ok(())
     }
 

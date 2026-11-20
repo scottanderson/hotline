@@ -16,12 +16,13 @@ use ratatui::widgets::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::config::Tracker;
 use crate::line::{Line, LineKind};
 use crate::session::{ClientSession, Mode, NewsFolderNode, NewsThread};
 use crate::transfer::file_size_text;
 use crate::view::{
     AccountForm, BookmarkRow, ConnectForm, Focus, Hint, MenuItem, Modal, OPTIONS, OptionsForm,
-    QUEUE_TRANSFERS, Splits, Tab, TextBox, View, allows, contains, privileges,
+    QUEUE_TRANSFERS, ServersBox, Splits, Tab, TextBox, View, allows, contains, privileges,
 };
 
 /// Where each part of the main screen is drawn.
@@ -1009,6 +1010,12 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
             draw_input_modal(frame, screen, "chat subject".into(), input);
         }
         Modal::Bookmarks { rows, selected } => draw_bookmarks(frame, screen, rows, *selected),
+        Modal::Trackers {
+            rows,
+            selected,
+            listing,
+        } => draw_trackers(frame, screen, rows, *selected, *listing),
+        Modal::Servers(servers) => draw_servers(frame, screen, servers),
         Modal::PickUser {
             users, selected, ..
         } => {
@@ -1206,6 +1213,109 @@ fn draw_bookmarks(frame: &mut Frame, screen: Rect, rows: &[BookmarkRow], selecte
     frame.render_stateful_widget(table, area, &mut state);
 }
 
+/// Draw the trackers as a table.
+fn draw_trackers(
+    frame: &mut Frame,
+    screen: Rect,
+    rows: &[Tracker],
+    selected: usize,
+    listing: Option<usize>,
+) {
+    let area = screen.centered(
+        Constraint::Length(60),
+        Constraint::Length(list_height(rows.len()).saturating_add(1)),
+    );
+    frame.render_widget(Clear, area);
+    let block = modal_block("trackers");
+    if rows.is_empty() {
+        let text = "No trackers. The settings file lists them.";
+        frame.render_widget(Paragraph::new(text).style(HINT).block(block), area);
+        return;
+    }
+    let header = Row::new(["Name", "Status", "Address"])
+        .style(Style::default().add_modifier(Modifier::BOLD));
+    let rows = rows.iter().enumerate().map(|(index, tracker)| {
+        let status = if listing == Some(index) {
+            "Connecting..."
+        } else {
+            ""
+        };
+        Row::new([&*tracker.name, status, &*tracker.address])
+    });
+    let widths = [
+        Constraint::Fill(1),
+        Constraint::Length(13),
+        Constraint::Fill(1),
+    ];
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(block)
+        .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    let mut state = TableState::default().with_selected(Some(selected));
+    frame.render_stateful_widget(table, area, &mut state);
+}
+
+/// Draw the servers of a tracker that match the filter, with the user
+/// count, the name, and the description of each. The title shows the
+/// filter while it is not empty.
+fn draw_servers(frame: &mut Frame, screen: Rect, servers: &ServersBox) {
+    let matches: Vec<_> = servers.matches().collect();
+    let area = screen.centered(
+        Constraint::Length(screen.width.saturating_sub(4).min(100)),
+        Constraint::Length(list_height(matches.len()).saturating_add(1)),
+    );
+    frame.render_widget(Clear, area);
+    let block = match (servers.filter.as_str(), &servers.list) {
+        ("", Ok(list)) => {
+            let count = list.servers.len();
+            let s = if count == 1 { "" } else { "s" };
+            modal_block(format!("{} ({count} server{s})", servers.name))
+        }
+        ("", Err(_)) => modal_block(servers.name.to_string()),
+        (filter, _) => modal_block(format!("> {filter}")),
+    };
+    match &servers.list {
+        Err(error) => {
+            let text = Paragraph::new(&**error).style(Style::default().fg(Color::Red));
+            frame.render_widget(text.block(block), area);
+        }
+        Ok(_) if matches.is_empty() => {
+            frame.render_widget(Paragraph::new("No servers.").style(HINT).block(block), area);
+        }
+        Ok(_) => {
+            // The table has a row only for each server on screen.
+            let shown = usize::from(block.inner(area).height.saturating_sub(1));
+            let offset = servers.selected.saturating_add(1).saturating_sub(shown);
+            let rows = matches.iter().skip(offset).take(shown).map(|server| {
+                Row::new([
+                    format!("{:>5}", server.user_count),
+                    server.name.to_string(),
+                    server.description.to_string(),
+                ])
+            });
+            let header = Row::new(["Users", "Name", "Description"])
+                .style(Style::default().add_modifier(Modifier::BOLD));
+            let widths = [
+                Constraint::Length(5),
+                Constraint::Fill(1),
+                Constraint::Fill(2),
+            ];
+            let table = Table::new(rows, widths)
+                .header(header)
+                .block(block)
+                .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+            let selected = servers.selected.saturating_sub(offset);
+            let mut state = TableState::default().with_selected(Some(selected));
+            frame.render_stateful_widget(table, area, &mut state);
+        }
+    }
+    if !servers.filter.is_empty() {
+        let column = text_width(servers.filter.before_cursor());
+        let x = area.x.saturating_add(to_u16(column.saturating_add(3)));
+        frame.set_cursor_position((x.min(area.right().saturating_sub(2)), area.y));
+    }
+}
+
 /// Draw a modal that edits `input` under `title`.
 fn draw_input_modal(frame: &mut Frame, screen: Rect, title: String, input: &TextBox) {
     let area = screen.centered(
@@ -1300,6 +1410,73 @@ mod tests {
         terminal.draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))?;
         let buffer = terminal.backend().buffer();
         Ok(buffer.content.iter().map(|cell| cell.symbol()).collect())
+    }
+
+    #[test]
+    fn trackers_draw_the_status_of_the_tracker_that_connects() -> anyhow::Result<()> {
+        let mut trackers = Modal::trackers(&Config::default(), 0);
+        assert!(!draw_to_text(&trackers)?.contains("Connecting..."));
+        if let Modal::Trackers { listing, .. } = &mut trackers {
+            *listing = Some(0);
+        }
+        let text = draw_to_text(&trackers)?;
+        assert_eq!(text.matches("Connecting...").count(), 1);
+        assert!(text.contains("Nailbat") && text.contains("tracked.nailbat.com"));
+        Ok(())
+    }
+
+    #[test]
+    fn trackers_and_servers_draw_each_row_or_why_there_is_none() -> anyhow::Result<()> {
+        let text = draw_to_text(&Modal::trackers(&Config::default(), 0))?;
+        assert!(text.contains("Featured Servers"));
+        assert!(text.contains("hotline.ubersoft.org"));
+        let config = Config {
+            trackers: Vec::new(),
+            ..Config::default()
+        };
+        let text = draw_to_text(&Modal::trackers(&config, 0))?;
+        assert!(text.contains("No trackers."));
+
+        let server = hotline_tracker::TrackedServer {
+            ip: [10, 0, 0, 1],
+            port: 5500,
+            user_count: 12,
+            name: "Alpha".into(),
+            description: "a test server".into(),
+        };
+        let list = hotline_tracker::ServerList {
+            total: 1,
+            servers: vec![server],
+        };
+        let mut servers = ServersBox::new(0, "Featured".into(), Ok(list));
+        let text = draw_to_text(&Modal::Servers(servers))?;
+        assert!(text.contains("Featured (1 server)"));
+        assert!(text.contains("   12 Alpha"));
+        assert!(text.contains("a test server"));
+        servers = ServersBox::new(0, "Featured".into(), Err("refused".into()));
+        let text = draw_to_text(&Modal::Servers(servers))?;
+        assert!(text.contains("refused"));
+        Ok(())
+    }
+
+    #[test]
+    fn draw_modal_shows_the_selected_server_below_the_others() -> anyhow::Result<()> {
+        let servers = (0..20)
+            .map(|i| hotline_tracker::TrackedServer {
+                ip: [10, 0, 0, 1],
+                port: 5500,
+                user_count: i,
+                name: format!("server {i}.").into_boxed_str(),
+                description: Box::default(),
+            })
+            .collect();
+        let list = hotline_tracker::ServerList { total: 20, servers };
+        let mut servers = ServersBox::new(0, "Featured".into(), Ok(list));
+        servers.selected = 15;
+        let text = draw_to_text(&Modal::Servers(servers))?;
+        assert!(text.contains("server 9.") && text.contains("server 15."));
+        assert!(!text.contains("server 8.") && !text.contains("server 16."));
+        Ok(())
     }
 
     /// The right border of the task list after a draw of `count` tasks.

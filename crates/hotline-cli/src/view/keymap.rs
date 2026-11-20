@@ -144,6 +144,10 @@ pub enum Intent {
     TasksTab,
     /// Open the bookmarks.
     Bookmarks,
+    /// Open the trackers.
+    Trackers,
+    /// List the servers of the selected tracker.
+    ListServers,
     /// Send a broadcast.
     Broadcast,
     /// Open the options.
@@ -227,6 +231,7 @@ impl Intent {
         Self::StartTransfer,
         Self::EditBookmark,
         Self::AutoConnect,
+        Self::ListServers,
         Self::Connect,
         Self::SaveBookmark,
         Self::Resume,
@@ -240,6 +245,7 @@ impl Intent {
         Self::Actions,
         Self::TasksTab,
         Self::Bookmarks,
+        Self::Trackers,
         Self::Broadcast,
         Self::Options,
         Self::InviteToRoom,
@@ -318,6 +324,8 @@ impl Intent {
             Self::Actions => "actions",
             Self::TasksTab => "tasks",
             Self::Bookmarks => "bookmarks",
+            Self::Trackers => "trackers",
+            Self::ListServers => "servers",
             Self::Broadcast => "broadcast",
             Self::Options => "options",
             Self::InviteToRoom => "invite",
@@ -529,7 +537,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 30] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 32] = [
             (
                 ModalKind::Account,
                 &[
@@ -588,6 +596,25 @@ impl Default for Keymap {
                     key(KeyCode::Char('e'), Intent::EditBookmark),
                     key(KeyCode::Char('a'), Intent::AutoConnect),
                     key(KeyCode::Char('x'), Intent::Delete),
+                    CANCEL,
+                ],
+            ),
+            (
+                ModalKind::Trackers,
+                &[
+                    SELECT[0],
+                    SELECT[1],
+                    key(KeyCode::Enter, Intent::ListServers),
+                    CANCEL,
+                ],
+            ),
+            (
+                ModalKind::Servers,
+                &[
+                    SELECT[0],
+                    SELECT[1],
+                    key(KeyCode::Enter, Intent::Connect),
+                    chord(KeyCode::Enter, KeyModifiers::ALT, Intent::ConnectTo),
                     CANCEL,
                 ],
             ),
@@ -821,6 +848,7 @@ impl Default for Keymap {
                 key(KeyCode::Menu, Intent::Actions),
                 alt('t', Intent::TasksTab),
                 alt('r', Intent::Bookmarks),
+                alt('l', Intent::Trackers),
                 alt('a', Intent::Broadcast),
                 alt('o', Intent::Options),
                 alt('i', Intent::InviteToRoom),

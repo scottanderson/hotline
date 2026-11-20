@@ -116,6 +116,7 @@ The hints at the bottom show Ctrl as `^`, Alt as `⌥`, and Shift as
 | Alt-O           | outside a dialog   | your name, icon, and options                    |
 | Alt-T           | outside a dialog   | the Tasks tab, or back to the tab before it     |
 | Alt-R           | outside a dialog   | the bookmarks                                   |
+| Alt-L           | outside a dialog   | the trackers                                    |
 | Alt-,           | Chat, a room, News | the previous entry of the row under the tab bar |
 | Alt-.           | Chat, a room, News | the next entry of the row under the tab bar     |
 | Alt-I           | a room             | invite a user                                   |
@@ -216,6 +217,16 @@ in the form goes back to the list. `a` names the selected bookmark in
 `x` asks, then `y` deletes the bookmark. The list works with or
 without a connection.
 
+"Trackers" in the palette, or Alt-L, lists the trackers of the settings
+file. Enter asks the selected tracker for its servers. The box shows
+"Connecting..." for that tracker until it answers, and then the user
+count, the name, and the description of each server. Type words to show
+only the servers whose name or description holds each word. A word that
+starts with `-` hides the servers that hold it. Enter connects to the
+selected server as a guest and shows the public chat. Alt-Enter opens
+the server in the Connect to form, for a login. Esc goes back to the
+trackers. The list works with or without a connection.
+
 On the Admin tab, Enter edits an account, `n` creates one, `o` opens
 one by login, and `x` deletes one. In the account form, Space turns
 the selected privilege on or off. The tab shows with the open user or
@@ -256,6 +267,10 @@ name = "Home"
 address = "example.com:5500"
 login = "alice"
 password = "secret"
+
+[[trackers]]
+name = "Featured Servers"
+address = "hltracker.com"
 ```
 
 `queue_transfers` turns the transfer queue on and off.
@@ -273,6 +288,13 @@ address. `auto_connect` names the bookmark that hlc connects to when
 it starts. The file holds each
 password as plain text. On Unix, hlc writes the file so that only you
 can read it.
+
+Each `[[trackers]]` table is a tracker of the tracker list. Its
+`address` is `host` or `host:port`, with port 5498 when it has no port.
+Without a `[[trackers]]` table, hlc lists `hltracker.com`,
+`tracker.preterhuman.net`, `tracker.vespernet.net`,
+`tracked.nailbat.com`, `hotline.duckdns.org` and
+`hotline.ubersoft.org`. `trackers = []` lists none.
 
 When the file has no name and you do not give `--name`, hlc asks for
 a name before it connects, and saves it. A blank name gives

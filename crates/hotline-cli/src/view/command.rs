@@ -27,6 +27,8 @@ pub enum Command {
     ConnectTo,
     /// Open the bookmarks.
     Bookmarks,
+    /// Open the trackers.
+    Trackers,
     Quit,
     /// Run `item` of the user menu on the user `user_id`.
     User(u16, MenuItem),
@@ -50,6 +52,7 @@ impl Command {
             Self::Disconnect => "Disconnect".into(),
             Self::ConnectTo => "Connect to".into(),
             Self::Bookmarks => "Bookmarks".into(),
+            Self::Trackers => "Trackers".into(),
             Self::Quit => "Quit".into(),
             Self::User(_, item) => item.label().into(),
         }

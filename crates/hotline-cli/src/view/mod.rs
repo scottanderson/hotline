@@ -10,12 +10,14 @@ mod hint;
 mod keymap;
 mod modal;
 mod options_form;
+mod servers_box;
 mod tab;
 mod tasks_box;
 mod text_box;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
 pub use account_form::{AccountForm, privileges};
@@ -27,6 +29,7 @@ pub use hint::Hint;
 use hotline_client::Ban;
 use hotline_proto::consts::Access;
 use hotline_proto::types::{FileNameWithInfo, UserNameWithInfo};
+use hotline_tracker::ServerList;
 pub use keymap::{Intent, KeyChord, Keymap, Pane, Scope};
 pub use modal::{BookmarkRow, MenuItem, Modal};
 pub use options_form::{OPTIONS, OptionsForm, QUEUE_TRANSFERS};
@@ -35,9 +38,11 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::Rect;
 use ratatui::widgets::{ListState, TableState};
+pub use servers_box::ServersBox;
 pub use tab::Tab;
 pub use text_box::TextBox;
 
+use crate::connect::short_address;
 use crate::file_edit::FileEdit;
 use crate::session::{NewsFolder, NewsTarget, without_lnk};
 use crate::tasks::TaskRow;
@@ -450,6 +455,7 @@ impl View {
             Intent::TasksTab => (self.pane() == Pane::Tasks).then_some("back"),
             Intent::PrevRow
             | Intent::Bookmarks
+            | Intent::Trackers
             | Intent::Broadcast
             | Intent::Options
             | Intent::InviteToRoom
@@ -546,6 +552,7 @@ impl View {
             },
             Command::ConnectTo,
             Command::Bookmarks,
+            Command::Trackers,
             Command::Quit,
         ]);
         commands
@@ -622,6 +629,7 @@ impl View {
             }
             Intent::TasksTab => Some(Command::Tasks),
             Intent::Bookmarks => Some(Command::Bookmarks),
+            Intent::Trackers => Some(Command::Trackers),
             Intent::Broadcast => Some(Command::Broadcast),
             Intent::Options => Some(Command::Options),
             Intent::InviteToRoom => chat_id.map(Command::Invite),
@@ -665,6 +673,7 @@ impl View {
             Command::Options => (Scope::Global, Intent::Options),
             Command::Tasks => (Scope::Global, Intent::TasksTab),
             Command::Bookmarks => (Scope::Global, Intent::Bookmarks),
+            Command::Trackers => (Scope::Global, Intent::Trackers),
             Command::Invite(_) => (Scope::Global, Intent::InviteToRoom),
             Command::Subject(_) => (Scope::Global, Intent::RoomSubject),
             Command::Leave(_) => (Scope::Global, Intent::LeaveRoom),
@@ -716,6 +725,7 @@ impl View {
             Command::Reconnect => Action::Reconnect,
             Command::ConnectTo => Action::OpenConnect,
             Command::Bookmarks => Action::OpenBookmarks(None),
+            Command::Trackers => Action::OpenTrackers(0),
             Command::Disconnect => Action::Disconnect,
             Command::Quit => {
                 self.modal = Some(Modal::Quit);
@@ -732,6 +742,11 @@ impl View {
         if let Modal::Palette(mut palette) = modal {
             palette.edit(|input| input.edit(key));
             self.modal = Some(Modal::Palette(palette));
+            return Action::None;
+        }
+        if let Modal::Servers(mut servers) = modal {
+            servers.edit(|filter| filter.edit(key));
+            self.modal = Some(Modal::Servers(servers));
             return Action::None;
         }
         match &mut modal {
@@ -771,6 +786,9 @@ impl View {
             }
             (Modal::Connect(form), Intent::Cancel) if form.edits.is_some() => {
                 return Action::OpenBookmarks(form.edits.take());
+            }
+            (Modal::Servers(servers), Intent::Cancel) => {
+                return Action::OpenTrackers(servers.tracker);
             }
             (Modal::DeleteBookmark { rows, selected }, Intent::Cancel) => {
                 self.modal = Some(Modal::Bookmarks {
@@ -857,6 +875,45 @@ impl View {
                 self.modal = Some(Modal::Connect(form.clone()));
                 return action;
             }
+            (Modal::Servers(servers), Intent::SelectUp) => servers.select_previous(),
+            (Modal::Servers(servers), Intent::SelectDown) => servers.select_next(),
+            (Modal::Servers(servers), Intent::Connect) => {
+                if let Some(server) = servers.chosen() {
+                    return Action::ConnectServer {
+                        name: server.name.clone(),
+                        host: Ipv4Addr::from(server.ip).to_string(),
+                        port: server.port,
+                    };
+                }
+            }
+            (Modal::Servers(servers), Intent::ConnectTo) => {
+                if let Some(server) = servers.chosen() {
+                    let host = Ipv4Addr::from(server.ip).to_string();
+                    let address = short_address(&host, server.port);
+                    self.modal = Some(Modal::Connect(ConnectForm::new(&address, "", "")));
+                    return Action::None;
+                }
+            }
+            (Modal::Trackers { selected, rows, .. }, Intent::SelectDown) => {
+                *selected = selected.saturating_add(1).min(rows.len().saturating_sub(1));
+            }
+            (
+                Modal::Trackers {
+                    selected,
+                    rows,
+                    listing,
+                },
+                Intent::ListServers,
+            ) if *selected < rows.len() => {
+                let index = *selected;
+                let waits = listing.replace(index) == Some(index);
+                self.modal = Some(modal);
+                return if waits {
+                    Action::None
+                } else {
+                    Action::ListTracker(index)
+                };
+            }
             (Modal::Palette(palette), Intent::SelectUp) => palette.select_previous(),
             (Modal::Palette(palette), Intent::SelectDown) => palette.select_next(),
             (Modal::Palette(palette), Intent::Run) => match palette.chosen() {
@@ -866,7 +923,8 @@ impl View {
             (
                 Modal::UserMenu { selected, .. }
                 | Modal::PickUser { selected, .. }
-                | Modal::Bookmarks { selected, .. },
+                | Modal::Bookmarks { selected, .. }
+                | Modal::Trackers { selected, .. },
                 Intent::SelectUp,
             ) => *selected = selected.saturating_sub(1),
             (Modal::Bookmarks { selected, rows }, Intent::SelectDown) => {
@@ -1319,6 +1377,8 @@ impl View {
                 | Modal::PickUser { .. }
                 | Modal::Bookmarks { .. }
                 | Modal::DeleteBookmark { .. }
+                | Modal::Trackers { .. }
+                | Modal::Servers(_)
                 | Modal::Palette(_)
                 | Modal::Post { .. }
                 | Modal::NewsName { .. }
@@ -1538,6 +1598,23 @@ impl View {
     /// Show the public chat, as a new connection does.
     pub fn show_chat(&mut self) {
         let _ = self.set_tab(Tab::Chat);
+    }
+
+    /// Show `list`, the list of the tracker `name` at `index`, in a servers
+    /// box when the trackers box waits for it. `false` if the box does not
+    /// wait for it.
+    pub fn show_servers(
+        &mut self,
+        index: usize,
+        name: Box<str>,
+        list: Result<ServerList, Box<str>>,
+    ) -> bool {
+        let waits =
+            matches!(&self.modal, Some(Modal::Trackers { listing, .. }) if *listing == Some(index));
+        if waits {
+            self.modal = Some(Modal::Servers(ServersBox::new(index, name, list)));
+        }
+        waits
     }
 
     fn set_tab(&mut self, tab: Tab) -> Action {
@@ -3477,6 +3554,138 @@ mod tests {
             Action::None
         );
         assert_eq!(view.modal, None);
+    }
+
+    #[test]
+    fn alt_l_opens_the_trackers() {
+        let mut view = View::default();
+        assert_eq!(
+            view.handle_key(alt('l'), &users(), &files()),
+            Action::OpenTrackers(0)
+        );
+    }
+
+    #[test]
+    fn trackers_enter_lists_the_selected_tracker_and_keeps_the_box() {
+        let mut view = View {
+            modal: Some(Modal::trackers(&Config::default(), 0)),
+            ..View::default()
+        };
+        let _ = view.handle_key(key(KeyCode::Down), &users(), &files());
+        assert_eq!(
+            view.handle_key(key(KeyCode::Enter), &users(), &files()),
+            Action::ListTracker(1)
+        );
+        assert!(matches!(
+            view.modal,
+            Some(Modal::Trackers { selected: 1, .. })
+        ));
+    }
+
+    #[test]
+    fn trackers_enter_again_waits_for_the_same_list() {
+        let mut view = View {
+            modal: Some(Modal::trackers(&Config::default(), 0)),
+            ..View::default()
+        };
+        let mut enter = || view.handle_key(key(KeyCode::Enter), &users(), &files());
+        assert_eq!(enter(), Action::ListTracker(0));
+        assert_eq!(enter(), Action::None);
+    }
+
+    #[test]
+    fn show_servers_takes_only_the_list_the_box_waits_for() {
+        let mut view = View {
+            modal: Some(Modal::trackers(&Config::default(), 0)),
+            ..View::default()
+        };
+        let _ = view.handle_key(key(KeyCode::Enter), &users(), &files());
+        let _ = view.handle_key(key(KeyCode::Down), &users(), &files());
+        let _ = view.handle_key(key(KeyCode::Enter), &users(), &files());
+        assert!(!view.show_servers(0, "A".into(), Err("late".into())));
+        assert!(matches!(view.modal, Some(Modal::Trackers { .. })));
+        assert!(view.show_servers(1, "B".into(), Err("refused".into())));
+        assert_eq!(
+            view.modal,
+            Some(Modal::Servers(ServersBox::new(
+                1,
+                "B".into(),
+                Err("refused".into())
+            )))
+        );
+    }
+
+    #[test]
+    fn show_servers_drops_a_list_after_the_box_closes() {
+        let mut view = View {
+            modal: Some(Modal::trackers(&Config::default(), 0)),
+            ..View::default()
+        };
+        let _ = view.handle_key(key(KeyCode::Enter), &users(), &files());
+        let _ = view.handle_key(key(KeyCode::Esc), &users(), &files());
+        assert!(!view.show_servers(0, "A".into(), Err("late".into())));
+        assert_eq!(view.modal, None);
+    }
+
+    fn servers_box() -> ServersBox {
+        let server = |last, name: &str| hotline_tracker::TrackedServer {
+            ip: [10, 0, 0, last],
+            port: 5500,
+            user_count: 1,
+            name: name.into(),
+            description: "".into(),
+        };
+        let list = hotline_tracker::ServerList {
+            total: 2,
+            servers: vec![server(1, "Alpha"), server(2, "Beta")],
+        };
+        ServersBox::new(3, "Games".into(), Ok(list))
+    }
+
+    #[test]
+    fn servers_filters_with_the_typed_text_and_enter_connects_as_a_guest() {
+        let mut view = View {
+            modal: Some(Modal::Servers(servers_box())),
+            ..View::default()
+        };
+        type_text(&mut view, "bet");
+        assert_eq!(
+            view.handle_key(key(KeyCode::Enter), &users(), &files()),
+            Action::ConnectServer {
+                name: "Beta".into(),
+                host: "10.0.0.2".into(),
+                port: 5500,
+            }
+        );
+        assert!(view.modal.is_none());
+    }
+
+    #[test]
+    fn servers_alt_enter_opens_the_server_in_the_connect_form() {
+        let mut view = View {
+            modal: Some(Modal::Servers(servers_box())),
+            ..View::default()
+        };
+        let alt_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT);
+
+        assert_eq!(view.handle_key(alt_enter, &users(), &files()), Action::None);
+
+        assert_eq!(
+            view.modal,
+            Some(Modal::Connect(ConnectForm::new("10.0.0.1", "", "")))
+        );
+    }
+
+    #[test]
+    fn servers_esc_goes_back_to_the_tracker_in_the_trackers() {
+        let mut view = View {
+            modal: Some(Modal::Servers(servers_box())),
+            ..View::default()
+        };
+        assert_eq!(
+            view.handle_key(key(KeyCode::Esc), &users(), &files()),
+            Action::OpenTrackers(3)
+        );
     }
 
     #[test]

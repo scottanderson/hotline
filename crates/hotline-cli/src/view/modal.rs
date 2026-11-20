@@ -1,8 +1,8 @@
 use hotline_client::{ClientInfoText, FileInfo};
 use hotline_proto::consts::Access;
 
-use super::{AccountForm, ConnectForm, OptionsForm, Palette, TextBox};
-use crate::config::Config;
+use super::{AccountForm, ConnectForm, OptionsForm, Palette, ServersBox, TextBox};
+use crate::config::{Config, Tracker};
 use crate::file_edit::FileEdit;
 use crate::session::{ArticleText, ChatInvite, Disconnect, NewsFolder, NewsItem};
 use crate::transfer::Conflict;
@@ -61,6 +61,15 @@ pub enum Modal {
         rows: Vec<BookmarkRow>,
         selected: usize,
     },
+    /// The trackers of the settings file. `listing` is the index of the
+    /// tracker whose list the box waits for.
+    Trackers {
+        rows: Vec<Tracker>,
+        selected: usize,
+        listing: Option<usize>,
+    },
+    /// The servers of one tracker.
+    Servers(ServersBox),
     /// A check before the file or folder `name` is deleted.
     DeleteFile { name: Box<str> },
     /// The info of a file or folder.
@@ -123,6 +132,8 @@ impl Modal {
             Self::BookmarkName { .. } => ModalKind::BookmarkName,
             Self::Bookmarks { .. } => ModalKind::Bookmarks,
             Self::DeleteBookmark { .. } => ModalKind::DeleteBookmark,
+            Self::Trackers { .. } => ModalKind::Trackers,
+            Self::Servers(_) => ModalKind::Servers,
             Self::DeleteFile { .. } => ModalKind::DeleteFile,
             Self::FileInfo(_) => ModalKind::FileInfo,
             Self::Notice { .. } => ModalKind::Notice,
@@ -185,6 +196,17 @@ impl Modal {
         }
     }
 
+    /// The trackers of `config`, with the tracker at `selected`, or the
+    /// last one, selected.
+    pub fn trackers(config: &Config, selected: usize) -> Self {
+        let rows = config.trackers.clone();
+        Self::Trackers {
+            selected: selected.min(rows.len().saturating_sub(1)),
+            rows,
+            listing: None,
+        }
+    }
+
     /// The modal that asks how to start a transfer with `conflict`.
     pub fn ask(conflict: Conflict) -> Self {
         match conflict {
@@ -225,6 +247,8 @@ pub enum ModalKind {
     BookmarkName,
     Bookmarks,
     DeleteBookmark,
+    Trackers,
+    Servers,
     DeleteFile,
     FileInfo,
     Notice,

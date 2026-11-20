@@ -42,6 +42,18 @@ pub enum Action {
     DeleteBookmark(usize),
     /// Open the bookmarks, with the bookmark of this name selected, if any.
     OpenBookmarks(Option<Box<str>>),
+    /// Open the trackers, with the tracker at this index of the settings
+    /// selected.
+    OpenTrackers(usize),
+    /// List the servers of the tracker at this index of the settings.
+    ListTracker(usize),
+    /// End the connection, if any, and connect to the server `name` at
+    /// `host` as a guest.
+    ConnectServer {
+        name: Box<str>,
+        host: String,
+        port: u16,
+    },
     /// Send public chat, sent unchanged even when it starts with `/`.
     SendChat(String),
     /// Send chat to the private chat room `chat_id`.

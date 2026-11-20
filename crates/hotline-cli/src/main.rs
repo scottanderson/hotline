@@ -30,6 +30,7 @@ use futures::future::{BoxFuture, OptionFuture};
 use hotline_client::{ClientEvent, HotlineClient};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::HlPath;
+use hotline_tracker::ServerList;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::ExecutableCommand;
 use ratatui::crossterm::event::{
@@ -223,7 +224,7 @@ async fn run(
                         session.connected(connection.client.encoding(), connection.login.version);
                         client = Some(connection.client);
                         events = Some(connection.events);
-                        tasks = Tasks::default();
+                        tasks.end_connection();
                         last_keep_alive = Instant::now();
                     }
                     Err(e) => {
@@ -345,6 +346,17 @@ async fn run(
                 connecting = Some(start_connect(&new, session));
                 target = Some(new);
             }
+            Flow::ListTracker {
+                index,
+                name,
+                address,
+            } => {
+                let task = Task::tracker(format!("Listing tracker “{name}”"));
+                let request = ClientSession::list_tracker(address, encoding);
+                tasks.start(task, request, move |list, session, view, _| {
+                    show_tracker_list(index, &name, list, session, view);
+                });
+            }
             Flow::Reconnect => match &target {
                 Some(target) => connecting = Some(start_connect(target, session)),
                 None => view.modal = Some(Modal::Connect(connect_form(None))),
@@ -451,7 +463,7 @@ async fn disconnect(client: &HotlineClient, session: &mut ClientSession, tasks: 
 /// Drop the state of the connection that ended, and stop its tasks.
 fn end_connection(session: &mut ClientSession, tasks: &mut Tasks) {
     session.clear();
-    *tasks = Tasks::default();
+    tasks.end_connection();
 }
 
 /// Show `modal`, if any.
@@ -466,6 +478,24 @@ fn show_room(chat_id: Option<u32>, session: &mut ClientSession, view: &mut View,
     if let Some(chat_id) = chat_id {
         view.set_tabs(ui::tab_labels(session));
         view.show_room(chat_id);
+    }
+}
+
+/// Show `list`, the list of the tracker `name` at `index`, when the
+/// trackers box waits for it. A list that the box does not take shows an
+/// error line.
+fn show_tracker_list(
+    index: usize,
+    name: &str,
+    list: Result<ServerList, Box<str>>,
+    session: &mut ClientSession,
+    view: &mut View,
+) {
+    let listed = list.is_ok();
+    if !view.show_servers(index, name.into(), list) && listed {
+        session.show_error(format!(
+            "the list of tracker “{name}” came too late to show"
+        ));
     }
 }
 
@@ -486,12 +516,19 @@ enum Flow {
     OpenConnect,
     /// End the connection, if any, and connect to `host`.
     Connect {
-        /// The name of the bookmark, if any.
+        /// The name of the bookmark or of the tracked server, if any.
         name: Option<Box<str>>,
         host: String,
         port: u16,
         login: String,
         password: String,
+    },
+    /// List the servers of the tracker `name` at `address`, the tracker
+    /// at `index` of the settings.
+    ListTracker {
+        index: usize,
+        name: Box<str>,
+        address: Box<str>,
     },
 }
 
@@ -568,6 +605,27 @@ async fn perform(
                 save(file, session, status);
             }
             view.modal = Some(Modal::bookmarks(&file.config, index));
+        }
+        Action::OpenTrackers(selected) => {
+            view.modal = Some(Modal::trackers(&file.config, selected));
+        }
+        Action::ListTracker(index) => {
+            if let Some(tracker) = file.config.trackers.get(index) {
+                return Flow::ListTracker {
+                    index,
+                    name: tracker.name.clone(),
+                    address: tracker.address.clone(),
+                };
+            }
+        }
+        Action::ConnectServer { name, host, port } => {
+            return Flow::Connect {
+                name: Some(name),
+                host,
+                port,
+                login: String::new(),
+                password: String::new(),
+            };
         }
         Action::OpenBookmarks(name) => {
             let bookmarks = &file.config.bookmarks;
@@ -990,6 +1048,9 @@ async fn request(
         | Action::ToggleAutoConnect(_)
         | Action::DeleteBookmark(_)
         | Action::OpenBookmarks(_)
+        | Action::OpenTrackers(_)
+        | Action::ListTracker(_)
+        | Action::ConnectServer { .. }
         | Action::EditOptions
         | Action::SetOptions { .. }
         | Action::StopLogin(_) => {}
@@ -1079,4 +1140,56 @@ fn preview_news_article(
             view.preview_scroll = 0;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use config::Config;
+    use ratatui::crossterm::event::KeyEvent;
+
+    use super::*;
+
+    fn empty() -> ServerList {
+        ServerList {
+            total: 0,
+            servers: Vec::new(),
+        }
+    }
+
+    fn waiting_for(index: usize) -> View {
+        let mut view = View::default();
+        view.modal = Some(Modal::trackers(&Config::default(), index));
+        let _ = view.handle_key(KeyEvent::from(KeyCode::Enter), &[], &[]);
+        view
+    }
+
+    #[test]
+    fn show_tracker_list_opens_the_list_the_box_waits_for() {
+        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
+        let mut view = waiting_for(1);
+        show_tracker_list(1, "B", Ok(empty()), &mut session, &mut view);
+        assert!(matches!(view.modal, Some(Modal::Servers(_))));
+        assert_eq!(session.error_count(), 0);
+    }
+
+    #[test]
+    fn show_tracker_list_shows_an_error_for_a_list_of_another_tracker() -> anyhow::Result<()> {
+        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
+        let mut view = waiting_for(1);
+        show_tracker_list(0, "A", Ok(empty()), &mut session, &mut view);
+        assert!(matches!(view.modal, Some(Modal::Trackers { .. })));
+        assert_eq!(
+            &*session.lines.last().context("missing")?.text,
+            "the list of tracker “A” came too late to show"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn show_tracker_list_shows_no_second_error_for_a_late_failure() {
+        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
+        let mut view = View::default();
+        show_tracker_list(0, "A", Err("refused".into()), &mut session, &mut view);
+        assert_eq!(session.error_count(), 0);
+    }
 }
