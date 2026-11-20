@@ -545,7 +545,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 34] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 35] = [
             (
                 ModalKind::Account,
                 &[
@@ -655,6 +655,10 @@ impl Default for Keymap {
             (ModalKind::DeleteNews, DELETE),
             (ModalKind::DeleteAccount, DELETE),
             (ModalKind::DeleteBookmark, DELETE),
+            (
+                ModalKind::ReplaceBookmark,
+                &[key(KeyCode::Char('y'), Intent::Save), CANCEL],
+            ),
             (
                 ModalKind::ConfirmDisconnect,
                 &[

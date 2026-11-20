@@ -181,6 +181,12 @@ impl Config {
         self.bookmarks.extend(new);
     }
 
+    /// Whether [`Config::save_bookmark`] with `old_name` and a bookmark
+    /// named `name` removes another bookmark.
+    pub fn replaces_bookmark(&self, old_name: Option<&str>, name: &str) -> bool {
+        old_name != Some(name) && self.bookmarks.iter().any(|b| *b.name() == *name)
+    }
+
     /// Name the bookmark at `index` in `auto_connect`, or clear
     /// `auto_connect` if it names that bookmark. `None` when there is no
     /// such bookmark, else `true` if `auto_connect` names it.
@@ -258,6 +264,12 @@ impl ConfigFile {
             },
             path,
         })
+    }
+
+    /// `config` with no file.
+    #[cfg(test)]
+    pub const fn unsaved(config: Config) -> Self {
+        Self { config, path: None }
     }
 
     /// Write the settings file, and make its folder if it does not exist.
@@ -588,6 +600,18 @@ mod tests {
         config.save_bookmark(Some("x"), bookmark("d", "five"));
         assert_eq!(config.bookmarks.len(), 3);
         assert_eq!(config.auto_connect.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn replaces_bookmark_only_when_another_bookmark_has_the_name() {
+        let mut config = Config::default();
+        config.save_bookmark(None, bookmark("a", "one"));
+        config.save_bookmark(None, bookmark("b", "two"));
+        assert!(config.replaces_bookmark(None, "a"));
+        assert!(config.replaces_bookmark(Some("b"), "a"));
+        assert!(!config.replaces_bookmark(Some("a"), "a"));
+        assert!(!config.replaces_bookmark(None, "c"));
+        assert!(!config.replaces_bookmark(Some("a"), "c"));
     }
 
     fn bookmark(name: &str, address: &str) -> Bookmark {

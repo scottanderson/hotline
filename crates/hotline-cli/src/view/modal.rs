@@ -2,7 +2,7 @@ use hotline_client::{ClientInfoText, FileInfo};
 use hotline_proto::consts::Access;
 
 use super::{AccountForm, ConnectForm, OptionsForm, Palette, ServersBox, TextBox};
-use crate::config::{Config, Tracker};
+use crate::config::{Bookmark, Config, Tracker};
 use crate::file_edit::FileEdit;
 use crate::session::{ArticleText, ChatInvite, Disconnect, NewsFolder, NewsItem};
 use crate::transfer::Conflict;
@@ -70,6 +70,12 @@ pub enum Modal {
     DeleteBookmark {
         rows: Vec<BookmarkRow>,
         selected: usize,
+    },
+    /// A check before `bookmark` replaces another bookmark of its name.
+    /// `form` is as before the save.
+    ReplaceBookmark {
+        form: ConnectForm,
+        bookmark: Bookmark,
     },
     /// The trackers of the settings file. `listing` is the index of the
     /// tracker whose list the box waits for.
@@ -144,6 +150,7 @@ impl Modal {
             Self::BookmarkName { .. } => ModalKind::BookmarkName,
             Self::Bookmarks { .. } => ModalKind::Bookmarks,
             Self::DeleteBookmark { .. } => ModalKind::DeleteBookmark,
+            Self::ReplaceBookmark { .. } => ModalKind::ReplaceBookmark,
             Self::Trackers { .. } => ModalKind::Trackers,
             Self::Servers(_) => ModalKind::Servers,
             Self::DeleteFile { .. } => ModalKind::DeleteFile,
@@ -261,6 +268,7 @@ pub enum ModalKind {
     BookmarkName,
     Bookmarks,
     DeleteBookmark,
+    ReplaceBookmark,
     Trackers,
     Servers,
     DeleteFile,

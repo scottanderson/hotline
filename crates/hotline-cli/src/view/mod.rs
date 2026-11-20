@@ -803,6 +803,23 @@ impl View {
                 self.modal = Some(Modal::Connect(form.clone()));
                 return Action::None;
             }
+            (Modal::ReplaceBookmark { form, .. }, Intent::Cancel) => {
+                let input = (*form.name).into();
+                self.modal = Some(Modal::BookmarkName {
+                    form: form.clone(),
+                    input,
+                });
+                return Action::None;
+            }
+            (Modal::ReplaceBookmark { form, bookmark }, Intent::Save) => {
+                let old_name = form.edits.replace(bookmark.name().into());
+                self.modal = Some(Modal::Connect(form.clone()));
+                return Action::SaveBookmark {
+                    old_name,
+                    bookmark: bookmark.clone(),
+                    replace: true,
+                };
+            }
             (Modal::Connect(form), Intent::Cancel) if form.edits.is_some() => {
                 return Action::OpenBookmarks(form.edits.take());
             }
@@ -889,7 +906,11 @@ impl View {
                 form.name = input.take().into();
                 let action = form.bookmark().map_or(Action::None, |bookmark| {
                     let old_name = form.edits.replace(bookmark.name().into());
-                    Action::SaveBookmark { old_name, bookmark }
+                    Action::SaveBookmark {
+                        old_name,
+                        bookmark,
+                        replace: false,
+                    }
                 });
                 self.modal = Some(Modal::Connect(form.clone()));
                 return action;
@@ -1417,6 +1438,7 @@ impl View {
                 | Modal::Disconnected(_)
                 | Modal::Connect(_)
                 | Modal::BookmarkName { .. }
+                | Modal::ReplaceBookmark { .. }
                 | Modal::Account(_)
                 | Modal::Options(_)
                 | Modal::OpenAccount { .. }
@@ -3842,6 +3864,7 @@ mod tests {
             Action::SaveBookmark {
                 old_name: None,
                 bookmark: bookmark.clone(),
+                replace: false,
             }
         );
         assert_eq!(
@@ -3873,6 +3896,63 @@ mod tests {
             panic!("no name box");
         };
         assert_eq!(input.as_str(), "H");
+    }
+
+    #[test]
+    fn replace_bookmark_saves_or_goes_back_to_the_name() -> anyhow::Result<()> {
+        let form = ConnectForm {
+            name: "Home".into(),
+            ..ConnectForm::new("example.com", "", "")
+        };
+        let bookmark = form.bookmark().context("missing")?;
+        let question = || Modal::ReplaceBookmark {
+            form: form.clone(),
+            bookmark: bookmark.clone(),
+        };
+        let mut view = View {
+            modal: Some(question()),
+            ..View::default()
+        };
+        assert_eq!(
+            view.handle_key(key(KeyCode::Char('y')), &users(), &files()),
+            Action::SaveBookmark {
+                old_name: None,
+                bookmark: bookmark.clone(),
+                replace: true,
+            }
+        );
+        let Some(Modal::Connect(saved)) = &view.modal else {
+            panic!("no form");
+        };
+        assert_eq!(saved.edits.as_deref(), Some("Home"));
+        view.modal = Some(question());
+        assert_eq!(
+            view.handle_key(key(KeyCode::Esc), &users(), &files()),
+            Action::None
+        );
+        let Some(Modal::BookmarkName { form: back, input }) = &view.modal else {
+            panic!("no name box");
+        };
+        assert_eq!((back, input.as_str()), (&form, "Home"));
+        Ok(())
+    }
+
+    #[test]
+    fn replace_bookmark_cancel_keeps_an_empty_typed_name() -> anyhow::Result<()> {
+        let form = ConnectForm::new("example.com", "alice", "");
+        let mut view = View {
+            modal: Some(Modal::ReplaceBookmark {
+                form: form.clone(),
+                bookmark: form.bookmark().context("missing")?,
+            }),
+            ..View::default()
+        };
+        view.handle_key(key(KeyCode::Esc), &users(), &files());
+        let Some(Modal::BookmarkName { input, .. }) = &view.modal else {
+            panic!("no name box");
+        };
+        assert_eq!(input.as_str(), "");
+        Ok(())
     }
 
     #[test]

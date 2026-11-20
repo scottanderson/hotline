@@ -653,8 +653,20 @@ async fn perform(
                 password,
             };
         }
-        Action::SaveBookmark { old_name, bookmark } => {
+        Action::SaveBookmark {
+            old_name,
+            bookmark,
+            replace,
+        } => {
             let name = bookmark.name().into_owned();
+            if !replace && file.config.replaces_bookmark(old_name.as_deref(), &name) {
+                if let Some(Modal::Connect(form)) = &mut view.modal {
+                    form.edits = old_name;
+                    let form = form.clone();
+                    view.modal = Some(Modal::ReplaceBookmark { form, bookmark });
+                }
+                return Flow::Go;
+            }
             file.config.save_bookmark(old_name.as_deref(), bookmark);
             save(file, session, format!("saved the bookmark {name}"));
         }
@@ -1362,6 +1374,53 @@ mod tests {
         let flow = gate(Flow::Go, ended, 0, None, &mut modal, &mut pending);
         assert!(matches!(flow, Flow::Go));
         assert_eq!(modal, Some(Modal::Disconnected(Disconnect::Closed)));
+    }
+
+    #[tokio::test]
+    async fn save_bookmark_asks_before_it_replaces_another() -> anyhow::Result<()> {
+        let mut config = Config::default();
+        for name in ["Old", "Home"] {
+            let form = ConnectForm {
+                name: name.into(),
+                ..ConnectForm::new("example.com", "alice", "")
+            };
+            config.save_bookmark(None, form.bookmark().context("missing")?);
+        }
+        let mut file = ConfigFile::unsaved(config.clone());
+        let form = ConnectForm {
+            name: "Home".into(),
+            edits: Some("Home".into()),
+            ..ConnectForm::new("example.org", "bob", "")
+        };
+        let bookmark = form.bookmark().context("missing")?;
+        let mut view = View::default();
+        view.modal = Some(Modal::Connect(form.clone()));
+        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
+        let (lines, _) = mpsc::unbounded_channel();
+        let action = Action::SaveBookmark {
+            old_name: Some("Old".into()),
+            bookmark: bookmark.clone(),
+            replace: false,
+        };
+
+        perform(
+            action,
+            None,
+            &mut session,
+            &mut view,
+            &mut Tasks::default(),
+            &lines,
+            &mut file,
+        )
+        .await;
+
+        assert_eq!(file.config, config);
+        let form = ConnectForm {
+            edits: Some("Old".into()),
+            ..form
+        };
+        assert_eq!(view.modal, Some(Modal::ReplaceBookmark { form, bookmark }));
+        Ok(())
     }
 
     fn empty() -> ServerList {

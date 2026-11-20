@@ -1134,6 +1134,11 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
             let hint = form.default_name().unwrap_or_default();
             draw_hint_input_modal(frame, screen, "save bookmark as", input, &hint);
         }
+        Modal::ReplaceBookmark { bookmark, .. } => {
+            let name = bookmark.name();
+            let text = format!("A bookmark named “{name}” exists. Replace it?");
+            draw_question(frame, screen, "replace?", text);
+        }
         Modal::OpenAccount { input } => {
             draw_input_modal(frame, screen, "open the account with login".into(), input);
         }

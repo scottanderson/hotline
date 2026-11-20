@@ -76,8 +76,8 @@ name, then Enter saves the server as a bookmark in the settings file,
 and Esc goes back to the form. An empty name shows the default name
 in gray: `login@host:port`, without `login@` for a guest and without
 `:port` for the port 5500. An empty name, or the default name, saves
-the bookmark without a `name`. A bookmark replaces a bookmark of the
-same name.
+the bookmark without a `name`. When another bookmark has the same
+name, hlc asks first: `y` replaces it, and Esc goes back to the name.
 
 When transfers run, each action that ends the connection asks first:
 "Disconnect", a quit, Enter in the Connect to form, and a connection

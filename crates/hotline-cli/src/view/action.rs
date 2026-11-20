@@ -30,10 +30,12 @@ pub enum Action {
         password: String,
     },
     /// Save a server in the settings file, in place of the bookmark named
-    /// `old_name` if there is one.
+    /// `old_name` if there is one. Without `replace`, ask first when the
+    /// save removes another bookmark.
     SaveBookmark {
         old_name: Option<Box<str>>,
         bookmark: Bookmark,
+        replace: bool,
     },
     /// Connect to the bookmark at this index of the settings.
     ConnectBookmark(usize),
