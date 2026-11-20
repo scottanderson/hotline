@@ -41,8 +41,8 @@ pub struct Args {
     #[arg(long, default_value = ".")]
     pub download_dir: PathBuf,
 
-    /// Text encoding of the connection, as a WHATWG label such as
-    /// `macintosh` or `utf-8`. It must match the server's.
+    /// Text encoding of the connection and of a tracker list, as a WHATWG
+    /// label such as `macintosh` or `utf-8`. It must match the server's.
     #[arg(long, default_value = "macintosh", value_parser = Encoding::from_label)]
     pub encoding: Encoding,
 

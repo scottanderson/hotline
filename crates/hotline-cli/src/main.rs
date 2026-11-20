@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
     hotline_proto::types::HlDate::set_locale(locale::user_locale());
 
     if let Some(address) = &args.tracker {
-        let list = tracker::query(address, hotline_proto::text_encoding::DEFAULT).await?;
+        let list = tracker::query(address, args.encoding).await?;
         print!("{}", tracker::format_list(&list));
         return Ok(());
     }
