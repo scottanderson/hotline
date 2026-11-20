@@ -79,6 +79,16 @@ in gray: `login@host:port`, without `login@` for a guest and without
 the bookmark without a `name`. A bookmark replaces a bookmark of the
 same name.
 
+When transfers run, each action that ends the connection asks first:
+"Disconnect", a quit, Enter in the Connect to form, and a connection
+from the bookmarks or the trackers. Enter does the action and ends
+the transfers, `w` waits until the transfers end, and Esc keeps the
+connection. While hlc waits, a box counts the transfers that are
+left. Enter in it does the action now, and Esc stops the wait. In the
+check or the wait of a quit, Ctrl-C quits now. When the server ends
+the connection while the check or the wait is open, hlc does the
+action.
+
 A tab label turns yellow when the tab changes while another tab shows.
 The Chat tab and each room change with each new line, and the News
 tab changes with each new post. The Chat tab also turns yellow when a

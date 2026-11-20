@@ -43,6 +43,16 @@ pub enum Modal {
     },
     /// A check before `hlc` closes the connection and quits.
     Quit,
+    /// A check before `hlc` ends the connection to `server` while `count`
+    /// transfers run, and quits if `quit`.
+    ConfirmDisconnect {
+        server: Box<str>,
+        count: usize,
+        quit: bool,
+    },
+    /// A wait for the `count` transfers that are left, after which `hlc`
+    /// ends the connection, and quits if `quit`.
+    WaitDisconnect { count: usize, quit: bool },
     /// The reason the server ended the connection.
     Disconnected(Disconnect),
     /// A server to connect to.
@@ -127,6 +137,8 @@ impl Modal {
             Self::Confirm(_) => ModalKind::Confirm,
             Self::FileEdit { .. } => ModalKind::FileEdit,
             Self::Quit => ModalKind::Quit,
+            Self::ConfirmDisconnect { .. } => ModalKind::ConfirmDisconnect,
+            Self::WaitDisconnect { .. } => ModalKind::WaitDisconnect,
             Self::Disconnected(_) => ModalKind::Disconnected,
             Self::Connect(_) => ModalKind::Connect,
             Self::BookmarkName { .. } => ModalKind::BookmarkName,
@@ -242,6 +254,8 @@ pub enum ModalKind {
     Confirm,
     FileEdit,
     Quit,
+    ConfirmDisconnect,
+    WaitDisconnect,
     Disconnected,
     Connect,
     BookmarkName,

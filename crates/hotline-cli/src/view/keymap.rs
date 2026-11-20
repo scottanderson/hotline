@@ -158,6 +158,10 @@ pub enum Intent {
     RoomSubject,
     /// Leave this room.
     LeaveRoom,
+    /// End the connection and its transfers.
+    EndConnection,
+    /// End the connection when its transfers end.
+    WhenComplete,
     /// Quit, or ask whether to quit.
     Interrupt,
     /// Ask whether to quit `hlc`.
@@ -251,6 +255,8 @@ impl Intent {
         Self::InviteToRoom,
         Self::RoomSubject,
         Self::LeaveRoom,
+        Self::EndConnection,
+        Self::WhenComplete,
         Self::Interrupt,
         Self::AskQuit,
         Self::ChatTab,
@@ -331,6 +337,8 @@ impl Intent {
             Self::InviteToRoom => "invite",
             Self::RoomSubject => "subject",
             Self::LeaveRoom => "leave",
+            Self::EndConnection => "disconnect",
+            Self::WhenComplete => "when complete",
             Self::Interrupt => "quit",
             Self::AskQuit => "quit",
             Self::ChatTab => "chat",
@@ -537,7 +545,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 32] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 34] = [
             (
                 ModalKind::Account,
                 &[
@@ -647,6 +655,18 @@ impl Default for Keymap {
             (ModalKind::DeleteNews, DELETE),
             (ModalKind::DeleteAccount, DELETE),
             (ModalKind::DeleteBookmark, DELETE),
+            (
+                ModalKind::ConfirmDisconnect,
+                &[
+                    key(KeyCode::Enter, Intent::EndConnection),
+                    key(KeyCode::Char('w'), Intent::WhenComplete),
+                    CANCEL,
+                ],
+            ),
+            (
+                ModalKind::WaitDisconnect,
+                &[key(KeyCode::Enter, Intent::EndConnection), CANCEL],
+            ),
             (
                 ModalKind::Disconnected,
                 &[

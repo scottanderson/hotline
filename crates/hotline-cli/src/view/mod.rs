@@ -453,6 +453,17 @@ impl View {
             Intent::Palette => matches!(self.pane(), Pane::Chat | Pane::Room).then_some("commands"),
             Intent::Actions => matches!(self.pane(), Pane::Users | Pane::Room).then_some("actions"),
             Intent::TasksTab => (self.pane() == Pane::Tasks).then_some("back"),
+            Intent::EndConnection
+                if matches!(
+                    self.modal,
+                    Some(
+                        Modal::ConfirmDisconnect { quit: true, .. }
+                            | Modal::WaitDisconnect { quit: true, .. }
+                    )
+                ) =>
+            {
+                Some("quit")
+            }
             Intent::PrevRow
             | Intent::Bookmarks
             | Intent::Trackers
@@ -509,8 +520,16 @@ impl View {
         files: &[FileNameWithInfo],
     ) -> Action {
         if self.keymap.intent(&[Scope::Always], key) == Some(Intent::Interrupt) {
-            if matches!(self.modal, Some(Modal::Quit | Modal::Disconnected(_))) {
-                return Action::Quit;
+            match self.modal {
+                Some(Modal::Quit | Modal::Disconnected(_)) => return Action::Quit,
+                Some(
+                    Modal::ConfirmDisconnect { quit: true, .. }
+                    | Modal::WaitDisconnect { quit: true, .. },
+                ) => {
+                    self.modal = None;
+                    return Action::EndConnection;
+                }
+                _ => {}
             }
             self.modal = Some(Modal::Quit);
             return Action::None;
@@ -1041,6 +1060,15 @@ impl View {
             (Modal::Invite(invite), Intent::Decline) => {
                 return Action::RejectChatInvite(invite.chat_id);
             }
+            (
+                Modal::ConfirmDisconnect { .. } | Modal::WaitDisconnect { .. },
+                Intent::EndConnection,
+            ) => {
+                return Action::EndConnection;
+            }
+            (Modal::ConfirmDisconnect { .. }, Intent::WhenComplete) => {
+                return Action::EndWhenComplete;
+            }
             (Modal::Disconnected(_), Intent::Reconnect) => return Action::Reconnect,
             (Modal::Disconnected(_), Intent::ConnectTo) => return Action::OpenConnect,
             (Modal::InstantMsg { user_id, input, .. }, Intent::Send) if !input.is_empty() => {
@@ -1384,6 +1412,8 @@ impl View {
                 | Modal::NewsName { .. }
                 | Modal::DeleteNews { .. }
                 | Modal::Quit
+                | Modal::ConfirmDisconnect { .. }
+                | Modal::WaitDisconnect { .. }
                 | Modal::Disconnected(_)
                 | Modal::Connect(_)
                 | Modal::BookmarkName { .. }
@@ -3554,6 +3584,63 @@ mod tests {
             Action::None
         );
         assert_eq!(view.modal, None);
+    }
+
+    #[test]
+    fn confirm_disconnect_ends_now_or_when_complete_or_cancels() {
+        let mut view = View::default();
+        let mut press = |code| {
+            view.modal = Some(Modal::ConfirmDisconnect {
+                server: "Home".into(),
+                count: 2,
+                quit: false,
+            });
+            let action = view.handle_key(key(code), &users(), &files());
+            (action, view.modal.is_none())
+        };
+        assert_eq!(press(KeyCode::Enter), (Action::EndConnection, true));
+        assert_eq!(press(KeyCode::Char('w')), (Action::EndWhenComplete, true));
+        assert_eq!(press(KeyCode::Esc), (Action::None, true));
+    }
+
+    #[test]
+    fn confirm_disconnect_of_a_quit_quits_at_ctrl_c() {
+        let mut view = View {
+            modal: Some(Modal::ConfirmDisconnect {
+                server: "Home".into(),
+                count: 2,
+                quit: true,
+            }),
+            ..View::default()
+        };
+        assert_eq!(
+            view.handle_key(ctrl('c'), &users(), &files()),
+            Action::EndConnection
+        );
+        assert_eq!(view.modal, None);
+        view.modal = Some(Modal::ConfirmDisconnect {
+            server: "Home".into(),
+            count: 2,
+            quit: false,
+        });
+        assert_eq!(view.handle_key(ctrl('c'), &users(), &files()), Action::None);
+        assert_eq!(view.modal, Some(Modal::Quit));
+    }
+
+    #[test]
+    fn wait_disconnect_ends_now_or_cancels() {
+        let mut view = View::default();
+        let mut press = |code| {
+            view.modal = Some(Modal::WaitDisconnect {
+                count: 1,
+                quit: false,
+            });
+            let action = view.handle_key(key(code), &users(), &files());
+            (action, view.modal.is_none())
+        };
+        assert_eq!(press(KeyCode::Enter), (Action::EndConnection, true));
+        assert_eq!(press(KeyCode::Char('w')), (Action::None, false));
+        assert_eq!(press(KeyCode::Esc), (Action::None, true));
     }
 
     #[test]

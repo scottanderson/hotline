@@ -328,6 +328,14 @@ impl ClientSession {
         failed
     }
 
+    /// The number of transfers that run or wait in the queue.
+    pub fn transfer_count(&self) -> usize {
+        self.transfers
+            .iter()
+            .filter(|t| !t.task.is_finished())
+            .count()
+    }
+
     /// The row of each transfer, oldest first.
     #[cfg(test)]
     pub fn running_transfers(&self) -> Vec<TaskRow> {

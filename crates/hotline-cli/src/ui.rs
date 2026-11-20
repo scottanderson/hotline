@@ -1154,6 +1154,19 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
             draw_input_modal(frame, screen, format!("new {}", kind.label()), input);
         }
         Modal::Quit => draw_question(frame, screen, "quit?", "Disconnect and quit hlc?"),
+        Modal::ConfirmDisconnect {
+            server,
+            count,
+            quit,
+        } => {
+            let title = if *quit { "quit?" } else { "disconnect?" };
+            let text = disconnect_question(server, *count, *quit);
+            draw_text_modal(frame, screen, 60, title.into(), text);
+        }
+        Modal::WaitDisconnect { count, quit } => {
+            let text = transfers_left(*count, *quit);
+            draw_text_modal(frame, screen, 60, "waiting for transfers".into(), text);
+        }
         Modal::Disconnected(reason) => {
             draw_text_modal(frame, screen, 60, reason.title().into(), reason.text());
         }
@@ -1316,6 +1329,32 @@ fn draw_servers(frame: &mut Frame, screen: Rect, servers: &ServersBox) {
     }
 }
 
+/// The question before the end of the connection to `server`, with
+/// `count` transfers that run, and before a quit if `quit`.
+fn disconnect_question(server: &str, count: usize, quit: bool) -> String {
+    let s = if count == 1 { "" } else { "s" };
+    let (ending, question) = if quit {
+        ("Quitting", "Quit and disconnect from this server?")
+    } else {
+        ("Disconnecting", "Disconnect from this server?")
+    };
+    format!(
+        "You are connected to “{server}” with {count} transfer{s} in progress. \
+         {ending} cancels your transfer{s}. {question}"
+    )
+}
+
+/// The text of the wait for the `count` transfers that are left, before
+/// a quit if `quit`.
+fn transfers_left(count: usize, quit: bool) -> String {
+    let then = if quit { "quits" } else { "disconnects" };
+    if count == 1 {
+        format!("There is 1 transfer left. When it is complete, hlc {then}.")
+    } else {
+        format!("There are {count} transfers left. When they are complete, hlc {then}.")
+    }
+}
+
 /// Draw a modal that edits `input` under `title`.
 fn draw_input_modal(frame: &mut Frame, screen: Rect, title: String, input: &TextBox) {
     let area = screen.centered(
@@ -1410,6 +1449,34 @@ mod tests {
         terminal.draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))?;
         let buffer = terminal.backend().buffer();
         Ok(buffer.content.iter().map(|cell| cell.symbol()).collect())
+    }
+
+    #[test]
+    fn confirm_and_wait_disconnect_count_the_transfers() -> anyhow::Result<()> {
+        assert_eq!(
+            disconnect_question("Home", 1, false),
+            "You are connected to “Home” with 1 transfer in progress. \
+             Disconnecting cancels your transfer. Disconnect from this server?"
+        );
+        assert!(disconnect_question("Home", 2, false).contains("2 transfers in progress"));
+        assert!(disconnect_question("Home", 2, false).contains("cancels your transfers."));
+        assert_eq!(
+            disconnect_question("Home", 2, true),
+            "You are connected to “Home” with 2 transfers in progress. \
+             Quitting cancels your transfers. Quit and disconnect from this server?"
+        );
+        assert_eq!(
+            transfers_left(1, false),
+            "There is 1 transfer left. When it is complete, hlc disconnects."
+        );
+        assert!(transfers_left(3, false).starts_with("There are 3 transfers left."));
+        assert!(transfers_left(3, true).ends_with("hlc quits."));
+        let text = draw_to_text(&Modal::WaitDisconnect {
+            count: 3,
+            quit: false,
+        })?;
+        assert!(text.contains("waiting for transfers"));
+        Ok(())
     }
 
     #[test]

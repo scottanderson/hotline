@@ -15,6 +15,11 @@ pub enum Action {
     Reconnect,
     /// End the connection, and stay open.
     Disconnect,
+    /// Do the action that [`super::Modal::ConfirmDisconnect`] asks about.
+    EndConnection,
+    /// Do the action that [`super::Modal::ConfirmDisconnect`] asks about
+    /// when the transfers end.
+    EndWhenComplete,
     /// Ask for a server to connect to.
     OpenConnect,
     /// End the connection, if any, and connect to `host`.

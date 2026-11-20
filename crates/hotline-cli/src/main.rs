@@ -181,6 +181,8 @@ async fn run(
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_keep_alive = Instant::now();
+    // The flow that a disconnect check holds while it is open.
+    let mut pending: Option<Flow> = None;
 
     view.disconnected = true;
     terminal.draw(|f| ui::draw(f, session, &mut view))?;
@@ -308,15 +310,23 @@ async fn run(
             }
             Wake::Terminal(_) => break,
         }
-        if let Some(reason) = ended {
+        if ended.is_some() {
             if let Some(client) = client.take() {
                 // The server may be gone already.
                 let _ = client.close().await;
             }
             events = None;
             end_connection(session, &mut tasks);
-            view.modal = Some(Modal::Disconnected(reason));
         }
+        let transfers = client.as_ref().map_or(0, |_| session.transfer_count());
+        let flow = gate(
+            flow,
+            ended,
+            transfers,
+            target.as_ref(),
+            &mut view.modal,
+            &mut pending,
+        );
         match flow {
             Flow::Go => {}
             Flow::Quit => should_quit = true,
@@ -367,6 +377,7 @@ async fn run(
                     disconnect(&client, session, &mut tasks).await;
                 }
             }
+            Flow::EndConnection | Flow::EndWhenComplete => {}
         }
         view.disconnected = client.is_none();
         view.set_tabs(ui::tab_labels(session));
@@ -378,6 +389,13 @@ async fn run(
         view.set_tasks(tasks.rows(session));
         view.note_revisions(ui::tab_revisions(session));
         bell.ring(happened)?;
+        // The next wake ends the wait at 0.
+        if let Some(Modal::WaitDisconnect { count, .. }) = &mut view.modal {
+            match session.transfer_count() {
+                0 => {}
+                left => *count = left,
+            }
+        }
         if view.modal.is_none() {
             view.modal = session.invites.pop_front().map(Modal::Invite);
         }
@@ -523,6 +541,11 @@ enum Flow {
         login: String,
         password: String,
     },
+    /// End the connection as the disconnect check asked.
+    EndConnection,
+    /// End the connection as the disconnect check asked, when the
+    /// transfers end.
+    EndWhenComplete,
     /// List the servers of the tracker `name` at `address`, the tracker
     /// at `index` of the settings.
     ListTracker {
@@ -530,6 +553,71 @@ enum Flow {
         name: Box<str>,
         address: Box<str>,
     },
+}
+
+/// The flow to run after one wake, with `transfers` that a disconnect
+/// stops. A connection or a quit that stops transfers opens the
+/// disconnect check, and `pending` holds it while the check or its wait
+/// is open. The held flow runs when the check says so, when the wait
+/// gets to 0, or when the connection ends. A connection that ends shows
+/// why, unless a held connection or quit runs.
+fn gate(
+    flow: Flow,
+    ended: Option<Disconnect>,
+    transfers: usize,
+    target: Option<&Target>,
+    modal: &mut Option<Modal>,
+    pending: &mut Option<Flow>,
+) -> Flow {
+    // The quit box becomes the transfer check while transfers run.
+    let flow = if transfers > 0 && matches!(modal, Some(Modal::Quit)) {
+        Flow::Quit
+    } else {
+        flow
+    };
+    let asks = matches!(
+        modal,
+        Some(Modal::ConfirmDisconnect { .. } | Modal::WaitDisconnect { .. })
+    );
+    let waited = matches!(modal, Some(Modal::WaitDisconnect { .. })) && transfers == 0;
+    let flow = match flow {
+        _ if waited || asks && ended.is_some() => {
+            *modal = None;
+            pending.take().unwrap_or(Flow::Go)
+        }
+        Flow::EndConnection => pending.take().unwrap_or(Flow::Go),
+        Flow::EndWhenComplete if transfers == 0 => pending.take().unwrap_or(Flow::Go),
+        Flow::EndWhenComplete => {
+            let quit = matches!(pending, Some(Flow::Quit));
+            *modal = Some(Modal::WaitDisconnect {
+                count: transfers,
+                quit,
+            });
+            Flow::Go
+        }
+        flow @ (Flow::Connect { .. } | Flow::Disconnect | Flow::Quit) if transfers > 0 => {
+            *modal = Some(Modal::ConfirmDisconnect {
+                server: target.map_or_else(Box::default, Target::label),
+                count: transfers,
+                quit: matches!(flow, Flow::Quit),
+            });
+            *pending = Some(flow);
+            Flow::Go
+        }
+        flow => flow,
+    };
+    if let Some(reason) = ended
+        && !matches!(flow, Flow::Connect { .. } | Flow::Quit)
+    {
+        *modal = Some(Modal::Disconnected(reason));
+    }
+    if !matches!(
+        modal,
+        Some(Modal::ConfirmDisconnect { .. } | Modal::WaitDisconnect { .. })
+    ) {
+        *pending = None;
+    }
+    flow
 }
 
 /// Run `action`. An action that sends a request shows an error when
@@ -548,6 +636,8 @@ async fn perform(
         Action::Quit => return Flow::Quit,
         Action::Reconnect => return Flow::Reconnect,
         Action::Disconnect => return Flow::Disconnect,
+        Action::EndConnection => return Flow::EndConnection,
+        Action::EndWhenComplete => return Flow::EndWhenComplete,
         Action::OpenConnect => return Flow::OpenConnect,
         Action::Connect {
             host,
@@ -1040,6 +1130,8 @@ async fn request(
         | Action::Quit
         | Action::Reconnect
         | Action::Disconnect
+        | Action::EndConnection
+        | Action::EndWhenComplete
         | Action::OpenConnect
         | Action::Connect { .. }
         | Action::SaveBookmark { .. }
@@ -1148,6 +1240,129 @@ mod tests {
     use ratatui::crossterm::event::KeyEvent;
 
     use super::*;
+
+    fn connect() -> Flow {
+        Flow::Connect {
+            name: None,
+            host: "example.org".into(),
+            port: 5500,
+            login: String::new(),
+            password: String::new(),
+        }
+    }
+
+    fn confirm(quit: bool) -> Option<Modal> {
+        Some(Modal::ConfirmDisconnect {
+            server: "".into(),
+            count: 2,
+            quit,
+        })
+    }
+
+    #[test]
+    fn gate_holds_a_connection_that_stops_transfers() {
+        let (mut modal, mut pending) = (None, None);
+        let flow = gate(connect(), None, 2, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Go));
+        assert_eq!(modal, confirm(false));
+        assert!(matches!(pending, Some(Flow::Connect { .. })));
+    }
+
+    #[test]
+    fn gate_runs_the_held_flow_at_end_connection() {
+        let (mut modal, mut pending) = (None, Some(connect()));
+        let flow = gate(Flow::EndConnection, None, 2, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Connect { .. }));
+        assert!(pending.is_none());
+    }
+
+    #[test]
+    fn gate_runs_the_held_flow_at_once_when_no_transfer_is_left() {
+        let (mut modal, mut pending) = (None, Some(connect()));
+        let flow = gate(
+            Flow::EndWhenComplete,
+            None,
+            0,
+            None,
+            &mut modal,
+            &mut pending,
+        );
+        assert!(matches!(flow, Flow::Connect { .. }));
+        assert_eq!(modal, None);
+    }
+
+    #[test]
+    fn gate_waits_for_the_transfers_and_then_runs_the_held_flow() {
+        let (mut modal, mut pending) = (None, Some(Flow::Quit));
+        let flow = gate(
+            Flow::EndWhenComplete,
+            None,
+            2,
+            None,
+            &mut modal,
+            &mut pending,
+        );
+        assert!(matches!(flow, Flow::Go));
+        assert_eq!(
+            modal,
+            Some(Modal::WaitDisconnect {
+                count: 2,
+                quit: true
+            })
+        );
+        let flow = gate(Flow::Go, None, 1, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Go));
+        assert!(pending.is_some());
+        let flow = gate(Flow::Go, None, 0, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Quit));
+        assert_eq!(modal, None);
+    }
+
+    #[test]
+    fn gate_drops_the_held_flow_when_the_check_closes() {
+        let (mut modal, mut pending) = (None, Some(connect()));
+        let flow = gate(Flow::Go, None, 2, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Go));
+        assert!(pending.is_none());
+    }
+
+    #[test]
+    fn gate_makes_the_quit_box_the_quit_check_while_transfers_run() {
+        let (mut modal, mut pending) = (Some(Modal::Quit), None);
+        let flow = gate(Flow::Go, None, 2, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Go));
+        assert_eq!(modal, confirm(true));
+        assert!(matches!(pending, Some(Flow::Quit)));
+    }
+
+    #[test]
+    fn gate_runs_the_held_flow_when_the_connection_ends() {
+        let wait = Some(Modal::WaitDisconnect {
+            count: 2,
+            quit: false,
+        });
+        for open in [confirm(false), wait] {
+            let (mut modal, mut pending) = (open, Some(connect()));
+            let ended = Some(Disconnect::Closed);
+            let flow = gate(Flow::Go, ended, 0, None, &mut modal, &mut pending);
+            assert!(matches!(flow, Flow::Connect { .. }));
+            assert_eq!(modal, None);
+        }
+        let (mut modal, mut pending) = (confirm(false), Some(Flow::Disconnect));
+        let ended = Some(Disconnect::Closed);
+        let flow = gate(Flow::Go, ended, 0, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Disconnect));
+        assert_eq!(modal, Some(Modal::Disconnected(Disconnect::Closed)));
+    }
+
+    #[test]
+    fn gate_shows_why_the_connection_ended() {
+        let (mut modal, mut pending) = (None, None);
+        let ended = Some(Disconnect::Closed);
+        let flow = gate(Flow::Go, ended, 0, None, &mut modal, &mut pending);
+        assert!(matches!(flow, Flow::Go));
+        assert_eq!(modal, Some(Modal::Disconnected(Disconnect::Closed)));
+    }
 
     fn empty() -> ServerList {
         ServerList {

@@ -22,6 +22,15 @@ pub struct Target {
     pub encoding: Encoding,
 }
 
+impl Target {
+    /// The name of the server, else its host.
+    pub fn label(&self) -> Box<str> {
+        self.name
+            .clone()
+            .unwrap_or_else(|| self.host.as_str().into())
+    }
+}
+
 /// The host and the port of `address`, `host` or `host:port`, with
 /// [`DEFAULT_PORT`] when it names no port. `None` when the host is blank or
 /// the port is not a number. An IPv6 host with a port is in brackets, as in
