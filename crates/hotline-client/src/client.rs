@@ -397,16 +397,30 @@ impl HotlineClient {
     }
 
     /// Send a private message to `user_id`, [`myTran_SendInstantMsg`] (108).
+    /// A reply sends the message it answers in `quote`, as
+    /// [`myField_QuotingMsg`] (214), when `quote` is not empty.
     ///
     /// [`myTran_SendInstantMsg`]: hotline_proto::Opcode::SendInstantMsg
-    pub async fn send_instant_msg(&self, user_id: u16, message: &str) -> Result<()> {
+    /// [`myField_QuotingMsg`]: hotline_proto::FieldId::QuotingMsg
+    pub async fn send_instant_msg(
+        &self,
+        user_id: u16,
+        message: &str,
+        quote: Option<&str>,
+    ) -> Result<()> {
+        let quote = quote
+            .filter(|quote| !quote.is_empty())
+            .map(|quote| Field::string(FieldId::QuotingMsg, quote));
         self.request(
             Opcode::SendInstantMsg,
-            vec![
+            [
                 Field::u16(FieldId::UserID, user_id),
                 Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
                 Field::string(FieldId::Data, message),
-            ],
+            ]
+            .into_iter()
+            .chain(quote)
+            .collect(),
         )
         .await?;
         Ok(())
@@ -884,5 +898,32 @@ mod tests {
     fn server_error_with_no_text_shows_unknown_error() {
         let error = ClientError::Server(None);
         assert_eq!(error.to_string(), "server error: unknown error");
+    }
+
+    #[tokio::test]
+    async fn send_instant_msg_skips_an_empty_quote() -> anyhow::Result<()> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await?;
+            let mut handshake = [0; ClientHandshake::LEN];
+            stream.read_exact(&mut handshake).await?;
+            stream.write_all(&ServerHandshake::OK.encode()).await?;
+            let mut requests = FramedRead::new(
+                stream,
+                TransactionCodec::for_server(EncodingHandle::default()),
+            );
+            let request = requests.next().await.context("no request")??;
+            anyhow::Ok(request)
+        });
+
+        let (client, _events) = HotlineClient::connect(addr).await?;
+        let send = tokio::spawn(async move { client.send_instant_msg(2, "hi", Some("")).await });
+
+        let request = server.await??;
+        assert!(request.field(FieldId::Data).is_some());
+        assert!(request.field(FieldId::QuotingMsg).is_none());
+        send.abort();
+        Ok(())
     }
 }

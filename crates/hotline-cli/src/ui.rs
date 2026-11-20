@@ -18,11 +18,11 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::config::Tracker;
 use crate::line::{Line, LineKind};
-use crate::session::{ClientSession, Mode, NewsFolderNode, NewsThread};
+use crate::session::{ClientSession, Mode, NewsFolderNode, NewsThread, PrivateMessage};
 use crate::transfer::file_size_text;
 use crate::view::{
     AccountForm, BookmarkRow, ConnectForm, Focus, Hint, MenuItem, Modal, OPTIONS, OptionsForm,
-    QUEUE_TRANSFERS, ServersBox, Splits, Tab, TextBox, View, allows, contains, privileges,
+    QUEUE_TRANSFERS, Scroll, ServersBox, Splits, Tab, TextBox, View, allows, contains, privileges,
 };
 
 /// Where each part of the main screen is drawn.
@@ -345,7 +345,7 @@ pub fn draw(frame: &mut Frame, session: &ClientSession, view: &mut View) {
     if view.tab == Tab::Tasks {
         draw_task_scrollbar(frame, areas.body, view);
     }
-    if let Some(modal) = &view.modal {
+    if let Some(modal) = &mut view.modal {
         draw_modal(frame, areas.screen, modal, view.access);
     }
 }
@@ -963,10 +963,20 @@ fn enabled_style(enabled: bool) -> Style {
     }
 }
 
-fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
+fn draw_modal(frame: &mut Frame, screen: Rect, modal: &mut Modal, access: Access) {
     match modal {
-        Modal::InstantMsg { name, input, .. } => {
-            draw_input_modal(frame, screen, format!("message to {name}"), input);
+        Modal::InstantMsg {
+            name, input, quote, ..
+        } => match quote {
+            Some(quote) => draw_reply_modal(frame, screen, name, quote, input),
+            None => draw_input_modal(frame, screen, format!("message to {name}"), input),
+        },
+        Modal::PrivateMessage {
+            message, scroll, ..
+        } => {
+            let title = format!("private message from {}", message.from);
+            let text = private_message_text(message);
+            draw_scroll_modal(frame, screen, 70, title, &text, scroll);
         }
         Modal::Broadcast { input } => {
             draw_input_modal(frame, screen, "broadcast to every user".into(), input);
@@ -997,10 +1007,10 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
         }
         Modal::FileInfo(info) => {
             let text = file_info_lines(info).join("\n");
-            draw_text_modal(frame, screen, 70, format!("info for {}", info.name), text);
+            draw_text_modal(frame, screen, 70, format!("info for {}", info.name), &text);
         }
         Modal::Notice { title, text } => {
-            draw_text_modal(frame, screen, 60, title.to_string(), text.to_string());
+            draw_text_modal(frame, screen, 60, title.to_string(), text);
         }
         Modal::Invite(invite) => {
             let text = format!("{} invites you to a private chat.", invite.from);
@@ -1065,7 +1075,7 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
         }
         Modal::Article(article) => {
             let text = text_encoding::from_wire_lines(&article.text);
-            draw_text_modal(frame, screen, 76, article.heading(), text);
+            draw_text_modal(frame, screen, 76, article.heading(), &text);
         }
         Modal::Post {
             parent_id,
@@ -1086,13 +1096,13 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
             );
             let heading = if *parent_id == 0 { "new post" } else { "reply" };
             let title_block = Block::bordered()
-                .border_style(border(!on_body))
+                .border_style(border(!*on_body))
                 .title(heading);
             let body_block = Block::bordered()
                 .border_style(border(*on_body))
                 .title("text");
             frame.render_widget(Clear, area);
-            draw_text_box(frame, title_area, title_block, title, !on_body);
+            draw_text_box(frame, title_area, title_block, title, !*on_body);
             draw_text_box(frame, body_area, body_block, body, *on_body);
         }
         Modal::Account(form) => {
@@ -1166,21 +1176,21 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
         } => {
             let title = if *quit { "quit?" } else { "disconnect?" };
             let text = disconnect_question(server, *count, *quit);
-            draw_text_modal(frame, screen, 60, title.into(), text);
+            draw_text_modal(frame, screen, 60, title.into(), &text);
         }
         Modal::WaitDisconnect { count, quit } => {
             let text = transfers_left(*count, *quit);
-            draw_text_modal(frame, screen, 60, "waiting for transfers".into(), text);
+            draw_text_modal(frame, screen, 60, "waiting for transfers".into(), &text);
         }
         Modal::Disconnected(reason) => {
-            draw_text_modal(frame, screen, 60, reason.title().into(), reason.text());
+            draw_text_modal(frame, screen, 60, reason.title().into(), &reason.text());
         }
         Modal::DeleteNews { name, .. } => {
             draw_question(frame, screen, "delete?", format!("Delete {name}?"));
         }
         Modal::Info(info) => {
             let text = text_encoding::from_wire_lines(&info.text);
-            draw_text_modal(frame, screen, 70, format!("info for {}", info.name), text);
+            draw_text_modal(frame, screen, 70, format!("info for {}", info.name), &text);
         }
     }
 }
@@ -1334,6 +1344,23 @@ fn draw_servers(frame: &mut Frame, screen: Rect, servers: &ServersBox) {
     }
 }
 
+/// The text of [`Modal::PrivateMessage`]: the message, after the quoted
+/// message that it answers, if any.
+fn private_message_text(message: &PrivateMessage) -> String {
+    let text = text_encoding::from_wire_lines(&message.text);
+    match &message.quote {
+        Some(quote) => format!("{}\n\n{text}", quote_text(quote)),
+        None => text,
+    }
+}
+
+/// `quote`, with `\r` between lines, as lines that start with `> `.
+fn quote_text(quote: &str) -> String {
+    let quote = text_encoding::from_wire_lines(quote);
+    let lines: Vec<String> = quote.lines().map(|line| format!("> {line}")).collect();
+    lines.join("\n")
+}
+
 /// The question before the end of the connection to `server`, with
 /// `count` transfers that run, and before a quit if `quit`.
 fn disconnect_question(server: &str, count: usize, quit: bool) -> String {
@@ -1370,6 +1397,33 @@ fn draw_input_modal(frame: &mut Frame, screen: Rect, title: String, input: &Text
     draw_text_box(frame, area, modal_block(title), input, true);
 }
 
+/// Draw the reply to `name` that edits `input`, under the gray `quote` of
+/// the message that it answers.
+fn draw_reply_modal(frame: &mut Frame, screen: Rect, name: &str, quote: &str, input: &TextBox) {
+    let quote = Paragraph::new(quote_text(quote))
+        .style(HINT)
+        .wrap(Wrap { trim: false });
+    let width = 60.min(screen.width);
+    let quote_rows = quote
+        .line_count(width.saturating_sub(2))
+        .min(MAX_INPUT_ROWS);
+    let rows = to_u16(quote_rows).saturating_add(input_rows(input.as_str()));
+    let area = screen.centered(
+        Constraint::Length(width),
+        Constraint::Length(rows.saturating_add(2)),
+    );
+    frame.render_widget(Clear, area);
+    let block = modal_block(format!("reply to {name}"));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let [quote_area, input_area] = inner.layout(&Layout::vertical([
+        Constraint::Length(to_u16(quote_rows)),
+        Constraint::Fill(1),
+    ]));
+    frame.render_widget(quote, quote_area);
+    draw_text_box(frame, input_area, Block::new(), input, true);
+}
+
 /// Draw a modal that asks the one-line question `text`.
 fn draw_question<'a>(frame: &mut Frame, screen: Rect, title: &'a str, text: impl Into<Text<'a>>) {
     let area = screen.centered(Constraint::Length(60), Constraint::Length(3));
@@ -1378,19 +1432,77 @@ fn draw_question<'a>(frame: &mut Frame, screen: Rect, title: &'a str, text: impl
 }
 
 /// Draw a modal that shows `text`, wrapped, under `title`.
-fn draw_text_modal(frame: &mut Frame, screen: Rect, width: u16, title: String, text: String) {
-    let paragraph = Paragraph::new(text)
-        .block(modal_block(title))
-        .wrap(Wrap { trim: false });
+fn draw_text_modal(frame: &mut Frame, screen: Rect, width: u16, title: String, text: &str) {
+    draw_scroll_modal(frame, screen, width, title, text, &mut Scroll::default());
+}
+
+/// Draw a modal that shows `text`, wrapped, under `title`, with `scroll`
+/// rows scrolled past the top. Cut `scroll` to the rows that the modal
+/// hides.
+fn draw_scroll_modal(
+    frame: &mut Frame,
+    screen: Rect,
+    width: u16,
+    title: String,
+    text: &str,
+    scroll: &mut Scroll,
+) {
+    let block = modal_block(title);
     let width = width.min(screen.width);
-    // line_count adds the border rows, but wraps at the full width it gets.
-    let rows = paragraph.line_count(width.saturating_sub(2)).max(3);
-    let height = u16::try_from(rows)
-        .unwrap_or(u16::MAX)
-        .min(screen.height.saturating_sub(2));
+    let inner_width = width.saturating_sub(2);
+    let (top, line_rows) = scroll.at_width(inner_width, || {
+        text.lines()
+            .map(|line| wrapped_rows(line, inner_width))
+            .collect()
+    });
+    let text_rows: usize = line_rows.iter().sum();
+    let rows = to_u16(text_rows.saturating_add(2)).max(3);
+    let height = rows.min(screen.height.saturating_sub(2));
     let area = screen.centered(Constraint::Length(width), Constraint::Length(height));
     frame.render_widget(Clear, area);
+    *top = (*top).min(rows.saturating_sub(height));
+    let lines = text.lines().zip(line_rows.iter().copied());
+    let (text, hidden) = lines_in_view(lines, *top, block.inner(area).height);
+    let paragraph = Paragraph::new(text)
+        .block(block)
+        .wrap(Wrap { trim: false })
+        .scroll((hidden, 0));
     frame.render_widget(paragraph, area);
+}
+
+/// The rows that `line` takes when it wraps at `width` columns.
+fn wrapped_rows(line: &str, width: u16) -> usize {
+    // No character has more columns than bytes.
+    if line.len() < usize::from(width) {
+        return 1;
+    }
+    Paragraph::new(line)
+        .wrap(Wrap { trim: false })
+        .line_count(width)
+}
+
+/// The lines of `lines`, each with its rows, that show in `height` rows with
+/// `scroll` rows scrolled past the top. Also gives the rows of the first of
+/// these lines that are past the top.
+fn lines_in_view<'a>(
+    lines: impl IntoIterator<Item = (&'a str, usize)>,
+    scroll: u16,
+    height: u16,
+) -> (Text<'a>, u16) {
+    let mut hidden = usize::from(scroll);
+    let shown = lines
+        .into_iter()
+        .skip_while(|&(_, rows)| match hidden.checked_sub(rows) {
+            Some(left) => {
+                hidden = left;
+                true
+            }
+            None => false,
+        })
+        .map(|(line, _)| line)
+        .take(height.into())
+        .collect();
+    (shown, to_u16(hidden))
 }
 
 /// Draw a modal list of `items` in `block` with row `selected` highlighted.
@@ -1411,6 +1523,7 @@ fn draw_list_modal<'a>(
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_client::JoinedChat;
     use hotline_proto::text_encoding::EncodingHandle;
     use hotline_proto::types::HlPath;
@@ -1448,12 +1561,53 @@ mod tests {
         assert_eq!(account_circle(Access::READ_CHAT), "🟡");
     }
 
-    fn draw_to_text(modal: &Modal) -> anyhow::Result<String> {
+    fn draw_to_text(modal: &mut Modal) -> anyhow::Result<String> {
         let backend = ratatui::backend::TestBackend::new(70, 10);
         let mut terminal = ratatui::Terminal::new(backend)?;
         terminal.draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))?;
         let buffer = terminal.backend().buffer();
         Ok(buffer.content.iter().map(|cell| cell.symbol()).collect())
+    }
+
+    #[test]
+    fn private_message_text_shows_the_quote_first() -> anyhow::Result<()> {
+        let mut message = PrivateMessage {
+            user_id: 3,
+            from: "Alice".into(),
+            text: "yes\rat noon".into(),
+            quote: None,
+            reply: true,
+        };
+        assert_eq!(private_message_text(&message), "yes\nat noon");
+        message.quote = Some("lunch?\rtoday".into());
+        assert_eq!(
+            private_message_text(&message),
+            "> lunch?\n> today\n\nyes\nat noon"
+        );
+        let text = draw_to_text(&mut Modal::PrivateMessage {
+            message,
+            shown: std::time::Instant::now(),
+            scroll: Scroll::default(),
+        })?;
+        assert!(text.contains("private message from Alice"));
+        Ok(())
+    }
+
+    #[test]
+    fn draw_modal_shows_the_quote_above_a_reply() -> anyhow::Result<()> {
+        let text = draw_to_text(&mut Modal::InstantMsg {
+            user_id: 3,
+            name: "Alice".into(),
+            input: "sure".into(),
+            quote: Some("lunch?\rtoday".into()),
+        })?;
+
+        let title = text.find("reply to Alice").context("missing")?;
+        let first = text.find("> lunch?").context("missing")?;
+        let second = text.find("> today").context("missing")?;
+        let reply = text.find("sure").context("missing")?;
+        assert!(title < first && first < second && second < reply, "{text}");
+        Ok(())
     }
 
     #[test]
@@ -1476,7 +1630,7 @@ mod tests {
         );
         assert!(transfers_left(3, false).starts_with("There are 3 transfers left."));
         assert!(transfers_left(3, true).ends_with("hlc quits."));
-        let text = draw_to_text(&Modal::WaitDisconnect {
+        let text = draw_to_text(&mut Modal::WaitDisconnect {
             count: 3,
             quit: false,
         })?;
@@ -1487,11 +1641,11 @@ mod tests {
     #[test]
     fn trackers_draw_the_status_of_the_tracker_that_connects() -> anyhow::Result<()> {
         let mut trackers = Modal::trackers(&Config::default(), 0);
-        assert!(!draw_to_text(&trackers)?.contains("Connecting..."));
+        assert!(!draw_to_text(&mut trackers)?.contains("Connecting..."));
         if let Modal::Trackers { listing, .. } = &mut trackers {
             *listing = Some(0);
         }
-        let text = draw_to_text(&trackers)?;
+        let text = draw_to_text(&mut trackers)?;
         assert_eq!(text.matches("Connecting...").count(), 1);
         assert!(text.contains("Nailbat") && text.contains("tracked.nailbat.com"));
         Ok(())
@@ -1499,14 +1653,14 @@ mod tests {
 
     #[test]
     fn trackers_and_servers_draw_each_row_or_why_there_is_none() -> anyhow::Result<()> {
-        let text = draw_to_text(&Modal::trackers(&Config::default(), 0))?;
+        let text = draw_to_text(&mut Modal::trackers(&Config::default(), 0))?;
         assert!(text.contains("Featured Servers"));
         assert!(text.contains("hotline.ubersoft.org"));
         let config = Config {
             trackers: Vec::new(),
             ..Config::default()
         };
-        let text = draw_to_text(&Modal::trackers(&config, 0))?;
+        let text = draw_to_text(&mut Modal::trackers(&config, 0))?;
         assert!(text.contains("No trackers."));
 
         let server = hotline_tracker::TrackedServer {
@@ -1521,12 +1675,12 @@ mod tests {
             servers: vec![server],
         };
         let mut servers = ServersBox::new(0, "Featured".into(), Ok(list));
-        let text = draw_to_text(&Modal::Servers(servers))?;
+        let text = draw_to_text(&mut Modal::Servers(servers))?;
         assert!(text.contains("Featured (1 server)"));
         assert!(text.contains("   12 Alpha"));
         assert!(text.contains("a test server"));
         servers = ServersBox::new(0, "Featured".into(), Err("refused".into()));
-        let text = draw_to_text(&Modal::Servers(servers))?;
+        let text = draw_to_text(&mut Modal::Servers(servers))?;
         assert!(text.contains("refused"));
         Ok(())
     }
@@ -1545,7 +1699,7 @@ mod tests {
         let list = hotline_tracker::ServerList { total: 20, servers };
         let mut servers = ServersBox::new(0, "Featured".into(), Ok(list));
         servers.selected = 15;
-        let text = draw_to_text(&Modal::Servers(servers))?;
+        let text = draw_to_text(&mut Modal::Servers(servers))?;
         assert!(text.contains("server 9.") && text.contains("server 15."));
         assert!(!text.contains("server 8.") && !text.contains("server 16."));
         Ok(())
@@ -1671,7 +1825,7 @@ mod tests {
     }
 
     /// The text and the gray text of `modal`, drawn on an 80 by 24 screen.
-    fn draw_gray(modal: &Modal) -> anyhow::Result<(String, String)> {
+    fn draw_gray(modal: &mut Modal) -> anyhow::Result<(String, String)> {
         let backend = ratatui::backend::TestBackend::new(80, 24);
         let mut terminal = ratatui::Terminal::new(backend)?;
         terminal.draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))?;
@@ -1687,9 +1841,9 @@ mod tests {
 
     #[test]
     fn connect_form_rows_show_a_gray_hint_in_an_empty_row() -> anyhow::Result<()> {
-        let (_, gray) = draw_gray(&Modal::Connect(ConnectForm::new("", "", "")))?;
+        let (_, gray) = draw_gray(&mut Modal::Connect(ConnectForm::new("", "", "")))?;
         assert_eq!(gray, "host:portguest");
-        let (text, gray) = draw_gray(&Modal::Connect(ConnectForm::new("a", "bob", "")))?;
+        let (text, gray) = draw_gray(&mut Modal::Connect(ConnectForm::new("a", "bob", "")))?;
         assert_eq!(gray, "");
         assert!(text.contains("bob"), "{text}");
         Ok(())
@@ -1698,16 +1852,16 @@ mod tests {
     #[test]
     fn bookmark_name_shows_the_default_name_in_gray_when_empty() -> anyhow::Result<()> {
         let form = ConnectForm::new("example.com:6000", "bob", "");
-        let modal = Modal::BookmarkName {
+        let mut modal = Modal::BookmarkName {
             form: form.clone(),
             input: "".into(),
         };
-        assert_eq!(draw_gray(&modal)?.1, "bob@example.com:6000");
-        let modal = Modal::BookmarkName {
+        assert_eq!(draw_gray(&mut modal)?.1, "bob@example.com:6000");
+        let mut modal = Modal::BookmarkName {
             form,
             input: "Home".into(),
         };
-        let (text, gray) = draw_gray(&modal)?;
+        let (text, gray) = draw_gray(&mut modal)?;
         assert_eq!(gray, "");
         assert!(text.contains("Home"), "{text}");
         Ok(())
@@ -1720,10 +1874,10 @@ mod tests {
         form.login = "bob".into();
         let backend = ratatui::backend::TestBackend::new(70, 60);
         let mut terminal = ratatui::Terminal::new(backend)?;
-        let modal = Modal::Account(form);
+        let mut modal = Modal::Account(form);
         let mut area = Rect::default();
         terminal.draw(|frame| {
-            draw_modal(frame, frame.area(), &modal, Access::all());
+            draw_modal(frame, frame.area(), &mut modal, Access::all());
             let rows = list_height(AccountForm::rows());
             area = frame
                 .area()
@@ -1783,12 +1937,54 @@ mod tests {
     fn draw_text_modal_grows_to_fit_each_wrapped_row() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(12, 8);
         let mut terminal = ratatui::Terminal::new(backend)?;
-        let text = "aaaa bbbb cccc".to_string();
+        let text = "aaaa bbbb cccc";
         terminal.draw(|frame| draw_text_modal(frame, frame.area(), 6, String::new(), text))?;
         let buffer = terminal.backend().buffer();
         let column = (0..8).map(|y| buffer[(4, y)].symbol()).collect::<String>();
         assert_eq!(column, "  ─abc─ ");
         Ok(())
+    }
+
+    #[test]
+    fn draw_scroll_modal_cuts_the_scroll_to_the_hidden_rows() -> anyhow::Result<()> {
+        let backend = ratatui::backend::TestBackend::new(12, 8);
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        let mut scroll = Scroll::default();
+        scroll.top = u16::MAX;
+        terminal.draw(|frame| {
+            let text = "a\nb\nc\nd\ne\nf";
+            draw_scroll_modal(frame, frame.area(), 6, String::new(), text, &mut scroll);
+        })?;
+        let buffer = terminal.backend().buffer();
+        let column = (0..8).map(|y| buffer[(4, y)].symbol()).collect::<String>();
+        assert_eq!((scroll.top, &*column), (2, " ─cdef─ "));
+        Ok(())
+    }
+
+    #[test]
+    fn lines_in_view_draws_the_same_rows_as_the_whole_text() {
+        let text = "one two three four\n\n  漢字かな交じり文 e\u{301}\u{1f468}\u{200d}\u{1f469}\nlonglonglonglong\n\nend";
+        let wrap = |text: Text<'_>, scroll, area| {
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            let paragraph = Paragraph::new(text).wrap(Wrap { trim: false });
+            ratatui::widgets::Widget::render(paragraph.scroll((scroll, 0)), area, &mut buffer);
+            buffer
+        };
+        for width in 1..24 {
+            let area = Rect::new(0, 0, width, 4);
+            let whole = Paragraph::new(text).wrap(Wrap { trim: false });
+            let lines = || text.lines().map(|line| (line, wrapped_rows(line, width)));
+            let rows: usize = lines().map(|(_, rows)| rows).sum();
+            assert_eq!(rows, whole.line_count(width));
+            for scroll in 0..=to_u16(rows) {
+                let (shown, hidden) = lines_in_view(lines(), scroll, area.height);
+                assert_eq!(
+                    wrap(shown, hidden, area),
+                    wrap(text.into(), scroll, area),
+                    "width {width}, scroll {scroll}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1818,11 +2014,11 @@ mod tests {
 
     #[test]
     fn draw_modal_shows_the_title_and_the_text() -> anyhow::Result<()> {
-        let modal = Modal::DeleteNews {
+        let mut modal = Modal::DeleteNews {
             target: NewsItem::Folder(HlPath::new(["Old news"])),
             name: "Old news".into(),
         };
-        let text = draw_to_text(&modal)?;
+        let text = draw_to_text(&mut modal)?;
         assert!(text.contains("delete?"));
         assert!(text.contains("Delete Old news?"));
 
@@ -1836,34 +2032,34 @@ mod tests {
             auto_connect: Some("alice@example.com".into()),
             ..Config::default()
         };
-        let text = draw_to_text(&Modal::bookmarks(&config, 0))?;
+        let text = draw_to_text(&mut Modal::bookmarks(&config, 0))?;
         assert!(text.contains("* alice@example.com"));
-        let text = draw_to_text(&Modal::bookmarks(&Config::default(), 0))?;
+        let text = draw_to_text(&mut Modal::bookmarks(&Config::default(), 0))?;
         assert!(text.contains("No bookmarks."));
         let Modal::Bookmarks { rows, selected } = Modal::bookmarks(&config, 0) else {
             panic!("no bookmarks");
         };
-        let text = draw_to_text(&Modal::DeleteBookmark { rows, selected })?;
+        let text = draw_to_text(&mut Modal::DeleteBookmark { rows, selected })?;
         assert!(text.contains("Delete the bookmark alice@example.com?"));
 
         let reason = Disconnect::Message("back soon".into());
-        let text = draw_to_text(&Modal::Disconnected(reason))?;
+        let text = draw_to_text(&mut Modal::Disconnected(reason))?;
         assert!(text.contains("Disconnected"));
         assert!(text.contains("You have been disconnected:"));
         assert!(text.contains("back soon"));
 
-        let text = draw_to_text(&Modal::Disconnected(Disconnect::Closed))?;
+        let text = draw_to_text(&mut Modal::Disconnected(Disconnect::Closed))?;
         assert!(text.contains("Connection Closed"));
         assert!(text.contains("The connection with the server has been closed."));
         assert!(text.contains("connecting later."));
 
-        let text = draw_to_text(&Modal::Broadcast {
+        let text = draw_to_text(&mut Modal::Broadcast {
             input: "hello".into(),
         })?;
         assert!(text.contains("broadcast to every user"));
         assert!(text.contains("hello"));
 
-        let text = draw_to_text(&Modal::Notice {
+        let text = draw_to_text(&mut Modal::Notice {
             title: "Cannot Download Alias".into(),
             text: "The item".into(),
         })?;

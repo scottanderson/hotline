@@ -10,6 +10,7 @@ mod hint;
 mod keymap;
 mod modal;
 mod options_form;
+mod scroll;
 mod servers_box;
 mod tab;
 mod tasks_box;
@@ -38,19 +39,23 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::Rect;
 use ratatui::widgets::{ListState, TableState};
+pub use scroll::Scroll;
 pub use servers_box::ServersBox;
 pub use tab::Tab;
 pub use text_box::TextBox;
 
 use crate::connect::short_address;
 use crate::file_edit::FileEdit;
-use crate::session::{NewsFolder, NewsTarget, without_lnk};
+use crate::session::{NewsFolder, NewsTarget, PrivateMessage, without_lnk};
 use crate::tasks::TaskRow;
 use crate::transfer::Start;
 use crate::ui::{self, Areas};
 
 /// The longest gap between the two clicks of a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
+/// The time after a private message box opens in which it takes no key.
+const MESSAGE_KEY_DELAY: Duration = Duration::from_millis(500);
 
 /// The text of the box for the download of a broken alias.
 const BAD_ALIAS: &str = "The item you tried to download is an alias, however, the original item \
@@ -464,6 +469,13 @@ impl View {
             {
                 Some("quit")
             }
+            Intent::Reply => match &self.modal {
+                Some(Modal::PrivateMessage { message, .. }) if !message.reply => None,
+                _ => Some(intent.label()),
+            },
+            Intent::Invite if matches!(self.modal, Some(Modal::PrivateMessage { .. })) => {
+                Some("private chat")
+            }
             Intent::PrevRow
             | Intent::Bookmarks
             | Intent::Trackers
@@ -755,6 +767,12 @@ impl View {
     }
 
     fn modal_key(&mut self, mut modal: Modal, key: KeyEvent, users: &[UserNameWithInfo]) -> Action {
+        if let Modal::PrivateMessage { shown, .. } = &modal
+            && shown.elapsed() < MESSAGE_KEY_DELAY
+        {
+            self.modal = Some(modal);
+            return Action::None;
+        }
         if let Some(intent) = self.keymap.intent(&modal_scopes(&modal), key) {
             return self.modal_intent(modal, intent, users);
         }
@@ -1077,6 +1095,26 @@ impl View {
                 });
                 return Action::None;
             }
+            (Modal::PrivateMessage { message, .. }, Intent::Reply) if message.reply => {
+                self.modal = Some(Modal::InstantMsg {
+                    user_id: message.user_id,
+                    name: message.from.clone(),
+                    input: TextBox::new(),
+                    quote: Some(message.text.clone()),
+                });
+                return Action::None;
+            }
+            (Modal::PrivateMessage { message, .. }, Intent::Invite) => {
+                return Action::InviteNewChat(message.user_id);
+            }
+            (Modal::PrivateMessage { message, .. }, Intent::Info) => {
+                return Action::GetClientInfoText(message.user_id);
+            }
+            (Modal::PrivateMessage { scroll, .. }, _)
+                if let Some(lines) = intent.scroll_lines() =>
+            {
+                scroll.top = scroll.top.saturating_add_signed(lines);
+            }
             (Modal::Invite(invite), Intent::Join) => return Action::JoinChat(invite.chat_id),
             (Modal::Invite(invite), Intent::Decline) => {
                 return Action::RejectChatInvite(invite.chat_id);
@@ -1092,10 +1130,19 @@ impl View {
             }
             (Modal::Disconnected(_), Intent::Reconnect) => return Action::Reconnect,
             (Modal::Disconnected(_), Intent::ConnectTo) => return Action::OpenConnect,
-            (Modal::InstantMsg { user_id, input, .. }, Intent::Send) if !input.is_empty() => {
+            (
+                Modal::InstantMsg {
+                    user_id,
+                    input,
+                    quote,
+                    ..
+                },
+                Intent::Send,
+            ) if !input.is_empty() => {
                 return Action::SendInstantMsg {
                     user_id: *user_id,
                     text: input.take(),
+                    quote: quote.take(),
                 };
             }
             (Modal::Broadcast { input }, Intent::Send) if !input.is_empty() => {
@@ -1403,7 +1450,8 @@ impl View {
                 Modal::Info(_) | Modal::FileInfo(_) | Modal::Article(_) | Modal::Notice { .. } => {
                     self.modal = None;
                 }
-                Modal::InstantMsg { .. }
+                Modal::PrivateMessage { .. }
+                | Modal::InstantMsg { .. }
                 | Modal::Disconnect { .. }
                 | Modal::FileEdit { .. }
                 | Modal::DeleteFile { .. }
@@ -1619,6 +1667,7 @@ impl View {
                         user_id,
                         name: user.name.clone(),
                         input: TextBox::new(),
+                        quote: None,
                     });
                 }
                 Action::None
@@ -1640,6 +1689,16 @@ impl View {
     /// Show the public chat, as a new connection does.
     pub fn show_chat(&mut self) {
         let _ = self.set_tab(Tab::Chat);
+    }
+
+    /// Show `message` in a box that takes no key for [`MESSAGE_KEY_DELAY`]
+    /// from `now`.
+    pub fn show_message(&mut self, message: PrivateMessage, now: Instant) {
+        self.modal = Some(Modal::PrivateMessage {
+            message,
+            shown: now,
+            scroll: Scroll::default(),
+        });
     }
 
     /// Show `list`, the list of the tracker `name` at `index`, in a servers
@@ -1791,6 +1850,9 @@ impl View {
 const fn modal_enabled_by(modal: &Modal, intent: Intent) -> Access {
     match (modal, intent) {
         (Modal::Account(form), Intent::Save) => form.saved_by(),
+        (Modal::PrivateMessage { .. }, Intent::Reply) => MenuItem::SendMessage.enabled_by(),
+        (Modal::PrivateMessage { .. }, Intent::Invite) => MenuItem::PrivateChat.enabled_by(),
+        (Modal::PrivateMessage { .. }, Intent::Info) => MenuItem::GetInfo.enabled_by(),
         _ => intent.enabled_by(),
     }
 }
@@ -1876,7 +1938,7 @@ mod tests {
 
     use super::*;
     use crate::config::{Bookmark, Config};
-    use crate::session::{ArticleText, ChatInvite, Disconnect, NewsItem};
+    use crate::session::{ArticleText, ChatInvite, Disconnect, NewsItem, PrivateMessage};
     use crate::transfer::Conflict;
     use crate::ui::Side;
 
@@ -2013,7 +2075,8 @@ mod tests {
             Some(Modal::InstantMsg {
                 user_id: 2,
                 name: "Bob".into(),
-                input: TextBox::new()
+                input: TextBox::new(),
+                quote: None,
             })
         );
 
@@ -2025,7 +2088,8 @@ mod tests {
             view.handle_key(key(KeyCode::Enter), &users(), &files()),
             Action::SendInstantMsg {
                 user_id: 2,
-                text: "/hi\nthere".into()
+                text: "/hi\nthere".into(),
+                quote: None,
             }
         );
         assert_eq!(view.modal, None);
@@ -3596,6 +3660,139 @@ mod tests {
             Action::None
         );
         assert_eq!(view.modal, None);
+    }
+
+    fn message(reply: bool) -> PrivateMessage {
+        PrivateMessage {
+            user_id: 3,
+            from: "Alice".into(),
+            text: "lunch?".into(),
+            quote: None,
+            reply,
+        }
+    }
+
+    fn private_message(reply: bool) -> anyhow::Result<Modal> {
+        let shown = Instant::now()
+            .checked_sub(MESSAGE_KEY_DELAY)
+            .context("no time before now")?;
+        Ok(Modal::PrivateMessage {
+            message: message(reply),
+            shown,
+            scroll: Scroll::default(),
+        })
+    }
+
+    #[test]
+    fn private_message_reply_sends_the_message_as_the_quote() -> anyhow::Result<()> {
+        let mut view = View {
+            modal: Some(private_message(true)?),
+            access: Access::SEND_MESSAGE,
+            ..View::default()
+        };
+        assert_eq!(
+            view.handle_key(key(KeyCode::Char('r')), &users(), &files()),
+            Action::None
+        );
+        type_text(&mut view, "yes");
+        assert_eq!(
+            view.handle_key(key(KeyCode::Enter), &users(), &files()),
+            Action::SendInstantMsg {
+                user_id: 3,
+                text: "yes".into(),
+                quote: Some("lunch?".into()),
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn private_message_takes_no_reply_without_the_privilege_or_when_automatic() -> anyhow::Result<()>
+    {
+        for (reply, access) in [(true, Access::empty()), (false, Access::SEND_MESSAGE)] {
+            let mut view = View {
+                modal: Some(private_message(reply)?),
+                access,
+                ..View::default()
+            };
+            let _ = view.handle_key(key(KeyCode::Char('r')), &users(), &files());
+            assert!(matches!(view.modal, Some(Modal::PrivateMessage { .. })));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn private_message_hints_name_the_chat_and_hide_a_refused_reply() -> anyhow::Result<()> {
+        let view = View {
+            modal: Some(private_message(false)?),
+            ..View::default()
+        };
+        assert!(hint_enabled(&view, "c", "private chat").is_some());
+        assert!(view.hints(&files()).iter().all(|hint| hint.does != "reply"));
+        Ok(())
+    }
+
+    #[test]
+    fn private_message_takes_no_key_just_after_it_shows() -> anyhow::Result<()> {
+        let mut view = View::default();
+        view.show_message(message(true), Instant::now());
+        let _ = view.handle_key(key(KeyCode::Enter), &users(), &files());
+        assert!(matches!(view.modal, Some(Modal::PrivateMessage { .. })));
+        let before = Instant::now()
+            .checked_sub(MESSAGE_KEY_DELAY)
+            .context("missing")?;
+        view.show_message(message(true), before);
+        let _ = view.handle_key(key(KeyCode::Enter), &users(), &files());
+        assert_eq!(view.modal, None);
+        Ok(())
+    }
+
+    #[test]
+    fn private_message_stays_open_on_a_click() -> anyhow::Result<()> {
+        let mut view = View {
+            modal: Some(private_message(true)?),
+            ..View::default()
+        };
+        let left = click(MouseEventKind::Down(MouseButton::Left), 0, 0);
+        let _ = view.handle_mouse(left, &areas(), &users(), &files(), Instant::now());
+        assert!(matches!(view.modal, Some(Modal::PrivateMessage { .. })));
+        Ok(())
+    }
+
+    #[test]
+    fn private_message_scrolls() -> anyhow::Result<()> {
+        let mut view = View {
+            modal: Some(private_message(true)?),
+            ..View::default()
+        };
+        for code in [KeyCode::PageDown, KeyCode::Down, KeyCode::Up] {
+            let _ = view.handle_key(key(code), &users(), &files());
+        }
+        assert!(matches!(
+            view.modal,
+            Some(Modal::PrivateMessage {
+                scroll: Scroll { top: 10, .. },
+                ..
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn private_message_opens_a_chat_or_the_info_or_closes() -> anyhow::Result<()> {
+        let mut view = View {
+            access: Access::CREATE_CHAT | Access::GET_CLIENT_INFO,
+            ..View::default()
+        };
+        let mut press = |code| -> anyhow::Result<Action> {
+            view.modal = Some(private_message(true)?);
+            Ok(view.handle_key(key(code), &users(), &files()))
+        };
+        assert_eq!(press(KeyCode::Char('c'))?, Action::InviteNewChat(3));
+        assert_eq!(press(KeyCode::Char('i'))?, Action::GetClientInfoText(3));
+        assert_eq!(press(KeyCode::Enter)?, Action::None);
+        assert_eq!(view.modal, None);
+        Ok(())
     }
 
     #[test]

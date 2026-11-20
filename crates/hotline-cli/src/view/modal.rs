@@ -1,20 +1,31 @@
+use std::time::Instant;
+
 use hotline_client::{ClientInfoText, FileInfo};
 use hotline_proto::consts::Access;
 
-use super::{AccountForm, ConnectForm, OptionsForm, Palette, ServersBox, TextBox};
+use super::{AccountForm, ConnectForm, OptionsForm, Palette, Scroll, ServersBox, TextBox};
 use crate::config::{Bookmark, Config, Tracker};
 use crate::file_edit::FileEdit;
-use crate::session::{ArticleText, ChatInvite, Disconnect, NewsFolder, NewsItem};
+use crate::session::{ArticleText, ChatInvite, Disconnect, NewsFolder, NewsItem, PrivateMessage};
 use crate::transfer::Conflict;
 
 /// A box drawn over the main screen that takes every key until it closes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Modal {
-    /// A private message to one user.
+    /// A private message to one user, with the text of the message that
+    /// it answers in `quote`.
     InstantMsg {
         user_id: u16,
         name: Box<str>,
         input: TextBox,
+        quote: Option<Box<str>>,
+    },
+    /// A private message from a user, shown at `shown`, with `scroll` rows
+    /// scrolled past the top.
+    PrivateMessage {
+        message: PrivateMessage,
+        shown: Instant,
+        scroll: Scroll,
     },
     /// The right-click menu for one user, drawn at `at`.
     UserMenu {
@@ -134,6 +145,7 @@ impl Modal {
     pub const fn kind(&self) -> ModalKind {
         match self {
             Self::InstantMsg { .. } => ModalKind::InstantMsg,
+            Self::PrivateMessage { .. } => ModalKind::PrivateMessage,
             Self::UserMenu { .. } => ModalKind::UserMenu,
             Self::Disconnect { .. } => ModalKind::Disconnect,
             Self::Broadcast { .. } => ModalKind::Broadcast,
@@ -252,6 +264,7 @@ pub struct BookmarkRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModalKind {
     InstantMsg,
+    PrivateMessage,
     UserMenu,
     Disconnect,
     Broadcast,

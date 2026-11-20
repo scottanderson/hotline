@@ -8,6 +8,7 @@ mod event_outcome;
 mod file_ops;
 mod keep_alive;
 mod mode;
+mod private_message;
 mod request;
 mod running;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserName
 use hotline_proto::{Field, IncomingRequest, Opcode, Transaction};
 pub use keep_alive::KEEP_ALIVE;
 pub use mode::Mode;
+pub use private_message::PrivateMessage;
 pub use request::{Next, Pending, failure};
 use running::RunningTransfer;
 pub use threaded_news::{
@@ -74,6 +76,8 @@ pub struct ClientSession {
     pub rooms: Vec<ChatRoom>,
     /// Invitations that wait for an answer, oldest first.
     pub invites: VecDeque<ChatInvite>,
+    /// Private messages that wait to show, oldest first.
+    pub messages: VecDeque<PrivateMessage>,
     /// The transfers that run, oldest first.
     transfers: Vec<RunningTransfer>,
     /// The ID of the last transfer kept in `transfers`.
@@ -113,6 +117,7 @@ impl ClientSession {
             news_preview: None,
             rooms: Vec::new(),
             invites: VecDeque::new(),
+            messages: VecDeque::new(),
             transfers: Vec::new(),
             next_transfer_id: 0,
             queue_transfers: true,
@@ -122,13 +127,14 @@ impl ClientSession {
     }
 
     /// Drop the state of the connection as it ends, and stop each transfer.
-    /// Keep the chat lines and this user's settings.
+    /// Keep the chat lines, the private messages, and this user's settings.
     pub fn clear(&mut self) {
         self.abort_transfers();
         let mut cleared = Self::new(self.name.clone(), self.icon, self.encoding.clone());
         cleared.options = self.options;
         cleared.automatic_response = std::mem::take(&mut self.automatic_response);
         cleared.lines = std::mem::take(&mut self.lines);
+        cleared.messages = std::mem::take(&mut self.messages);
         cleared.download_dir = std::mem::take(&mut self.download_dir);
         cleared.next_transfer_id = self.next_transfer_id;
         cleared.queue_transfers = self.queue_transfers;
@@ -256,6 +262,7 @@ impl ClientSession {
                     format!("[PM] {from}: {}", display_text(&text)),
                     LineKind::Chat,
                 );
+                self.queue_message(tx, from, text);
             }
             (None, Some(text)) => {
                 self.push(display_text(&text), LineKind::Error);
@@ -595,11 +602,22 @@ impl ClientSession {
         }
     }
 
-    pub fn send_instant_msg(client: &HotlineClient, user_id: u16, text: &str) -> Pending<()> {
+    /// Send `text` to `user_id`, with `quote` when it replies to a message.
+    pub fn send_instant_msg(
+        client: &HotlineClient,
+        user_id: u16,
+        text: &str,
+        quote: Option<Box<str>>,
+    ) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
         Pending::report(
-            async move { client.send_instant_msg(user_id, &text).await.map(|()| text) },
+            async move {
+                client
+                    .send_instant_msg(user_id, &text, quote.as_deref())
+                    .await
+                    .map(|()| text)
+            },
             "failed to send",
             move |session: &mut Self, text| {
                 let to = session.user_name(user_id);
@@ -881,9 +899,17 @@ mod tests {
         session.access = Access::all();
         session.server_version = Some(190);
         session.show_status("hello");
+        session.messages.push_back(PrivateMessage {
+            user_id: 1,
+            from: "Alice".into(),
+            text: "hi".into(),
+            quote: None,
+            reply: true,
+        });
         let lines = session.lines.len();
 
         session.clear();
+        assert_eq!(session.messages.len(), 1);
         assert_eq!((&*session.name, session.icon), ("me", 7));
         assert_eq!(session.options, UserChangeOptions::REFUSE_PM);
         assert!(!session.queue_transfers);

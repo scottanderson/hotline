@@ -396,6 +396,11 @@ async fn run(
                 left => *count = left,
             }
         }
+        if view.modal.is_none()
+            && let Some(message) = session.messages.pop_front()
+        {
+            view.show_message(message, Instant::now());
+        }
         if view.modal.is_none() {
             view.modal = session.invites.pop_front().map(Modal::Invite);
         }
@@ -836,8 +841,12 @@ async fn request(
         Action::SetChatSubject { chat_id, subject } => {
             session.set_chat_subject(client, chat_id, &subject).await;
         }
-        Action::SendInstantMsg { user_id, text } => {
-            let request = ClientSession::send_instant_msg(client, user_id, &text);
+        Action::SendInstantMsg {
+            user_id,
+            text,
+            quote,
+        } => {
+            let request = ClientSession::send_instant_msg(client, user_id, &text, quote);
             tasks.run(Task::change("Sending private message..."), request);
         }
         Action::GetClientInfoText(user_id) => {

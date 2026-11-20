@@ -155,11 +155,29 @@ async fn send_instant_msg_reaches_its_target() -> anyhow::Result<()> {
     let (_bob, mut bob_events) = join(addr, "bob").await?;
 
     let bob_id = user_id(&alice, "bob").await?;
-    alice.send_instant_msg(bob_id, "hi bob").await?;
+    alice.send_instant_msg(bob_id, "hi bob", None).await?;
 
     let msg = next_request(&mut bob_events, Opcode::ServerMsg).await?;
     assert_eq!(msg.string(FieldId::Data).as_deref(), Some("hi bob"));
     assert_eq!(msg.string(FieldId::UserName).as_deref(), Some("alice"));
+    assert_eq!(msg.string(FieldId::QuotingMsg), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn send_instant_msg_sends_the_quote_of_a_reply() -> anyhow::Result<()> {
+    let addr = start_server().await?;
+    let (alice, _alice_events) = join(addr, "alice").await?;
+    let (_bob, mut bob_events) = join(addr, "bob").await?;
+
+    let bob_id = user_id(&alice, "bob").await?;
+    alice
+        .send_instant_msg(bob_id, "yes", Some("lunch?"))
+        .await?;
+
+    let msg = next_request(&mut bob_events, Opcode::ServerMsg).await?;
+    assert_eq!(msg.string(FieldId::Data).as_deref(), Some("yes"));
+    assert_eq!(msg.string(FieldId::QuotingMsg).as_deref(), Some("lunch?"));
     Ok(())
 }
 
@@ -249,7 +267,7 @@ async fn set_client_user_info_renames_and_sets_the_automatic_response() -> anyho
     let user = change.user_entry().context("no user in the change")?;
     assert_eq!((&*user.name, user.icon), ("robert", 7));
 
-    alice.send_instant_msg(user.user_id, "hi").await?;
+    alice.send_instant_msg(user.user_id, "hi", None).await?;
     let reply = next_request(&mut alice_events, Opcode::ServerMsg).await?;
     assert_eq!(reply.string(FieldId::Data).as_deref(), Some("away"));
     Ok(())

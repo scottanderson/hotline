@@ -160,6 +160,16 @@ Shift-F10 and the Menu key also open the actions. The palette and
 the action menu show the key of each entry. A right click on a user
 opens a menu that also starts a private chat.
 
+A private message shows in a box of its own, and as a `[PM]` line in the
+chat. The box shows the quoted message that it answers, if any. `r`
+replies with a quote of the message, which shows in gray above the
+reply, `c` starts a private chat with the sender, `i` shows the sender's
+info, and Enter or Esc closes the box. Up, Down, PageUp, and PageDown
+scroll a long message. An automatic response or a refusal takes no
+reply. The box takes no key for half a second after it shows, so that a
+key typed for the chat does not act on it. A message that comes while
+another box is open waits until that box closes.
+
 Two panes side by side share one border. Drag the left border of the
 right column to make it wider or narrower. On the Threaded News tab, drag
 the borders between the three panes. The sizes last until `hlc` quits.

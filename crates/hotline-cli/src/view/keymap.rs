@@ -557,7 +557,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 35] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 36] = [
             (
                 ModalKind::Account,
                 &[
@@ -709,6 +709,20 @@ impl Default for Keymap {
                 ],
             ),
             (ModalKind::InstantMsg, MESSAGE),
+            (
+                ModalKind::PrivateMessage,
+                &[
+                    key(KeyCode::Char('r'), Intent::Reply),
+                    key(KeyCode::Char('c'), Intent::Invite),
+                    key(KeyCode::Char('i'), Intent::Info),
+                    key(KeyCode::Up, Intent::ScrollUp),
+                    key(KeyCode::Down, Intent::ScrollDown),
+                    key(KeyCode::PageUp, Intent::PageUp),
+                    key(KeyCode::PageDown, Intent::PageDown),
+                    key(KeyCode::Esc, Intent::Close),
+                    key(KeyCode::Enter, Intent::Close),
+                ],
+            ),
             (ModalKind::Broadcast, MESSAGE),
             (
                 ModalKind::Upload,

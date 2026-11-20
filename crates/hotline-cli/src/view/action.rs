@@ -85,9 +85,12 @@ pub enum Action {
         chat_id: u32,
         subject: String,
     },
+    /// Send a private message, with the text of the message that it
+    /// answers in `quote`.
     SendInstantMsg {
         user_id: u16,
         text: String,
+        quote: Option<Box<str>>,
     },
     GetClientInfoText(u16),
     DisconnectUser {
