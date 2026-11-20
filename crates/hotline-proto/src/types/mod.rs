@@ -3,6 +3,7 @@
 
 mod date;
 mod file_name;
+mod msg_option;
 mod news_article_list_data;
 mod news_article_summary;
 mod news_category_list_entry;
@@ -14,6 +15,7 @@ mod user_name;
 
 pub use date::HlDate;
 pub use file_name::{FileNameWithInfo, PARTIAL_CREATOR, PARTIAL_TYPE};
+pub use msg_option::MsgOption;
 pub use news_article_list_data::NewsArticleListData;
 pub use news_article_summary::{NewsArticleSummary, NewsFlavor};
 pub use news_category_list_entry::NewsCategoryListEntry;

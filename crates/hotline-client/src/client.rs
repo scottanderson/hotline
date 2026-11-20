@@ -8,7 +8,7 @@ use futures::{SinkExt, StreamExt};
 use hotline_codec::{Client, RequestSink, TransactionCodec};
 use hotline_proto::htxf::HtxfHeader;
 use hotline_proto::text_encoding::EncodingHandle;
-use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
+use hotline_proto::types::{self, FileNameWithInfo, HlPath, MsgOption, UserNameWithInfo};
 use hotline_proto::{
     Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, Opcode, OutgoingRequest,
     ServerHandshake, Transaction, TryEncode,
@@ -30,13 +30,6 @@ use crate::folder_download::FolderDownload;
 use crate::folder_upload::FolderUpload;
 use crate::joined_chat::JoinedChat;
 use crate::login_result::LoginResult;
-
-/// [`myField_Options`] (113) on [`myTran_SendInstantMsg`] (108) for a message
-/// a user typed.
-///
-/// [`myField_Options`]: hotline_proto::FieldId::Options
-/// [`myTran_SendInstantMsg`]: hotline_proto::Opcode::SendInstantMsg
-const USER_MESSAGE: u16 = 1;
 
 /// How long [`HotlineClient::request`] waits for a reply.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -411,7 +404,7 @@ impl HotlineClient {
             Opcode::SendInstantMsg,
             vec![
                 Field::u16(FieldId::UserID, user_id),
-                Field::u16(FieldId::Options, USER_MESSAGE),
+                Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
                 Field::string(FieldId::Data, message),
             ],
         )

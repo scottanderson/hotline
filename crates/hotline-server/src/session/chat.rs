@@ -520,9 +520,9 @@ mod tests {
 
     use anyhow::Context;
     use hotline_proto::text_encoding;
+    use hotline_proto::types::MsgOption;
 
     use super::*;
-    use crate::session::connection::MsgOption;
     use crate::session::test_support::*;
     use crate::state::{ConsoleUpdate, RecipientMessage, UserEntry};
 

@@ -18,7 +18,6 @@ use hotline_proto::{
     ClientHandshake, Encode, Field, Incoming, IncomingRequest, Opcode, Outgoing, ServerHandshake,
     Transaction,
 };
-use num_enum::{FromPrimitive, IntoPrimitive};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::Sleep;
@@ -36,28 +35,6 @@ use crate::state::{
     SharedState, UserEntry,
 };
 use crate::time::deadline;
-
-/// [`myField_Options`] (113) values on
-/// [`myTran_SendInstantMsg`] (108)/[`myTran_ServerMsg`] (104): which kind of
-/// instant message this is, or which kind of bounce a
-/// refusal/automatic-response reply carries.
-///
-/// [`myField_Options`]: hotline_proto::FieldId::Options
-/// [`myTran_SendInstantMsg`]: hotline_proto::Opcode::SendInstantMsg
-/// [`myTran_ServerMsg`]: hotline_proto::Opcode::ServerMsg
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
-#[repr(u16)]
-pub(super) enum MsgOption {
-    UserMessage = 1,
-    RefuseMessage = 2,
-    RefuseChat = 3,
-    AutomaticResponse = 4,
-
-    /// Not recognized by this build.
-    #[num_enum(catch_all)]
-    Unknown(u16),
-}
 
 /// [`myField_Options`] (113) values on [`myTran_DisconnectUser`] (110): whether the
 /// kick also imposes an address ban, and for how long.

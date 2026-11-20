@@ -5,10 +5,10 @@ use std::borrow::Cow;
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::types::UserNameWithInfo;
+use hotline_proto::types::{MsgOption, UserNameWithInfo};
 use hotline_proto::{Encode, Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
-use super::connection::{KickBan, MsgOption, Reply, Session};
+use super::connection::{KickBan, Reply, Session};
 use crate::account::AccessExtra;
 use crate::ban::BanRecord;
 use crate::flood::FloodEvent;
