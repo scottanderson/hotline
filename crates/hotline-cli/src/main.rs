@@ -185,6 +185,7 @@ async fn run(
     terminal.draw(|f| ui::draw(f, session, &mut view))?;
     while !should_quit {
         let mut happened = Bell::empty();
+        let mut flow = Flow::Go;
         let keep_alive_at = keep_alive_due(client.as_ref(), last_keep_alive);
         // The reason that the connection ended.
         let mut ended: Option<Disconnect> = None;
@@ -293,7 +294,7 @@ async fn run(
                     }
                     _ => Action::None,
                 };
-                let flow = perform(
+                flow = perform(
                     action,
                     client.as_ref(),
                     session,
@@ -303,45 +304,6 @@ async fn run(
                     file,
                 )
                 .await;
-                match flow {
-                    Flow::Go => {}
-                    Flow::Quit => should_quit = true,
-                    Flow::OpenConnect => {
-                        view.modal = Some(Modal::Connect(connect_form(target.as_ref())));
-                    }
-                    Flow::Connect {
-                        name,
-                        host,
-                        port,
-                        login,
-                        password,
-                    } => {
-                        if let Some(client) = client.take() {
-                            events = None;
-                            disconnect(&client, session, &mut tasks).await;
-                        }
-                        let new = Target {
-                            name,
-                            host,
-                            port,
-                            login,
-                            password,
-                            encoding,
-                        };
-                        connecting = Some(start_connect(&new, session));
-                        target = Some(new);
-                    }
-                    Flow::Reconnect => match &target {
-                        Some(target) => connecting = Some(start_connect(target, session)),
-                        None => view.modal = Some(Modal::Connect(connect_form(None))),
-                    },
-                    Flow::Disconnect => {
-                        if let Some(client) = client.take() {
-                            events = None;
-                            disconnect(&client, session, &mut tasks).await;
-                        }
-                    }
-                }
             }
             Wake::Terminal(_) => break,
         }
@@ -353,6 +315,45 @@ async fn run(
             events = None;
             end_connection(session, &mut tasks);
             view.modal = Some(Modal::Disconnected(reason));
+        }
+        match flow {
+            Flow::Go => {}
+            Flow::Quit => should_quit = true,
+            Flow::OpenConnect => {
+                view.modal = Some(Modal::Connect(connect_form(target.as_ref())));
+            }
+            Flow::Connect {
+                name,
+                host,
+                port,
+                login,
+                password,
+            } => {
+                if let Some(client) = client.take() {
+                    events = None;
+                    disconnect(&client, session, &mut tasks).await;
+                }
+                let new = Target {
+                    name,
+                    host,
+                    port,
+                    login,
+                    password,
+                    encoding,
+                };
+                connecting = Some(start_connect(&new, session));
+                target = Some(new);
+            }
+            Flow::Reconnect => match &target {
+                Some(target) => connecting = Some(start_connect(target, session)),
+                None => view.modal = Some(Modal::Connect(connect_form(None))),
+            },
+            Flow::Disconnect => {
+                if let Some(client) = client.take() {
+                    events = None;
+                    disconnect(&client, session, &mut tasks).await;
+                }
+            }
         }
         view.disconnected = client.is_none();
         view.set_tabs(ui::tab_labels(session));
