@@ -10,10 +10,6 @@ send one. By default it sends none, as openline does. `hls` sends the
 errors in `HlsPolicy`. A divergence below that names a `Silent` case
 works this way.
 
-- **`GETLIST` visibility timing.** Openline makes a raw TCP connection
-  visible to `GETLIST` immediately at accept, before `Login` even arrives
-  (blank name/icon until set). This server only becomes visible at `Login`
-  time. Low priority.
 - **Some error texts are hls's own.** hls sends openline's text for
   each error that openline sends, with these exceptions:
   - A path field that does not decode gets "malformed file path",
@@ -93,11 +89,6 @@ works this way.
   once, before the handshake. This server also has a limit on all
   connections together, `max_connections` (500 by default). openline
   has no such limit.
-- **The login timeout is a fixed deadline from accept.** openline
-  closes a client that has not logged in 60 seconds after its last
-  transaction. This server closes it 60 seconds after accept, like
-  mhxd's `login_timeout` (10 seconds there), and activity does not
-  extend it.
 - **Flood bans differ from openline in small ways.** A flood ban goes
   through `BanProvider`, so `hls` keeps it in `bans.json` across a
   restart; openline keeps at most 32 in memory. The repeated-text check
