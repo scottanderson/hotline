@@ -485,7 +485,7 @@ mod tests {
         );
 
         let decoded = Transaction::decode_from_client(&bytes, encoding).unwrap();
-        // decode produces FieldValue::Bytes, so compare interpreted values
+        // A decoded field holds bytes, so compare interpreted values.
         assert_eq!(decoded.trans, tx.trans);
         assert_eq!(decoded.fields.len(), tx.fields.len());
         assert_eq!(

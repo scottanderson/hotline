@@ -5,9 +5,8 @@ use crate::text_encoding::{self, Encoding};
 
 use super::xor_ff;
 
-/// A field's payload. Locally-built fields carry their real type until
-/// encoded; decoded fields start as [`FieldValue::Bytes`] until a typed
-/// accessor interprets them (see the [module docs](super)).
+/// The value of a [`Built`](super::Built) field, kept as its real type
+/// until [`Field::encode`](super::Field::encode).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldValue {
     /// Text, held as UTF-8, written on the wire as whatever encoding the
@@ -25,8 +24,7 @@ pub enum FieldValue {
     ///
     /// [`myField_UserAccess`]: crate::FieldId::UserAccess
     U64(u64),
-    /// Anything else: a packed record, an image, or, for a field just
-    /// decoded off the wire, uninterpreted bytes.
+    /// Any other data, such as a packed record or an image.
     Bytes(Vec<u8>),
 }
 
