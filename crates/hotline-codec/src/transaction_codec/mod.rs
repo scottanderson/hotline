@@ -7,7 +7,7 @@ use std::collections::hash_map::Entry;
 
 use bytes::{Buf, BytesMut};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::{Received, TransCounter, Transaction, TransactionHeader};
+use hotline_proto::{Built, Received, TransCounter, Transaction, TransactionHeader};
 use tokio_util::codec::{Decoder, Encoder};
 
 use decode_state::DecodeState;
@@ -163,10 +163,14 @@ impl Decoder for TransactionCodec {
     }
 }
 
-impl Encoder<Transaction> for TransactionCodec {
+impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
     type Error = CodecError;
 
-    fn encode(&mut self, item: Transaction, dst: &mut BytesMut) -> Result<(), Self::Error> {
+    fn encode(
+        &mut self,
+        item: Transaction<Built<'_>>,
+        dst: &mut BytesMut,
+    ) -> Result<(), Self::Error> {
         let next = self.next_push_trans.as_mut();
         // No-op for a request or reply; stamps a push's trans.
         let item = item.with_push_trans(next);

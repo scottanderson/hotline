@@ -18,7 +18,7 @@ use crate::wire::ArrayReader;
 /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
 /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FieldList<S = Built>(Vec<Field<S>>);
+pub struct FieldList<S = Built<'static>>(Vec<Field<S>>);
 
 impl<S> Default for FieldList<S> {
     fn default() -> Self {
@@ -45,7 +45,7 @@ impl<S> FieldList<S> {
     }
 }
 
-impl FieldList {
+impl<'a> FieldList<Built<'a>> {
     /// Append `fields` to `out` as a `count`-prefixed field list: a
     /// transaction's own body shape, and also the shape of one nested
     /// account record inside [`myTran_GetUserList`] (348) /
@@ -58,7 +58,7 @@ impl FieldList {
     /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
     pub fn encode_into(
-        fields: &[Field],
+        fields: &[Field<Built<'a>>],
         encoding: &'static Encoding,
         out: &mut Vec<u8>,
     ) -> Result<()> {
@@ -79,7 +79,7 @@ impl FieldList {
     }
 
     /// The bytes that [`FieldList::encode_into`] appends, in a new `Vec`.
-    pub fn encode(fields: &[Field], encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(fields: &[Field<Built<'a>>], encoding: &'static Encoding) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         Self::encode_into(fields, encoding, &mut out)?;
         Ok(out)

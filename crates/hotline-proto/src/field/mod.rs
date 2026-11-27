@@ -24,9 +24,10 @@ pub use field_list::FieldList;
 pub use id::FieldId;
 pub use value::FieldValue;
 
-/// The state of a field built to send: its typed value.
+/// The state of a field built to send: its typed value. Its text can
+/// borrow for `'a`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Built(FieldValue);
+pub struct Built<'a>(FieldValue<'a>);
 
 /// The state of a field read off the wire: its bytes, and the encoding
 /// of the connection that read them.
@@ -44,16 +45,16 @@ impl std::fmt::Debug for Received {
 
 /// A single transaction parameter, [`Built`] or [`Received`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Field<S = Built> {
+pub struct Field<S = Built<'static>> {
     /// Field tag.
     pub id: FieldId,
     /// The payload in this state.
     state: S,
 }
 
-impl Field {
+impl<'a> Field<Built<'a>> {
     /// Build a field from an already-typed value.
-    const fn new(id: FieldId, value: FieldValue) -> Self {
+    const fn new(id: FieldId, value: FieldValue<'a>) -> Self {
         Self {
             id,
             state: Built(value),
@@ -61,7 +62,7 @@ impl Field {
     }
 
     /// The typed value.
-    pub const fn value(&self) -> &FieldValue {
+    pub const fn value(&self) -> &FieldValue<'a> {
         &self.state.0
     }
 
@@ -106,14 +107,14 @@ impl Field {
     }
 
     /// Build a string field, written to the wire in the encoding that
-    /// [`Field::encode`] gets. A `&'static str` is kept without a copy.
-    pub fn string(id: FieldId, value: impl Into<Cow<'static, str>>) -> Self {
+    /// [`Field::encode`] gets. A `&str` is kept without a copy.
+    pub fn string(id: FieldId, value: impl Into<Cow<'a, str>>) -> Self {
         Self::new(id, FieldValue::Text(value.into()))
     }
 
     /// Build a `LOGIN`/`PASSWORD`-style field: text obfuscated with
     /// Hotline's symmetric XOR-0xFF transform.
-    pub fn obfuscated_string(id: FieldId, value: impl Into<Cow<'static, str>>) -> Self {
+    pub fn obfuscated_string(id: FieldId, value: impl Into<Cow<'a, str>>) -> Self {
         Self::new(id, FieldValue::ObfuscatedText(value.into()))
     }
 

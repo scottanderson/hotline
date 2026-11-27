@@ -1,7 +1,7 @@
 //! File and folder operations other than transfers and listings.
 
 use hotline_proto::types::HlPath;
-use hotline_proto::{Field, FieldId, Opcode};
+use hotline_proto::{Built, Field, FieldId, Opcode};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
@@ -25,8 +25,12 @@ pub struct FileInfo {
 
 impl HotlineClient {
     /// The file or folder `name` in the folder at `path` and its path field.
-    pub(crate) fn name_fields(&self, path: &HlPath, name: &str) -> Result<Vec<Field>> {
-        let mut fields = vec![Field::string(FieldId::FileName, name.to_owned())];
+    pub(crate) fn name_fields<'a>(
+        &self,
+        path: &HlPath,
+        name: &'a str,
+    ) -> Result<Vec<Field<Built<'a>>>> {
+        let mut fields = vec![Field::string(FieldId::FileName, name)];
         fields.extend(self.file_path_field(path)?);
         Ok(fields)
     }
@@ -84,11 +88,11 @@ impl HotlineClient {
     ) -> Result<()> {
         let mut fields = self.name_fields(path, name)?;
         if !new_name.is_empty() {
-            fields.push(Field::string(FieldId::FileNewName, new_name.to_owned()));
+            fields.push(Field::string(FieldId::FileNewName, new_name));
         }
         match comment {
             Some("") => fields.push(Field::bytes(FieldId::FileComment, vec![0])),
-            Some(comment) => fields.push(Field::string(FieldId::FileComment, comment.to_owned())),
+            Some(comment) => fields.push(Field::string(FieldId::FileComment, comment)),
             None => {}
         }
         self.request(Opcode::SetFileInfo, fields).await?;

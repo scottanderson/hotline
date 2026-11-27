@@ -1236,19 +1236,13 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let mut fields = Vec::new();
         if let Some(old_login) = old_login {
-            fields.push(Field::obfuscated_string(
-                FieldId::Data,
-                old_login.to_owned(),
-            ));
+            fields.push(Field::obfuscated_string(FieldId::Data, old_login));
         }
         if !name.is_empty() {
-            fields.push(Field::string(FieldId::UserName, name.to_owned()));
+            fields.push(Field::string(FieldId::UserName, name));
         }
         if !login.is_empty() {
-            fields.push(Field::obfuscated_string(
-                FieldId::UserLogin,
-                login.to_owned(),
-            ));
+            fields.push(Field::obfuscated_string(FieldId::UserLogin, login));
         }
         fields.push(password);
         fields.push(Field::u64(FieldId::UserAccess, access.bits()));
@@ -1551,12 +1545,7 @@ mod tests {
     async fn account_changes_are_recorded_after_they_succeed() {
         let session = test_session("Admin", Access::all());
         let (state, log) = state_recording_activity(Default::default());
-        let login = |login: &str| {
-            vec![Field::obfuscated_string(
-                FieldId::UserLogin,
-                login.to_owned(),
-            )]
-        };
+        let login = |login: &'static str| vec![Field::obfuscated_string(FieldId::UserLogin, login)];
 
         let create = request(Opcode::NewUser, 1, login("bob"));
         session.on_new_user(&create, &state).await;

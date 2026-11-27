@@ -53,7 +53,7 @@ use crate::wire::{ArrayWriter, Placeholder};
 /// [`Transaction::encode`]. A received one keeps the encoding it was read
 /// with.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Transaction<S = Built> {
+pub struct Transaction<S = Built<'static>> {
     /// The wire `type` value, already resolved to which direction sent
     /// it. See the [module docs](self) for details.
     r#type: TransactionType,
@@ -66,14 +66,14 @@ pub struct Transaction<S = Built> {
     pub fields: FieldList<S>,
 }
 
-impl Transaction {
+impl<'a> Transaction<Built<'a>> {
     /// Build a request transaction from a set of fields.
-    pub const fn request(opcode: Opcode, trans: u32, fields: Vec<Field>) -> Self {
+    pub const fn request(opcode: Opcode, trans: u32, fields: Vec<Field<Built<'a>>>) -> Self {
         Self::assemble(TransactionType::Request(opcode), trans, 0, fields)
     }
 
     /// Build a server-initiated transaction.
-    pub const fn push(opcode: Opcode, fields: Vec<Field>) -> Self {
+    pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
         Self::assemble(TransactionType::Push(opcode), 0, 0, fields)
     }
 
@@ -87,7 +87,12 @@ impl Transaction {
 
     /// Shared constructor: every wire representation (request/reply/push)
     /// differs only in `r#type`, `trans`, and `flag`.
-    const fn assemble(r#type: TransactionType, trans: u32, flag: u32, fields: Vec<Field>) -> Self {
+    const fn assemble(
+        r#type: TransactionType,
+        trans: u32,
+        flag: u32,
+        fields: Vec<Field<Built<'a>>>,
+    ) -> Self {
         Self {
             r#type,
             trans,

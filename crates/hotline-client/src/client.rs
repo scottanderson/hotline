@@ -5,18 +5,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use futures::stream::{SplitSink, SplitStream};
 use futures::{SinkExt, StreamExt};
 use hotline_proto::text_encoding::EncodingHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpStream, ToSocketAddrs};
 use tokio::sync::{Mutex, mpsc, oneshot};
-use tokio_util::codec::Framed;
+use tokio_util::codec::{FramedRead, FramedWrite};
 
 use hotline_codec::TransactionCodec;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
-    ClientHandshake, Field, FieldId, HtxfHeader, Opcode, Received, ServerHandshake, Transaction,
+    Built, ClientHandshake, Field, FieldId, HtxfHeader, Opcode, Received, ServerHandshake,
+    Transaction,
 };
 
 use crate::ban::Ban;
@@ -29,8 +30,6 @@ use crate::folder_download::FolderDownload;
 use crate::folder_upload::FolderUpload;
 use crate::joined_chat::JoinedChat;
 use crate::login_result::LoginResult;
-
-type Conn = Framed<TcpStream, TransactionCodec>;
 
 /// [`myField_Options`] (113) on [`myTran_SendInstantMsg`] (108) for a message
 /// a user typed.
@@ -67,7 +66,7 @@ struct Shared {
 /// The write half of the connection and the next transaction ID, used
 /// only by the clones of [`HotlineClient`].
 struct Writer {
-    sink: Mutex<SplitSink<Conn, Transaction>>,
+    sink: Mutex<FramedWrite<OwnedWriteHalf, TransactionCodec>>,
     trans_counter: AtomicTransCounter,
 }
 
@@ -127,8 +126,9 @@ impl HotlineClient {
         ServerHandshake::decode(&handshake_buf)?;
 
         let encoding = EncodingHandle::default();
-        let codec = TransactionCodec::for_client(encoding.clone());
-        let (writer, reader) = Framed::new(stream, codec).split();
+        let (read_half, write_half) = stream.into_split();
+        let reader = FramedRead::new(read_half, TransactionCodec::for_client(encoding.clone()));
+        let writer = FramedWrite::new(write_half, TransactionCodec::for_client(encoding.clone()));
         let shared = Arc::new(Shared {
             pending: Mutex::new(PendingState::Open(HashMap::new())),
             connected: Instant::now(),
@@ -164,7 +164,7 @@ impl HotlineClient {
     pub async fn request(
         &self,
         opcode: Opcode,
-        fields: Vec<Field>,
+        fields: Vec<Field<Built<'_>>>,
     ) -> Result<Transaction<Received>> {
         let id = self.writer.trans_counter.next().get();
         let tx = Transaction::request(opcode, id, fields);
@@ -221,8 +221,8 @@ impl HotlineClient {
             .request(
                 Opcode::Login,
                 vec![
-                    Field::obfuscated_string(FieldId::UserLogin, login.to_owned()),
-                    Field::obfuscated_string(FieldId::UserPassword, password.to_owned()),
+                    Field::obfuscated_string(FieldId::UserLogin, login),
+                    Field::obfuscated_string(FieldId::UserPassword, password),
                     Field::u16(FieldId::Vers, 190),
                 ],
             )
@@ -249,7 +249,7 @@ impl HotlineClient {
     pub async fn send_chat(&self, message: &str) -> Result<()> {
         self.send_without_reply(
             Opcode::ChatSend,
-            vec![Field::string(FieldId::Data, message.to_owned())],
+            vec![Field::string(FieldId::Data, message)],
         )
         .await
     }
@@ -262,7 +262,7 @@ impl HotlineClient {
         self.send_without_reply(
             Opcode::ChatSend,
             vec![
-                Field::string(FieldId::Data, message.to_owned()),
+                Field::string(FieldId::Data, message),
                 Field::u32(FieldId::ChatID, chat_id),
             ],
         )
@@ -351,21 +351,25 @@ impl HotlineClient {
             Opcode::SetChatSubject,
             vec![
                 Field::u32(FieldId::ChatID, chat_id),
-                Field::string(FieldId::ChatSubject, subject.to_owned()),
+                Field::string(FieldId::ChatSubject, subject),
             ],
         )
         .await
     }
 
     /// Send a request that gets no reply.
-    async fn send_without_reply(&self, opcode: Opcode, fields: Vec<Field>) -> Result<()> {
+    async fn send_without_reply(
+        &self,
+        opcode: Opcode,
+        fields: Vec<Field<Built<'_>>>,
+    ) -> Result<()> {
         let id = self.writer.trans_counter.next().get();
         let tx = Transaction::request(opcode, id, fields);
         self.send(tx).await
     }
 
     /// Write `tx` and note the traffic.
-    async fn send(&self, tx: Transaction) -> Result<()> {
+    async fn send(&self, tx: Transaction<Built<'_>>) -> Result<()> {
         self.writer.sink.lock().await.send(tx).await?;
         self.shared.touch();
         Ok(())
@@ -406,7 +410,7 @@ impl HotlineClient {
             vec![
                 Field::u16(FieldId::UserID, user_id),
                 Field::u16(FieldId::Options, USER_MESSAGE),
-                Field::string(FieldId::Data, message.to_owned()),
+                Field::string(FieldId::Data, message),
             ],
         )
         .await?;
@@ -425,7 +429,7 @@ impl HotlineClient {
             fields.push(Field::u16(FieldId::Options, options));
         }
         if ban == Ban::Permanent && !name.is_empty() {
-            fields.push(Field::string(FieldId::Data, name.to_owned()));
+            fields.push(Field::string(FieldId::Data, name));
         }
         self.request(Opcode::DisconnectUser, fields).await?;
         Ok(())
@@ -437,7 +441,7 @@ impl HotlineClient {
     pub async fn user_broadcast(&self, message: &str) -> Result<()> {
         self.request(
             Opcode::UserBroadcast,
-            vec![Field::string(FieldId::Data, message.to_owned())],
+            vec![Field::string(FieldId::Data, message)],
         )
         .await?;
         Ok(())
@@ -490,7 +494,7 @@ impl HotlineClient {
     pub async fn old_post_news(&self, text: &str) -> Result<()> {
         self.request(
             Opcode::OldPostNews,
-            vec![Field::string(FieldId::Data, text.to_owned())],
+            vec![Field::string(FieldId::Data, text)],
         )
         .await?;
         Ok(())
@@ -714,7 +718,7 @@ impl Shared {
 
 /// Forwards every transaction the server sends until the connection ends.
 async fn read_loop(
-    mut reader: SplitStream<Conn>,
+    mut reader: FramedRead<OwnedReadHalf, TransactionCodec>,
     shared: Arc<Shared>,
     events: mpsc::UnboundedSender<Transaction<Received>>,
 ) {

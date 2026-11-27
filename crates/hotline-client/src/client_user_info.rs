@@ -1,5 +1,5 @@
 use hotline_proto::types::UserChangeOptions;
-use hotline_proto::{Field, FieldId};
+use hotline_proto::{Built, Field, FieldId};
 
 /// This user's name, icon, and options, as [`myTran_Agreed`] (121) and
 /// [`myTran_SetClientUserInfo`] (304) send them.
@@ -23,16 +23,16 @@ impl ClientUserInfo {
     /// The fields of the request. [`myField_Options`] (113) is always sent.
     ///
     /// [`myField_Options`]: hotline_proto::FieldId::Options
-    pub(crate) fn fields(&self) -> Vec<Field> {
+    pub(crate) fn fields(&self) -> Vec<Field<Built<'_>>> {
         let mut fields = vec![
-            Field::string(FieldId::UserName, self.name.to_string()),
+            Field::string(FieldId::UserName, self.name.as_ref()),
             Field::u16(FieldId::UserIconID, self.icon),
             Field::u16(FieldId::Options, self.options.bits()),
         ];
         if self.options.contains(UserChangeOptions::AUTOMATIC_RESPONSE) {
             fields.push(Field::string(
                 FieldId::AutomaticResponse,
-                self.automatic_response.to_string(),
+                self.automatic_response.as_ref(),
             ));
         }
         fields

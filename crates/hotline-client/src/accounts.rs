@@ -1,6 +1,6 @@
 //! Account administration requests.
 
-use hotline_proto::{Access, Field, FieldId, FieldList, Opcode, Received};
+use hotline_proto::{Access, Built, Field, FieldId, FieldList, Opcode, Received};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
@@ -20,11 +20,11 @@ impl Password {
     /// The [`myField_UserPassword`] (106) field for this password.
     ///
     /// [`myField_UserPassword`]: hotline_proto::FieldId::UserPassword
-    fn field(&self) -> Field {
+    fn field(&self) -> Field<Built<'_>> {
         match self {
             Self::Empty => Field::string(FieldId::UserPassword, ""),
             Self::Unchanged => Field::bytes(FieldId::UserPassword, [0]),
-            Self::New(text) => Field::obfuscated_string(FieldId::UserPassword, text.to_string()),
+            Self::New(text) => Field::obfuscated_string(FieldId::UserPassword, text.as_ref()),
         }
     }
 }
@@ -72,10 +72,10 @@ impl UserAccount {
     }
 
     /// The name, login, password, and access fields.
-    fn fields(&self) -> [Field; 4] {
+    fn fields(&self) -> [Field<Built<'_>>; 4] {
         [
-            Field::string(FieldId::UserName, self.name.to_string()),
-            Field::obfuscated_string(FieldId::UserLogin, self.login.to_string()),
+            Field::string(FieldId::UserName, self.name.as_ref()),
+            Field::obfuscated_string(FieldId::UserLogin, self.login.as_ref()),
             self.password.field(),
             Field::u64(FieldId::UserAccess, self.access.bits()),
         ]
@@ -100,14 +100,14 @@ pub enum AccountChange {
 
 impl AccountChange {
     /// The fields of this change's record.
-    fn fields(&self) -> Vec<Field> {
+    fn fields(&self) -> Vec<Field<Built<'_>>> {
         match self {
             Self::Save { old_login, account } => old_login
                 .iter()
-                .map(|old| Field::obfuscated_string(FieldId::Data, old.to_string()))
+                .map(|old| Field::obfuscated_string(FieldId::Data, old.as_ref()))
                 .chain(account.fields())
                 .collect(),
-            Self::Delete(login) => vec![Field::obfuscated_string(FieldId::Data, login.to_string())],
+            Self::Delete(login) => vec![Field::obfuscated_string(FieldId::Data, login.as_ref())],
         }
     }
 }
@@ -152,10 +152,7 @@ impl HotlineClient {
     ///
     /// [`myTran_DeleteUser`]: hotline_proto::Opcode::DeleteUser
     pub async fn delete_user(&self, login: &str) -> Result<()> {
-        let fields = vec![Field::obfuscated_string(
-            FieldId::UserLogin,
-            login.to_owned(),
-        )];
+        let fields = vec![Field::obfuscated_string(FieldId::UserLogin, login)];
         self.request(Opcode::DeleteUser, fields).await?;
         Ok(())
     }
@@ -164,7 +161,7 @@ impl HotlineClient {
     ///
     /// [`myTran_GetUser`]: hotline_proto::Opcode::GetUser
     pub async fn get_user(&self, login: &str) -> Result<UserAccount> {
-        let fields = vec![Field::string(FieldId::UserLogin, login.to_owned())];
+        let fields = vec![Field::string(FieldId::UserLogin, login)];
         let reply = self.request(Opcode::GetUser, fields).await?;
         Ok(UserAccount::from_fields(&reply.fields))
     }

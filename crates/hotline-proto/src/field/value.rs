@@ -8,13 +8,13 @@ use super::xor_ff;
 /// The value of a [`Built`](super::Built) field, kept as its real type
 /// until [`Field::encode`](super::Field::encode).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FieldValue {
+pub enum FieldValue<'a> {
     /// Text, held as UTF-8, written on the wire as whatever encoding the
     /// caller passes to [`Field::encode`](super::Field::encode) (see
     /// [`Field::as_string`](super::Field::as_string)).
-    Text(Cow<'static, str>),
+    Text(Cow<'a, str>),
     /// XOR-0xFF obfuscated text, used for `LOGIN`/`PASSWORD` on the wire.
-    ObfuscatedText(Cow<'static, str>),
+    ObfuscatedText(Cow<'a, str>),
     /// A 16-bit field (`UID`, `ICON`, length prefixes, ...).
     U16(u16),
     /// A 32-bit field (file/transfer sizes, chat/thread IDs, ...).
@@ -28,7 +28,7 @@ pub enum FieldValue {
     Bytes(Vec<u8>),
 }
 
-impl FieldValue {
+impl FieldValue<'_> {
     /// Append the wire bytes to `out`; text fields are encoded as `encoding`.
     pub(super) fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) {
         match self {

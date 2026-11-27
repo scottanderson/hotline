@@ -2274,7 +2274,7 @@ mod tests {
             Opcode::SetClientUserInfo,
             1,
             vec![
-                Field::string(FieldId::UserName, "Alice".to_string()),
+                Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 0),
                 Field::u16(
                     FieldId::Options,
@@ -2300,7 +2300,7 @@ mod tests {
             Opcode::SetClientUserInfo,
             1,
             vec![
-                Field::string(FieldId::UserName, "Alice".to_string()),
+                Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 0),
                 Field::u16(
                     FieldId::Options,
@@ -2323,7 +2323,7 @@ mod tests {
             Opcode::SetClientUserInfo,
             1,
             vec![
-                Field::string(FieldId::UserName, "Alice".to_string()),
+                Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 0),
                 Field::u16(
                     FieldId::Options,
@@ -2349,7 +2349,7 @@ mod tests {
             Opcode::SetClientUserInfo,
             1,
             vec![
-                Field::string(FieldId::UserName, "Alice".to_string()),
+                Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 0),
                 Field::u16(
                     FieldId::Options,
