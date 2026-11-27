@@ -134,7 +134,15 @@ pub fn encode_truncated(encoding: &'static Encoding, s: &str, max: usize) -> Vec
 
 /// `s` with each CRLF or LF as `\r`, the Hotline line separator.
 pub fn to_wire_lines(s: &str) -> String {
-    s.replace("\r\n", "\r").replace('\n', "\r")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some((line, tail)) = rest.split_once('\n') {
+        out.push_str(line.strip_suffix('\r').unwrap_or(line));
+        out.push('\r');
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `s` with each `\r` as `\n`.
@@ -149,6 +157,12 @@ mod tests {
     #[test]
     fn to_wire_lines_ends_each_line_with_cr() {
         assert_eq!(to_wire_lines("a\r\nb\nc\rd"), "a\rb\rc\rd");
+    }
+
+    #[test]
+    fn to_wire_lines_keeps_a_cr_before_a_crlf() {
+        assert_eq!(to_wire_lines("a\r\r\n"), "a\r\r");
+        assert_eq!(to_wire_lines("\n\n"), "\r\r");
     }
 
     #[test]
