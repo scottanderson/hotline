@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use crate::error::{ProtoError, Result};
 use crate::numbers::decode as decode_number;
 use crate::text_encoding::{self, Encoding};
-use crate::wire::{ArrayReader, VecWriter};
+use crate::wire::{ArrayReader, ArrayWriter, Placeholder};
 
 mod field_list;
 mod id;
@@ -117,21 +117,37 @@ impl Field {
         Self::new(id, FieldValue::ObfuscatedText(value.into()))
     }
 
-    /// `field_id (2) | field_size (2) | data`.
+    /// Append `field_id (2) | field_size (2) | data` to `out`.
     ///
     /// Fails if the encoded value is longer than 65535 bytes (the length
-    /// prefix is a `u16`), reachable with attacker-controlled input.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
-        let data = self.state.0.encode(encoding);
-        let len = u16::try_from(data.len()).map_err(|_| ProtoError::TooLong {
-            what: "field data",
-            len: data.len(),
-        })?;
-        Ok(VecWriter::with_capacity(data.len().saturating_add(4))
+    /// prefix is a `u16`), reachable with attacker-controlled input. On
+    /// `Err`, `out` keeps its length from before the call.
+    pub fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) -> Result<()> {
+        let start = out.len();
+        let prefix = Placeholder::new(out);
+        let data_start = out.len();
+        self.state.0.encode_into(encoding, out);
+        let data_len = out.len().saturating_sub(data_start);
+        let Ok(len) = u16::try_from(data_len) else {
+            out.truncate(start);
+            return Err(ProtoError::TooLong {
+                what: "field data",
+                len: data_len,
+            });
+        };
+        let header = ArrayWriter::<4>::new()
             .u16(self.id.into())
             .u16(len)
-            .bytes(&data)
-            .finish())
+            .finish();
+        prefix.fill(out, header);
+        Ok(())
+    }
+
+    /// The bytes that [`Field::encode_into`] appends, in a new `Vec`.
+    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        self.encode_into(encoding, &mut out)?;
+        Ok(out)
     }
 
     /// This field as a peer reads it after [`Field::encode`] with `encoding`.
@@ -154,7 +170,9 @@ impl Field<Received> {
 
     /// Interpret this field as deobfuscated text.
     pub fn as_deobfuscated_string(&self) -> String {
-        text_encoding::decode(self.encoding(), &xor_ff(&self.state.bytes))
+        let mut bytes = self.state.bytes.to_vec();
+        xor_ff(&mut bytes);
+        text_encoding::decode(self.encoding(), &bytes)
     }
 
     /// Interpret this field's data as `u16`: the low 16 bits of
@@ -242,10 +260,10 @@ impl Field<Received> {
     }
 }
 
-/// XOR every byte with `0xFF`. Symmetric, so the same function encodes
-/// and decodes.
-fn xor_ff(bytes: &[u8]) -> Vec<u8> {
-    bytes.iter().map(|&b| !b).collect()
+/// XOR every byte with `0xFF`, in place. Symmetric, so the same function
+/// encodes and decodes.
+fn xor_ff(bytes: &mut [u8]) {
+    bytes.iter_mut().for_each(|b| *b = !*b);
 }
 
 #[cfg(test)]
@@ -279,6 +297,24 @@ mod tests {
         let f = Field::string(FieldId::Data, "hello \u{1f389}");
         let (decoded, _) = Field::decode(&f.encode(encoding).unwrap(), encoding).unwrap();
         assert_eq!(decoded.as_string(), "hello ?");
+    }
+
+    #[test]
+    fn encode_into_appends_after_the_bytes_in_out() {
+        let encoding = text_encoding::DEFAULT;
+        let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
+        let mut out = vec![1, 2];
+        f.encode_into(encoding, &mut out).unwrap();
+        assert_eq!(out[..2], [1, 2]);
+        assert_eq!(out[2..], f.encode(encoding).unwrap());
+    }
+
+    #[test]
+    fn encode_into_keeps_out_on_an_error() {
+        let f = Field::bytes(FieldId::Data, vec![0u8; 65536]);
+        let mut out = vec![1, 2];
+        assert!(f.encode_into(text_encoding::DEFAULT, &mut out).is_err());
+        assert_eq!(out, [1, 2]);
     }
 
     #[test]

@@ -81,8 +81,14 @@ pub fn cut<'a>(encoding: &'static Encoding, s: &'a str, max: usize) -> &'a str {
 /// `FALLBACK_BYTE`, not `encoding_rs`'s own multi-byte numeric
 /// reference (`"&#127881;"`).
 pub fn encode(encoding: &'static Encoding, s: &str) -> Vec<u8> {
-    let mut encoder = encoding.new_encoder();
     let mut out = Vec::new();
+    encode_into(encoding, s, &mut out);
+    out
+}
+
+/// Append `s` to `out`, encoded as [`encode`] does.
+pub fn encode_into(encoding: &'static Encoding, s: &str, out: &mut Vec<u8>) {
+    let mut encoder = encoding.new_encoder();
     let mut remaining = s;
     loop {
         // Reserve worst case up front so `OutputFull` only recurs if `remaining` grew.
@@ -92,7 +98,7 @@ pub fn encode(encoding: &'static Encoding, s: &str) -> Vec<u8> {
                 .unwrap_or(remaining.len()),
         );
         let (result, read) =
-            encoder.encode_from_utf8_to_vec_without_replacement(remaining, &mut out, true);
+            encoder.encode_from_utf8_to_vec_without_replacement(remaining, out, true);
         remaining = remaining.get(read..).unwrap_or_default();
         match result {
             encoding_rs::EncoderResult::InputEmpty => break,
@@ -100,7 +106,6 @@ pub fn encode(encoding: &'static Encoding, s: &str) -> Vec<u8> {
             encoding_rs::EncoderResult::Unmappable(_) => out.push(FALLBACK_BYTE),
         }
     }
-    out
 }
 
 /// Encode `s` as [`encode`] does, cut at a whole character to at most `max` bytes.

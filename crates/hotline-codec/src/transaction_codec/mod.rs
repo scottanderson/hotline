@@ -200,6 +200,22 @@ mod tests {
     }
 
     #[test]
+    fn encode_leaves_the_frame_buffer_on_an_error() {
+        let ok = Transaction::push(Opcode::ChatMsg, vec![]);
+        let too_long = Transaction::push(
+            Opcode::ChatMsg,
+            vec![Field::bytes(FieldId::Data, vec![0; 65536])],
+        );
+        let mut server = TransactionCodec::for_server(EncodingHandle::default());
+        let mut buf = BytesMut::new();
+        server.encode(ok, &mut buf).unwrap();
+        let before = buf.clone();
+
+        assert!(server.encode(too_long, &mut buf).is_err());
+        assert_eq!(buf, before);
+    }
+
+    #[test]
     fn changing_the_encoding_handle_affects_the_very_next_decode_and_encode() {
         let sjis = hotline_proto::Encoding::for_label(b"shift-jis").unwrap();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"

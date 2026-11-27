@@ -29,15 +29,28 @@ pub enum FieldValue {
 }
 
 impl FieldValue {
-    /// Encode to wire bytes; text fields are encoded as `encoding`.
-    pub(super) fn encode(&self, encoding: &'static Encoding) -> Vec<u8> {
+    /// Append the wire bytes to `out`; text fields are encoded as `encoding`.
+    pub(super) fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) {
         match self {
-            Self::Text(s) => text_encoding::encode(encoding, s),
-            Self::ObfuscatedText(s) => xor_ff(&text_encoding::encode(encoding, s)),
-            Self::U16(v) => v.to_be_bytes().to_vec(),
-            Self::U32(v) => encode(*v).to_vec(),
-            Self::U64(v) => v.to_be_bytes().to_vec(),
-            Self::Bytes(b) => b.clone(),
+            Self::Text(s) => text_encoding::encode_into(encoding, s, out),
+            Self::ObfuscatedText(s) => {
+                let start = out.len();
+                text_encoding::encode_into(encoding, s, out);
+                if let Some(text) = out.get_mut(start..) {
+                    xor_ff(text);
+                }
+            }
+            Self::U16(v) => out.extend_from_slice(&v.to_be_bytes()),
+            Self::U32(v) => out.extend_from_slice(&encode(*v)),
+            Self::U64(v) => out.extend_from_slice(&v.to_be_bytes()),
+            Self::Bytes(b) => out.extend_from_slice(b),
         }
+    }
+
+    /// The wire bytes in a new `Vec`, as [`FieldValue::encode_into`] appends them.
+    pub(super) fn encode(&self, encoding: &'static Encoding) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.encode_into(encoding, &mut out);
+        out
     }
 }

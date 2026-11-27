@@ -8,7 +8,7 @@ use crate::error::{ProtoError, Result};
 use crate::field::id::FieldId;
 use crate::field::{Built, Field, Received};
 use crate::text_encoding::Encoding;
-use crate::wire::{ArrayReader, VecWriter};
+use crate::wire::ArrayReader;
 
 /// A list of fields: a transaction's body, or the shape of one nested
 /// account record inside [`myTran_GetUserList`] (348) /
@@ -46,32 +46,43 @@ impl<S> FieldList<S> {
 }
 
 impl FieldList {
-    /// Encode as a `count`-prefixed field list: a transaction's own body
-    /// shape, and also the shape of one nested account record inside
-    /// [`myTran_GetUserList`] (348) / [`myTran_SetUserList`] (349).
+    /// Append `fields` to `out` as a `count`-prefixed field list: a
+    /// transaction's own body shape, and also the shape of one nested
+    /// account record inside [`myTran_GetUserList`] (348) /
+    /// [`myTran_SetUserList`] (349).
     ///
     /// Fails if `fields.len()` or any field's data exceeds a `u16`
-    /// (65535), reachable with attacker-controlled input.
+    /// (65535), reachable with attacker-controlled input. On `Err`, `out`
+    /// keeps its length from before the call.
     ///
     /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
-    pub fn encode(fields: &[Field], encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode_into(
+        fields: &[Field],
+        encoding: &'static Encoding,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
         let count = fields.len();
         let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
             what: "field count",
             len: count,
         })?;
-
-        let encoded: Vec<u8> = fields
+        let start = out.len();
+        out.extend_from_slice(&count.to_be_bytes());
+        let encoded = fields
             .iter()
-            .map(|f| f.encode(encoding))
-            .collect::<Result<Vec<_>>>()?
-            .concat();
+            .try_for_each(|field| field.encode_into(encoding, out));
+        if encoded.is_err() {
+            out.truncate(start);
+        }
+        encoded
+    }
 
-        Ok(VecWriter::with_capacity(encoded.len().saturating_add(2))
-            .u16(count)
-            .bytes(&encoded)
-            .finish())
+    /// The bytes that [`FieldList::encode_into`] appends, in a new `Vec`.
+    pub fn encode(fields: &[Field], encoding: &'static Encoding) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        Self::encode_into(fields, encoding, &mut out)?;
+        Ok(out)
     }
 
     /// This list as a peer reads it after [`FieldList::encode`] with `encoding`.

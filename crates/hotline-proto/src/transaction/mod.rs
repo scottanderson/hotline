@@ -41,7 +41,7 @@ use crate::field::{Built, Field, FieldList, Received};
 use crate::opcode::{Opcode, TransactionType};
 use crate::text_encoding::Encoding;
 use crate::types::{FileNameWithInfo, HlPath, UserFlags, UserNameWithInfo};
-use crate::wire::VecWriter;
+use crate::wire::{ArrayWriter, Placeholder};
 
 /// A complete transaction: fixed fields plus its field list. `fields.len()`
 /// *is* the wire's `count`; there is no separate count to keep in sync.
@@ -96,28 +96,44 @@ impl Transaction {
         }
     }
 
-    /// Encode the full transaction: 20-byte fixed prefix, then
+    /// Append the full transaction to `out`: 20-byte fixed prefix, then
     /// [`FieldList::encode`]'s output as the body.
     ///
     /// Fails if `fields.len()` or any field's data exceeds a `u16`
-    /// (65535), reachable with attacker-controlled input.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
-        let body = FieldList::encode(&self.fields, encoding)?;
-        let len = u32::try_from(body.len()).map_err(|_| ProtoError::TooLong {
-            what: "fields len",
-            len: body.len(),
-        })?;
+    /// (65535), reachable with attacker-controlled input. On `Err`, `out`
+    /// keeps its length from before the call.
+    pub fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) -> Result<()> {
+        let start = out.len();
+        let prefix = Placeholder::new(out);
+        let body_start = out.len();
+        if let Err(e) = FieldList::encode_into(&self.fields, encoding, out) {
+            out.truncate(start);
+            return Err(e);
+        }
+        let body_len = out.len().saturating_sub(body_start);
+        let Ok(len) = u32::try_from(body_len) else {
+            out.truncate(start);
+            return Err(ProtoError::TooLong {
+                what: "fields len",
+                len: body_len,
+            });
+        };
+        let header = ArrayWriter::<{ TransactionHeader::LEN }>::new()
+            .u32(self.r#type.as_u32())
+            .u32(self.trans)
+            .u32(self.flag)
+            .u32(len)
+            .u32(len)
+            .finish();
+        prefix.fill(out, header);
+        Ok(())
+    }
 
-        Ok(
-            VecWriter::with_capacity(body.len().saturating_add(TransactionHeader::LEN))
-                .u32(self.r#type.as_u32())
-                .u32(self.trans)
-                .u32(self.flag)
-                .u32(len)
-                .u32(len)
-                .bytes(&body)
-                .finish(),
-        )
+    /// The bytes that [`Transaction::encode_into`] appends, in a new `Vec`.
+    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        self.encode_into(encoding, &mut out)?;
+        Ok(out)
     }
 
     /// This transaction as a peer reads it after [`Transaction::encode`]
@@ -562,6 +578,20 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn encode_into_keeps_out_when_a_later_field_fails() {
+        let tx = Transaction::push(
+            Opcode::ChatMsg,
+            vec![
+                Field::string(FieldId::UserName, "Alice"),
+                Field::bytes(FieldId::Data, vec![0u8; 65536]),
+            ],
+        );
+        let mut out = vec![1, 2];
+        assert!(tx.encode_into(text_encoding::DEFAULT, &mut out).is_err());
+        assert_eq!(out, [1, 2]);
     }
 
     #[test]
