@@ -27,10 +27,10 @@ use crate::activity::{ActivityEntry, ActivityLog};
 use crate::ban::{BanProvider, BanRecord, TEMP_BAN_DURATION};
 use crate::banner::{BannerKind, BannerProvider};
 use crate::chat_room::{ChatRoom, ChatRoomProvider};
+use crate::console::ChatCommandDispatcher;
 use crate::console::fields::{
     format_access, format_access_extra, parse_0wn_fields, parse_access_fields,
 };
-use crate::console::{ChatCommandActor, ChatCommandDispatcher, ConsoleReply};
 use crate::date;
 use crate::file::{
     BoxedReader, FileProvider, FileRequester, FinderInfo, FolderItem, PARTIAL_TYPE, is_link_name,
@@ -210,7 +210,7 @@ impl SharedState {
     }
 
     /// The chat commands.
-    fn commands(&self) -> &dyn ChatCommandDispatcher {
+    pub(crate) fn commands(&self) -> &dyn ChatCommandDispatcher {
         &*self.providers.commands
     }
 
@@ -520,17 +520,6 @@ impl SharedState {
         )
         .await;
         Ok(Some(target.name.into()))
-    }
-
-    /// Runs `command` (as typed, without the prefix) via the configured
-    /// [`ChatCommandDispatcher`].
-    pub async fn run_console_command(
-        &self,
-        command: &str,
-        args: &str,
-        actor: &ChatCommandActor,
-    ) -> ConsoleReply {
-        self.commands().run(command, args, actor, self).await
     }
 
     /// `login`'s own files, or the shared files. `Err` if its own files do

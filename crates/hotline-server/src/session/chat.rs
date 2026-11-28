@@ -116,7 +116,8 @@ impl Session {
             prefix,
         };
         let reply = state
-            .run_console_command(command, args.trim_start(), &actor)
+            .commands()
+            .run(command, args.trim_start(), &actor, state)
             .await;
         match reply {
             ConsoleReply::Silent => Vec::new(),
