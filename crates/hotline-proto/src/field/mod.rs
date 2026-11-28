@@ -43,6 +43,10 @@ impl std::fmt::Debug for Received {
     }
 }
 
+/// Byte length of the fixed prefix before a field's variable-length
+/// data: `field_id(2) | field_size(2)`.
+const PREFIX_LEN: usize = 4;
+
 /// A single transaction parameter, [`Built`] or [`Received`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field<S = Built<'static>> {
@@ -136,7 +140,7 @@ impl<'a> Field<Built<'a>> {
                 len: data_len,
             });
         };
-        let header = ArrayWriter::<4>::new()
+        let header = ArrayWriter::<PREFIX_LEN>::new()
             .u16(self.id.into())
             .u16(len)
             .finish();
@@ -221,19 +225,15 @@ impl Field<Received> {
         FieldList::decode(self.as_bytes(), self.encoding())
     }
 
-    /// Byte length of the fixed prefix before a field's variable-length
-    /// data: `field_id(2) | field_size(2)`.
-    const PREFIX_LEN: usize = 4;
-
     /// Decode one field from the front of `buf`, returning the field and
     /// the number of bytes consumed.
     pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<(Self, usize)> {
-        let prefix: [u8; Self::PREFIX_LEN] = buf
-            .get(..Self::PREFIX_LEN)
+        let prefix: [u8; PREFIX_LEN] = buf
+            .get(..PREFIX_LEN)
             .map(TryInto::try_into)
             .and_then(std::result::Result::ok)
             .ok_or(ProtoError::UnexpectedEof {
-                needed: Self::PREFIX_LEN,
+                needed: PREFIX_LEN,
                 available: buf.len(),
             })?;
         let mut r = ArrayReader::new(prefix);
@@ -241,9 +241,9 @@ impl Field<Received> {
         let size = r.u16() as usize;
         r.finish();
 
-        let total = size.saturating_add(Self::PREFIX_LEN);
+        let total = size.saturating_add(PREFIX_LEN);
         let bytes = buf
-            .get(Self::PREFIX_LEN..total)
+            .get(PREFIX_LEN..total)
             .ok_or(ProtoError::UnexpectedEof {
                 needed: total,
                 available: buf.len(),
