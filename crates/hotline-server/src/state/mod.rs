@@ -43,8 +43,7 @@ pub use transfer_target::TransferTarget;
 /// `UPLOAD_ANYWHERE` may still upload to.
 fn is_upload_folder(dir: &HlPath) -> bool {
     dir.components.last().is_some_and(|c| {
-        let c = c.to_ascii_lowercase();
-        c.contains("upload") || c.contains("drop box")
+        contains_ignore_ascii_case(c, "upload") || contains_ignore_ascii_case(c, "drop box")
     })
 }
 
@@ -80,7 +79,16 @@ fn dropbox_blocked(dir: &HlPath, name: Option<&str>, access: Access) -> bool {
 
 /// `true` if `name` contains "drop box" (case-insensitive).
 fn is_dropbox_name(name: &str) -> bool {
-    name.to_ascii_lowercase().contains("drop box")
+    contains_ignore_ascii_case(name, "drop box")
+}
+
+/// `true` if `haystack` contains `needle`, with ASCII letters in any case.
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    needle.is_empty()
+        || haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 /// `Err` with the text of a missing `VIEW_DROP_BOXES` if `dropbox_blocked`
@@ -106,5 +114,14 @@ mod tests {
         assert!(is_upload_folder(&HlPath::new(["Files", "Drop Box"])));
         assert!(!is_upload_folder(&HlPath::new(["Uploads", "Music"])));
         assert!(!is_upload_folder(&HlPath::default()));
+    }
+
+    #[test]
+    fn contains_ignore_ascii_case_finds_the_needle_in_any_case() {
+        assert!(contains_ignore_ascii_case("My DROP Box", "drop box"));
+        assert!(contains_ignore_ascii_case("drop box", "drop box"));
+        assert!(contains_ignore_ascii_case("ü", ""));
+        assert!(!contains_ignore_ascii_case("drop", "drop box"));
+        assert!(!contains_ignore_ascii_case("dröp box", "drop box"));
     }
 }
