@@ -250,7 +250,7 @@ mod tests {
         codec.encode(tx.clone(), &mut buf).unwrap();
 
         let decoded = codec.decode(&mut buf).unwrap().unwrap();
-        // decode produces FieldValue::Bytes, so compare interpreted values
+        // A decoded field holds bytes, so compare interpreted values.
         assert_eq!(decoded.trans(), tx.trans());
         assert_eq!(decoded.field(FieldId::Data).unwrap().as_string(), "hello");
         assert!(buf.is_empty(), "decode should consume exactly one frame");
