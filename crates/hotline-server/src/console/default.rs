@@ -278,7 +278,7 @@ mod tests {
 
     /// The `/users` layout, sent as a private message.
     #[tokio::test]
-    async fn users_lists_connected_users_like_mhxd() {
+    async fn users_lists_the_visible_and_invisible_users() {
         let state = Arc::<SharedState>::default();
         connect(&state, 2, "bob", "Bob").await;
 

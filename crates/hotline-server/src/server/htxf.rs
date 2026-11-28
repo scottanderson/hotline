@@ -1174,7 +1174,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn htxf_types_find_transfers_as_openline_does() {
+    async fn accepts_fits_each_htxf_type_to_its_transfer() {
         let state = Arc::<SharedState>::default();
         let get = a_txt_transfer(&state, TransferDirection::Get, 1).await;
         let put = a_txt_transfer(&state, TransferDirection::Put, 1).await;

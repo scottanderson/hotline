@@ -214,7 +214,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_activity_writes_openline_s_header_and_columns() {
+    async fn each_activity_writes_its_header_and_columns() {
         let dir = tempfile::tempdir().unwrap();
         let path = |name: &str| dir.path().join(name);
         let paths = LogPaths {

@@ -2316,7 +2316,7 @@ mod tests {
 
     /// A post has a header, the body, and a footer, with no `<` byte.
     #[tokio::test]
-    async fn post_news_matches_openlines_header_and_footer_shape() {
+    async fn post_news_writes_a_header_and_a_footer() {
         let state = Arc::<SharedState>::default();
 
         let entry = state.post_news("alice", "hello").await;

@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn size_text_follows_openline_size_to_text() {
+    fn size_text_counts_in_k_and_m() {
         assert_eq!(size_text(0), "0K");
         assert_eq!(size_text(512), "512");
         assert_eq!(size_text(1536), "1K");

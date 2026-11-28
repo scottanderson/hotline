@@ -243,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn size_text_follows_openline_size_to_text() {
+    fn size_text_counts_in_k_and_m() {
         let cases = [
             (0, "0K"),
             (300, "<1K"),

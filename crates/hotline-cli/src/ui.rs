@@ -1285,7 +1285,7 @@ mod tests {
     }
 
     #[test]
-    fn account_circle_follows_openlines_icon_order() {
+    fn account_circle_gives_the_color_of_the_highest_rank() {
         assert_eq!(account_circle(ALL_PRIV), "⚫");
         assert_eq!(account_circle(Access::DISCON_USER), "🔴");
         assert_eq!(account_circle(ALL_PRIV - Access::ANY_NAME), "🔴");
