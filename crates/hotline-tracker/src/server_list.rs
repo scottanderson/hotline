@@ -1,5 +1,5 @@
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::wire::{ArrayReader, SliceReader};
+use hotline_proto::wire::{ArrayReader, SliceReader, VecWriter, Writer};
 
 use crate::{REPLY_HEADER_LEN, Result, TrackedServer, TrackerError, decode_reply_header};
 
@@ -108,6 +108,79 @@ pub fn decode_server_list(buf: &[u8], encoding: Encoding) -> Result<ServerList> 
     }
 
     Ok(ServerList { total, servers })
+}
+
+/// The most bytes in one chunk that a tracker sends, with its header.
+const MAX_CHUNK_LEN: usize = 8192;
+
+/// One server in the list that a tracker sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listing<'a> {
+    /// Server's IPv4 address.
+    pub ip: [u8; 4],
+    /// Server's Hotline (base) port.
+    pub port: u16,
+    /// Number of users currently connected.
+    pub user_count: u16,
+    /// The flags from the server's beacon.
+    pub flags: u16,
+    /// Server name, as the server sent it.
+    pub name: &'a [u8],
+    /// Server description, as the server sent it.
+    pub description: &'a [u8],
+}
+
+impl Listing<'_> {
+    /// The bytes of the entry. Cuts each text at 255 bytes.
+    fn encode(&self) -> Vec<u8> {
+        VecWriter::new()
+            .bytes(&self.ip)
+            .u16(self.port)
+            .u16(self.user_count)
+            .u16(self.flags)
+            .pstring_bytes(self.name)
+            .pstring_bytes(self.description)
+            .finish()
+    }
+}
+
+/// The chunks of a tracker's reply to a client, after the reply header.
+/// A chunk takes the next server while it stays within 8192 bytes. The
+/// last chunk can hold no server. Cuts each text at 255 bytes.
+pub fn encode_server_list(servers: &[Listing<'_>]) -> Vec<u8> {
+    let total = servers.len() as u16;
+    let mut out = Vec::new();
+    let mut entries = Vec::new();
+    let mut count: u16 = 0;
+    for server in servers {
+        let entry = server.encode();
+        let len = CHUNK_HEADER_LEN
+            .saturating_add(entries.len())
+            .saturating_add(entry.len());
+        if len > MAX_CHUNK_LEN {
+            out.extend(encode_chunk(total, count, &entries));
+            entries.clear();
+            count = 0;
+        }
+        entries.extend(entry);
+        count = count.saturating_add(1);
+    }
+    out.extend(encode_chunk(total, count, &entries));
+    out
+}
+
+/// One chunk of `count` servers in `entries`, of `total` in the list.
+fn encode_chunk(total: u16, count: u16, entries: &[u8]) -> Vec<u8> {
+    let data_size = CHUNK_HEADER_LEN
+        .saturating_sub(DATA_SIZE_END)
+        .saturating_add(entries.len()) as u16;
+    VecWriter::new()
+        .u16(TYPE_SERVER_LIST)
+        .u16(data_size)
+        .u16(total)
+        .u16(count)
+        .bytes(entries)
+        .finish()
 }
 
 #[cfg(test)]
@@ -330,5 +403,60 @@ mod tests {
             decode_server_list(&buf, encoding),
             Err(TrackerError::UnexpectedMessageType(9))
         ));
+    }
+
+    fn listing(name: &[u8]) -> Listing<'_> {
+        Listing {
+            ip: [10, 0, 0, 1],
+            port: 5500,
+            user_count: 7,
+            flags: 1,
+            name,
+            description: b"desc",
+        }
+    }
+
+    #[test]
+    fn encode_server_list_round_trips_through_the_decoder() -> anyhow::Result<()> {
+        let servers = [listing(b"One"), listing(b"Two")];
+        let mut buf = b"HTRK\x00\x01".to_vec();
+        buf.extend(encode_server_list(&servers));
+
+        let list = decode_server_list(&buf, text_encoding::DEFAULT)?;
+
+        assert_eq!(list.total, 2);
+        assert_eq!(&*list.servers[1].name, "Two");
+        assert_eq!(list.servers[1].ip, [10, 0, 0, 1]);
+        assert_eq!(list.servers[1].user_count, 7);
+        Ok(())
+    }
+
+    #[test]
+    fn encode_server_list_writes_the_flags_after_the_user_count() {
+        let bytes = encode_server_list(&[listing(b"One")]);
+        assert_eq!(bytes[CHUNK_HEADER_LEN + 8..][..2], [0, 1]);
+    }
+
+    #[test]
+    fn encode_server_list_of_no_server_is_one_empty_chunk() {
+        assert_eq!(encode_server_list(&[]), [0, 1, 0, 4, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn encode_server_list_starts_a_chunk_past_8192_bytes() -> anyhow::Result<()> {
+        // Each entry is 12 + 255 + 4 = 271 bytes, so 30 fill 8138 bytes.
+        let name = [b'n'; 255];
+        let servers = vec![listing(&name); 31];
+
+        let bytes = encode_server_list(&servers);
+
+        let first = ChunkHeader::decode(&bytes)?;
+        assert_eq!(first.chunk_servers, 30);
+        assert_eq!(first.total_servers, 31);
+        let second_at = DATA_SIZE_END + usize::from(first.data_size);
+        assert_eq!(second_at, CHUNK_HEADER_LEN + 30 * 271);
+        let second = ChunkHeader::decode(&bytes[second_at..])?;
+        assert_eq!(second.chunk_servers, 1);
+        Ok(())
     }
 }

@@ -1,19 +1,24 @@
 //! The `HTRK` tracker protocol: how a client asks a tracker for a server
-//! list, and how a server periodically beacons itself over UDP. Kept
-//! separate from `hotline-proto`'s transaction framing, a different wire
-//! shape entirely, but reuses its `ArrayWriter`/`ArrayReader`/`VecWriter`.
+//! list, how a server periodically beacons itself over UDP, and how a
+//! tracker reads a beacon and writes its list. Kept separate from
+//! `hotline-proto`'s transaction framing, a different wire shape entirely,
+//! but reuses its `ArrayWriter`/`ArrayReader`/`VecWriter`.
 
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 mod error;
+mod registration;
 mod server_beacon;
 mod server_list;
 mod tracked_server;
 
 pub use error::{Result, TrackerError};
 use hotline_proto::wire::{ArrayReader, ArrayWriter};
+pub use registration::Registration;
 pub use server_beacon::ServerBeacon;
-pub use server_list::{CHUNK_HEADER_LEN, ServerList, decode_server_list};
+pub use server_list::{
+    CHUNK_HEADER_LEN, Listing, ServerList, decode_server_list, encode_server_list,
+};
 pub use tracked_server::TrackedServer;
 
 const MAGIC: &[u8; 4] = b"HTRK";

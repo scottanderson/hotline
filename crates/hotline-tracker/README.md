@@ -37,6 +37,10 @@ assert!(!datagram.is_empty());
 A client reads the reply with `decode_reply_header`, then
 `decode_server_list`. `TCP_PORT` and `UDP_PORT` are the default ports.
 
+A tracker reads a beacon with `Registration::decode`. It keeps the bytes
+of each text, and sends them on unchanged. The tracker answers a client
+with the client's own request bytes, then `encode_server_list`.
+
 ## The other crates
 
 This crate is part of [hotline-rs]. [`hotline-daemon`] sends beacons,
