@@ -854,10 +854,8 @@ impl Session {
 
     /// `name` cut as a user name, or `***` if it is empty.
     fn user_name(&self, name: &str, state: &SharedState) -> Box<str> {
-        match self.cut_text(state.policy().text_limits().user_name, name) {
-            "" => "***".into(),
-            name => name.into(),
-        }
+        let name = self.cut_text(state.policy().text_limits().user_name, name);
+        Box::from(if name.is_empty() { "***" } else { name })
     }
 
     /// Sets the user name from the name the client `sent`, with `*` for
@@ -899,8 +897,8 @@ impl Session {
                     .map_or_else(
                         || "I'm not able to respond right now. Please try later!".into(),
                         |text| {
-                            self.cut_text(state.policy().text_limits().automatic_response, &text)
-                                .into()
+                            self.cut_string(state.policy().text_limits().automatic_response, text)
+                                .into_boxed_str()
                         },
                     )
             });

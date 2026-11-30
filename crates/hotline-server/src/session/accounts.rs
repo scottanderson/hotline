@@ -28,9 +28,9 @@ impl Session {
         let login = tx.login().unwrap_or_default();
         let login: Box<str> = self.cut_text(limits.login, &login).to_lowercase().into();
         let password = tx.password().unwrap_or_default();
-        let password = self.cut_text(limits.password, &password).into();
+        let password = self.cut_string(limits.password, password).into_boxed_str();
         let name = tx.name().unwrap_or_default();
-        let name = self.cut_text(limits.account_name, &name).into();
+        let name = self.cut_string(limits.account_name, name).into_boxed_str();
         let access = tx.access().unwrap_or_else(Access::empty);
         if !self
             .access
@@ -138,7 +138,7 @@ impl Session {
         let login = tx.login().unwrap_or_default();
         let login: Box<str> = self.cut_text(limits.login, &login).to_lowercase().into();
         let password = Self::new_password(tx.field(FieldId::UserPassword))
-            .map(|password| Box::from(self.cut_text(limits.password, &password)));
+            .map(|password| self.cut_string(limits.password, password).into_boxed_str());
         let name = tx
             .name()
             .map(|name| self.cut_string(limits.account_name, name));
@@ -171,11 +171,11 @@ impl Session {
     /// for the single byte 0, which keeps the old one. No field clears it.
     ///
     /// [`myField_UserPassword`]: hotline_proto::FieldId::UserPassword
-    fn new_password(field: Option<&Field<Received>>) -> Option<Box<str>> {
+    fn new_password(field: Option<&Field<Received>>) -> Option<String> {
         match field {
             Some(f) if f.as_bytes() == [0u8] => None,
-            Some(f) => Some(f.as_deobfuscated_string().into()),
-            None => Some(Box::default()),
+            Some(f) => Some(f.as_deobfuscated_string()),
+            None => Some(String::new()),
         }
     }
 
@@ -315,7 +315,7 @@ impl Session {
             .map(|s| self.cut_text(limits.old_login, &s).to_lowercase())
             .map(String::into_boxed_str);
         let name = record.string(FieldId::UserName).unwrap_or_default();
-        let name = self.cut_text(limits.account_name, &name);
+        let name = self.cut_string(limits.account_name, name).into_boxed_str();
         let login = record
             .field(FieldId::UserLogin)
             .map(as_deobfuscated_string)
@@ -341,7 +341,7 @@ impl Session {
         }
 
         let password = Self::new_password(record.field(FieldId::UserPassword))
-            .map(|password| Box::from(self.cut_text(limits.password, &password)));
+            .map(|password| self.cut_string(limits.password, password).into_boxed_str());
         let access = record
             .field(FieldId::UserAccess)
             .and_then(Field::as_u64)
@@ -372,7 +372,7 @@ impl Session {
                     self.cut_text(limits.kept_password, &existing.password)
                         .into()
                 }),
-                name: name.into(),
+                name: name.clone(),
                 access,
                 access_extra: existing.access_extra,
             };
@@ -385,7 +385,7 @@ impl Session {
                             login: old_login.clone(),
                             renamed_to: renamed.then(|| login.clone()),
                             access,
-                            name: (!name.is_empty()).then(|| name.into()),
+                            name: (!name.is_empty()).then_some(name),
                         })
                         .await;
                     if renamed && !over_taken_login {
@@ -433,7 +433,7 @@ impl Session {
         };
         let account = Account {
             password,
-            name: name.into(),
+            name,
             access,
             access_extra: AccessExtra::default(),
         };

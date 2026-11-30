@@ -186,7 +186,7 @@ impl Session {
             _ => message,
         };
         let limits = state.policy().text_limits();
-        let message = self.cut_text(limits.message, &message);
+        let message = self.cut_string(limits.message, message);
 
         let target = state.require_connected_user(target_id).await?;
         let refuses_pm = target.refuses_pm;
@@ -199,14 +199,14 @@ impl Session {
                 Field::u16(FieldId::UserID, self.user_id),
                 Field::string(FieldId::UserName, self.name.to_string()),
                 Field::u16(FieldId::Options, options),
-                Field::string(FieldId::Data, message.to_owned()),
+                Field::string(FieldId::Data, message),
             ];
             if let Some(quote) = tx
                 .string(FieldId::QuotingMsg)
                 .filter(|quote| !quote.is_empty())
             {
-                let quote = self.cut_text(limits.message, &quote);
-                fields.push(Field::string(FieldId::QuotingMsg, quote.to_owned()));
+                let quote = self.cut_string(limits.message, quote);
+                fields.push(Field::string(FieldId::QuotingMsg, quote));
             }
             state
                 .send_to(target_id, Transaction::request(Opcode::ServerMsg, fields))
@@ -275,7 +275,7 @@ impl Session {
             return Ok(vec![Outgoing::from(tx.reply(vec![]))]);
         }
         let message = Self::message_data(tx, state)?;
-        let message = self.cut_text(state.policy().text_limits().message, &message);
+        let message = self.cut_string(state.policy().text_limits().message, message);
         if message.is_empty() {
             return Ok(vec![Outgoing::from(tx.reply(vec![]))]);
         }
@@ -287,7 +287,7 @@ impl Session {
                     Opcode::UserBroadcast,
                     vec![
                         Field::u16(FieldId::UserID, self.user_id),
-                        Field::string(FieldId::Data, message.to_owned()),
+                        Field::string(FieldId::Data, message),
                         Field::string(FieldId::UserName, self.name.to_string()),
                     ],
                 ),

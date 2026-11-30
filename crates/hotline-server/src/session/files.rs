@@ -575,8 +575,8 @@ impl Session {
         }
         fields.push(Field::bytes(FieldId::FileModifyDate, date(times.modified)));
         if let Some(comment) = comment {
-            let comment = self.cut_text(state.policy().text_limits().file_comment, &comment);
-            fields.push(Field::string(FieldId::FileComment, comment.to_owned()));
+            let comment = self.cut_string(state.policy().text_limits().file_comment, comment);
+            fields.push(Field::string(FieldId::FileComment, comment));
         }
         Ok(vec![Outgoing::from(tx.reply(fields))])
     }
