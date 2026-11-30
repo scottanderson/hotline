@@ -57,9 +57,10 @@ impl AccountProvider for InMemoryAccountProvider {
 
 #[cfg(test)]
 mod tests {
+    use hotline_proto::consts::Access;
+
     use super::*;
     use crate::account::AccessExtra;
-    use hotline_proto::consts::Access;
 
     const USER_ALICE: &str = "alice";
     const PASS_ALICE: &str = "";

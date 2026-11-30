@@ -59,8 +59,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for CountingStream<S> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
 
     #[tokio::test]
     async fn counts_bytes_both_ways() {

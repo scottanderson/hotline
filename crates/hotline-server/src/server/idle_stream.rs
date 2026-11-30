@@ -74,8 +74,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for IdleStream<S> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
 
     const TIMEOUT: Duration = Duration::from_secs(120);
 

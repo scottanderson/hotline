@@ -5,12 +5,11 @@ use hotline_proto::consts::Access;
 use hotline_proto::types::HlPath;
 use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
+use super::connection::{MAX_FLAT_NEWS_LEN, Reply, Session};
 use crate::flood::FloodEvent;
 use crate::news::{PostError, body_from_wire, body_to_wire};
 use crate::policy::Silent;
 use crate::state::SharedState;
-
-use super::connection::{MAX_FLAT_NEWS_LEN, Reply, Session};
 
 /// The first client version that reads [`myField_NewsCatListData15`] (323).
 ///
@@ -309,11 +308,11 @@ fn news_target(path: HlPath, name: String) -> (HlPath, String) {
 mod tests {
     use std::sync::Arc;
 
-    use super::*;
-    use crate::state::RecipientMessage;
     use hotline_proto::text_encoding;
 
+    use super::*;
     use crate::session::test_support::*;
+    use crate::state::RecipientMessage;
 
     #[tokio::test]
     async fn newsfile_round_trips_through_post_and_get() {

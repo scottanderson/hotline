@@ -4,14 +4,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-
 use hotline_proto::htxf::{
     self, FlatFileInfo, FolderAction, FolderItemHeader, ForkHeader, HtxfHeader, ResumedFork,
 };
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types::{HlPath, ResumeData};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::error::Result;
 use crate::file::{FileProvider, FileRequester};
@@ -672,15 +671,16 @@ async fn read_u16_prefixed(stream: &mut (impl AsyncRead + Unpin)) -> Result<Vec<
 mod tests {
     use std::sync::Arc;
 
-    use super::*;
-    use crate::file::{FileRequester, InMemoryFileProvider};
-    use crate::providers::Providers;
     use hotline_proto::consts::Access;
     use hotline_proto::htxf::HtxfType;
     use hotline_proto::text_encoding;
     use hotline_proto::types::HlPath;
     use tokio::io::AsyncWriteExt;
     use tokio::task::JoinHandle;
+
+    use super::*;
+    use crate::file::{FileRequester, InMemoryFileProvider};
+    use crate::providers::Providers;
 
     #[tokio::test]
     async fn htxf_listener_closes_a_connection_while_quitting() {

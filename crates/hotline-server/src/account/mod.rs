@@ -13,11 +13,10 @@ mod provider;
 mod stores;
 
 pub use access_extra::AccessExtra;
+use hotline_proto::consts::Access;
 pub use memory::InMemoryAccountProvider;
 pub use provider::AccountProvider;
 pub use stores::{AccountStores, NoAccountStores};
-
-use hotline_proto::consts::Access;
 
 /// One named account.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

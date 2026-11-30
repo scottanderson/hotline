@@ -1,6 +1,7 @@
+use hotline_proto::text_encoding::Encoding;
+
 use crate::file::FolderItem;
 use crate::state::TransferTarget;
-use hotline_proto::text_encoding::Encoding;
 
 /// A pending `HTXF` folder transfer's identity, from [`crate::FileProvider`],
 /// stepped through one [`FolderItem`] at a time.

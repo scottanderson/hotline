@@ -18,23 +18,22 @@ mod transfers;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+pub use chat_room::{ChatInvite, ChatRoom};
+pub use event_outcome::{Disconnect, EventOutcome};
 use hotline_client::{Ban, ClientInfoText, ClientUserInfo, HotlineClient, UserAccount};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{EncodingHandle, to_wire_lines};
 use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserNameWithInfo};
 use hotline_proto::{Field, IncomingRequest, Opcode, Transaction};
-
-use crate::line::{Line, LineKind, Scrollback};
-
-pub use chat_room::{ChatInvite, ChatRoom};
-pub use event_outcome::{Disconnect, EventOutcome};
 pub use keep_alive::KEEP_ALIVE;
 pub use mode::Mode;
 pub use request::{Next, Pending};
 use running::RunningTransfer;
 pub use threaded_news::{ArticleText, NewsFolder, NewsFolderNode, NewsTarget, NewsThread};
 pub use transfers::TransferLine;
+
+use crate::line::{Line, LineKind, Scrollback};
 
 pub struct ClientSession {
     pub name: Box<str>,
@@ -607,8 +606,9 @@ fn display_text(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::types::UserFlags;
+
+    use super::*;
 
     #[test]
     fn granted_adds_the_old_server_privileges() {

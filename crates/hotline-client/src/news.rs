@@ -204,8 +204,9 @@ impl HotlineClient {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::text_encoding;
+
+    use super::*;
 
     fn reply(fields: Vec<Field>) -> Transaction<IncomingReply> {
         Transaction::request(Opcode::GetNewsCatNameList, vec![])

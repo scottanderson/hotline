@@ -430,10 +430,11 @@ fn is_safe_login(login: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::consts::Access;
     use hotline_proto::types::HlPath;
     use hotline_server::{AccessExtra, FileRequester};
+
+    use super::*;
 
     fn alice() -> Account {
         Account {

@@ -9,17 +9,16 @@ use std::collections::hash_map::Entry;
 use std::marker::PhantomData;
 
 use bytes::{Buf, BytesMut};
+use decode_state::DecodeState;
+pub use error::CodecError;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::{
     Built, Incoming, Kind, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader,
 };
-use tokio_util::codec::{Decoder, Encoder};
-
-use decode_state::DecodeState;
-pub use error::CodecError;
 use partial::Partial;
 pub use request_sink::RequestSink;
 pub use role::{Client, Role, Server};
+use tokio_util::codec::{Decoder, Encoder};
 
 /// Cap on a transaction's declared total size (`total_size`) and on each part's
 /// declared size (`data_size`), on a server's connection.
@@ -225,12 +224,13 @@ impl<T: Into<Outgoing>> Encoder<T> for TransactionCodec<Server> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use bytes::Bytes;
     use hotline_proto::Field;
     use hotline_proto::FieldId;
     use hotline_proto::wire::VecWriter;
     use hotline_proto::{Opcode, OutgoingRequest};
+
+    use super::*;
 
     #[test]
     fn server_codec_stamps_each_push_with_an_increasing_trans() {

@@ -8,13 +8,12 @@ use hotline_proto::consts::Access;
 use hotline_proto::types::UserNameWithInfo;
 use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
+use super::connection::{KickBan, MsgOption, Reply, Session};
 use crate::account::AccessExtra;
 use crate::ban::BanRecord;
 use crate::flood::FloodEvent;
 use crate::policy::Silent;
 use crate::state::{SharedState, UserEntry};
-
-use super::connection::{KickBan, MsgOption, Reply, Session};
 
 impl Session {
     /// [`myTran_GetUserNameList`] (300): every user with a name.
@@ -300,13 +299,14 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Instant;
+
+    use hotline_proto::text_encoding;
 
     use super::*;
     use crate::server::ServerConfig;
     use crate::session::test_support::*;
     use crate::state::RecipientMessage;
-    use hotline_proto::text_encoding;
-    use std::time::Instant;
 
     #[tokio::test]
     async fn get_user_name_list_denied_without_user_getlist() {

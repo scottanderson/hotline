@@ -42,8 +42,9 @@ impl ServerBeacon {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::text_encoding;
+
+    use super::*;
 
     /// A beacon is `type | port | userCount | flags | passID`, then three
     /// pstrings, in that order and with nothing between them.

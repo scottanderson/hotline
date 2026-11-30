@@ -33,8 +33,9 @@ impl BanRecord {
 /// Serializes `Option<SystemTime>` as an RFC 3339 (ISO 8601) timestamp
 /// string, so `bans.json` reads as a human date instead of raw epoch seconds.
 mod until_rfc3339 {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::time::SystemTime;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S: Serializer>(
         until: &Option<SystemTime>,
@@ -56,8 +57,9 @@ mod until_rfc3339 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::time::Duration;
+
+    use super::*;
 
     fn addr() -> IpAddr {
         "192.0.2.1".parse().unwrap()

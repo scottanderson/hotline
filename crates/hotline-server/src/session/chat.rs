@@ -5,14 +5,13 @@ use hotline_proto::consts::Access;
 use hotline_proto::types::UserNameWithInfo;
 use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
+use super::connection::{Reply, Session};
 use crate::account::AccessExtra;
 use crate::console::{ChatCommandActor, ConsoleReply};
 use crate::flood::{FloodEvent, MAX_CHAT_LINE};
 use crate::policy::{ChatRooms, Silent};
 use crate::server::ServerConfig;
 use crate::state::SharedState;
-
-use super::connection::{Reply, Session};
 
 impl Session {
     /// [`myTran_ChatSend`] (105): public or (if [`myField_ChatID`] (114) is
@@ -516,14 +515,14 @@ fn chat_request_replies(result: Reply, state: &SharedState) -> Reply {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Instant;
+
+    use hotline_proto::text_encoding;
 
     use super::*;
     use crate::session::connection::MsgOption;
-    use crate::state::{ConsoleUpdate, RecipientMessage, UserEntry};
-    use std::time::Instant;
-
     use crate::session::test_support::*;
-    use hotline_proto::text_encoding;
+    use crate::state::{ConsoleUpdate, RecipientMessage, UserEntry};
 
     #[tokio::test]
     async fn chat_send_past_the_byte_limit_bans_before_the_access_check() {

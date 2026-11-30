@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::net::IpAddr;
 
 use async_trait::async_trait;
-
 use hotline_proto::consts::Access;
 use hotline_proto::types::UserFlags;
 

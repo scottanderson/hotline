@@ -35,8 +35,9 @@ impl BanProvider for InMemoryBanProvider {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::time::{Duration, SystemTime};
+
+    use super::*;
 
     fn addr() -> IpAddr {
         "192.0.2.1".parse().unwrap()

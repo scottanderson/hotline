@@ -7,14 +7,12 @@ use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{self, EncodingHandle};
 use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
+use super::connection::{Session, SessionState};
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry, ActivityLog};
+use crate::providers::Providers;
 use crate::server::ServerConfig;
 use crate::state::{AccessUpdate, Inbox, RecipientMessage, SharedState, UserEntry};
-
-use super::connection::{Session, SessionState};
-
-use crate::providers::Providers;
 
 pub(super) fn test_session(name: &str, access: Access) -> Session {
     Session {

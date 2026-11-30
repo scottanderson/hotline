@@ -4,12 +4,11 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::{Field, Fields, IncomingRequest, Opcode, Outgoing, Received, Transaction};
 
+use super::connection::{Reply, Session};
 use crate::account::{AccessExtra, Account};
 use crate::activity::{AccountAction, Activity};
 use crate::policy::TakenLogin;
 use crate::state::{AccessUpdate, NotReplaced, ReplacedAccount, SharedState};
-
-use super::connection::{Reply, Session};
 
 impl Session {
     /// [`myTran_NewUser`] (350)
@@ -469,15 +468,15 @@ impl Session {
 mod tests {
     use std::borrow::Cow;
     use std::sync::Arc;
+    use std::time::Instant;
+
+    use hotline_proto::text_encoding;
 
     use super::*;
     use crate::account::AccountProvider;
     use crate::policy::{OpenlinePolicy, ServerPolicy, TextLimits};
-    use crate::state::{Inbox, RecipientMessage, UserEntry};
-    use std::time::Instant;
-
     use crate::session::test_support::*;
-    use hotline_proto::text_encoding;
+    use crate::state::{Inbox, RecipientMessage, UserEntry};
 
     #[tokio::test]
     async fn new_user_then_get_user_round_trips() {

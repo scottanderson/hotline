@@ -25,19 +25,17 @@ mod requester;
 mod times;
 mod writer;
 
-use tokio::io::{AsyncRead, AsyncWrite};
-
+use dir::Dir;
 pub use finder_info::FinderInfo;
 pub use folder_item::FolderItem;
 pub use memory::InMemoryFileProvider;
 pub(crate) use name::is_link_name;
 pub use name::validate_file_name;
+use node::Node;
 pub use provider::FileProvider;
 pub use requester::FileRequester;
 pub use times::ItemTimes;
-
-use dir::Dir;
-use node::Node;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// A boxed, already-open async byte source, the shape [`FileProvider::open_read`]
 /// returns so implementations aren't tied to `tokio::fs::File` specifically.

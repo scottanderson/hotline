@@ -1,11 +1,10 @@
 //! [`Incoming`]: a transaction read off the wire.
 
+use super::{IncomingReply, IncomingRequest, Transaction, TransactionHeader};
 use crate::error::{ProtoError, Result};
 use crate::field::{Field, FieldId, Fields, Received};
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
-
-use super::{IncomingReply, IncomingRequest, Transaction, TransactionHeader};
 
 /// A transaction read off the wire: a request or a reply.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -19,14 +19,13 @@ mod transfer_target;
 
 use std::borrow::Cow;
 
-use hotline_proto::consts::Access;
-use hotline_proto::types::HlPath;
-
 pub use access::AccessUpdate;
 pub use console::ConsoleUpdate;
 pub use entry::{IDLE_THRESHOLD, UserEntry};
 pub use file_transfer::FileTransfer;
 pub use folder_transfer::FolderTransfer;
+use hotline_proto::consts::Access;
+use hotline_proto::types::HlPath;
 pub(crate) use htxf_miss::HtxfMiss;
 pub(crate) use progress::ProgressGuard;
 pub use progress::{TransferProgress, TransferReport, TransferSection};

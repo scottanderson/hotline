@@ -113,9 +113,10 @@ pub fn decode_server_list(buf: &[u8], encoding: Encoding) -> Result<ServerList> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::text_encoding;
     use hotline_proto::wire::VecWriter;
+
+    use super::*;
 
     /// One chunk's worth of entry bytes, as a tracker would write them.
     fn entries(servers: &[(&str, &str)]) -> Vec<u8> {

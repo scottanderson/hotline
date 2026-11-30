@@ -59,7 +59,7 @@ cd hotline
 cargo build --workspace
 cargo test --workspace
 cargo clippy --workspace
-cargo fmt --all
+cargo +nightly fmt --all
 
 # terminal 1
 cargo run -p hotline-daemon -- --port 5500

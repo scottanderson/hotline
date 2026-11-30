@@ -1,9 +1,8 @@
 use std::borrow::Cow;
 
+use super::xor_ff;
 use crate::numbers::encode;
 use crate::text_encoding::Encoding;
-
-use super::xor_ff;
 
 /// The value of a [`Built`](super::Built) field, kept as its real type
 /// until [`Field::encode`](super::Field::encode).

@@ -28,8 +28,9 @@ pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: Encoding) -> Vec<u8>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::text_encoding;
+
+    use super::*;
 
     #[test]
     fn body_from_wire_stores_text_as_utf8() {

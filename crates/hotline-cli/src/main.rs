@@ -16,11 +16,21 @@ mod transfer;
 mod ui;
 mod view;
 
-use anyhow::Context;
-use clap::Parser;
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
+use args::Args;
+use bell::Bell;
+use clap::Parser;
+use config::ConfigFile;
+use connect::{Connection, Target, parse_address, short_address};
+use file_edit::FileEdit;
 use futures::StreamExt;
+use futures::future::{BoxFuture, OptionFuture};
+use hotline_client::HotlineClient;
+use hotline_proto::text_encoding::{Encoding, EncodingHandle};
+use hotline_proto::types::HlPath;
+use hotline_proto::{IncomingRequest, Transaction};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::ExecutableCommand;
 use ratatui::crossterm::event::{
@@ -30,17 +40,6 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::terminal::supports_keyboard_enhancement;
 use ratatui::widgets::{ListState, TableState};
-
-use args::Args;
-use bell::Bell;
-use config::ConfigFile;
-use connect::{Connection, Target, parse_address, short_address};
-use file_edit::FileEdit;
-use futures::future::{BoxFuture, OptionFuture};
-use hotline_client::HotlineClient;
-use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::types::HlPath;
-use hotline_proto::{IncomingRequest, Transaction};
 use session::{
     ClientSession, Disconnect, EventOutcome, KEEP_ALIVE, Mode, NewsFolder, NewsTarget, TransferLine,
 };

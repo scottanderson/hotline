@@ -7,16 +7,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use unicode_general_category::{GeneralCategory, get_general_category};
-
 use futures::stream::{SplitSink, SplitStream};
 use futures::{SinkExt, Stream, StreamExt};
-use num_enum::{FromPrimitive, IntoPrimitive};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-use tokio::time::Sleep;
-use tokio_util::codec::Framed;
-
 use hotline_codec::{CodecError, Server, TransactionCodec};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
@@ -26,8 +18,12 @@ use hotline_proto::{
     ClientHandshake, Field, Incoming, IncomingRequest, Opcode, Outgoing, ServerHandshake,
     Transaction,
 };
-
-use crate::time::deadline;
+use num_enum::{FromPrimitive, IntoPrimitive};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::Sleep;
+use tokio_util::codec::Framed;
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry};
@@ -39,6 +35,7 @@ use crate::state::{
     AccessUpdate, Connection, ConsoleUpdate, IDLE_THRESHOLD, Inbox, QUEUE_LEN, RecipientMessage,
     SharedState, UserEntry,
 };
+use crate::time::deadline;
 
 /// [`myField_Options`] (113) values on
 /// [`myTran_SendInstantMsg`] (108)/[`myTran_ServerMsg`] (104): which kind of
@@ -1086,13 +1083,13 @@ fn prints(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::account::Account;
-
-    use crate::session::test_support::*;
     use hotline_codec::{Client, RequestSink};
     use hotline_proto::OutgoingRequest;
     use hotline_proto::text_encoding;
+
+    use super::*;
+    use crate::account::Account;
+    use crate::session::test_support::*;
 
     #[test]
     fn may_receive_gates_presence_pushes_on_user_getlist_not_other_traffic() {

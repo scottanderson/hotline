@@ -1,13 +1,12 @@
 //! [`Outgoing`]: a transaction to send.
 
+#[cfg(any(test, feature = "test-util"))]
+use super::Incoming;
+use super::{OutgoingReply, OutgoingRequest, Transaction};
 use crate::error::Result;
 use crate::field::{Built, Field, FieldId};
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
-
-#[cfg(any(test, feature = "test-util"))]
-use super::Incoming;
-use super::{OutgoingReply, OutgoingRequest, Transaction};
 
 /// A transaction to send: a request or a reply.
 #[derive(Clone, Debug, PartialEq, Eq)]

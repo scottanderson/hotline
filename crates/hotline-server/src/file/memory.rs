@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-
 use hotline_proto::types::{FileNameWithInfo, HlPath};
 
 use crate::file::writer::{ForkWriter, MemWriter};
@@ -548,9 +547,10 @@ fn not_found() -> io::Error {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
     use crate::file::{FolderItem, PARTIAL_CREATOR, PARTIAL_TYPE};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn requester() -> FileRequester<'static> {
         FileRequester { login: "alice" }

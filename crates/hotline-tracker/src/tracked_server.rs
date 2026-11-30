@@ -73,9 +73,10 @@ impl TrackedServer {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::text_encoding;
     use hotline_proto::wire::VecWriter;
+
+    use super::*;
 
     #[test]
     fn tracked_server_round_trips() {

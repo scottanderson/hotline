@@ -9,6 +9,7 @@ use hotline_proto::htxf::{self, ForkHeader, ResumedFork};
 use hotline_proto::types::{self, HlPath};
 use hotline_proto::{Field, IncomingRequest, Outgoing, Transaction};
 
+use super::connection::{Reply, Session};
 use crate::account::AccessExtra;
 use crate::activity::Activity;
 use crate::file::{FileRequester, creator_name, type_name};
@@ -16,8 +17,6 @@ use crate::state::{
     FileTransfer, FolderTransfer, PendingTransfer, SharedState, TransferDirection, TransferKind,
     TransferRef, TransferTarget,
 };
-
-use super::connection::{Reply, Session};
 
 impl Session {
     /// [`myTran_GetFileNameList`] (200)
@@ -693,11 +692,12 @@ fn code_field(id: FieldId, code: [u8; 4], name: fn([u8; 4]) -> Option<&'static s
 
 #[cfg(test)]
 mod tests {
+    use hotline_proto::Opcode;
+    use hotline_proto::text_encoding;
+
     use super::*;
     use crate::providers::Providers;
     use crate::session::test_support::*;
-    use hotline_proto::Opcode;
-    use hotline_proto::text_encoding;
 
     #[tokio::test]
     async fn download_banner_denied_without_access_extra_banner_get() {

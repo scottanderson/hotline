@@ -18,32 +18,31 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use hotline_client::Ban;
-use hotline_proto::consts::Access;
-use hotline_proto::types::{FileNameWithInfo, UserNameWithInfo};
-use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
-use ratatui::layout::Rect;
-use ratatui::widgets::{ListState, TableState};
-
-use crate::file_edit::FileEdit;
-use crate::session::{NewsFolder, NewsTarget};
-use crate::tasks::TaskRow;
-use crate::transfer::Start;
-use crate::ui::{self, Areas};
-
 pub use account_form::{AccountForm, privileges};
 pub use action::Action;
 pub use command::{Command, Palette};
 pub use connect_form::ConnectForm;
 pub use divider::{Divider, Splits};
 pub use hint::Hint;
+use hotline_client::Ban;
+use hotline_proto::consts::Access;
+use hotline_proto::types::{FileNameWithInfo, UserNameWithInfo};
 pub use keymap::{Intent, KeyChord, Keymap, Pane, Scope};
 pub use modal::{BookmarkRow, MenuItem, Modal};
 pub use options_form::{OPTIONS, OptionsForm, QUEUE_TRANSFERS};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::Rect;
+use ratatui::widgets::{ListState, TableState};
 pub use tab::Tab;
 pub use text_box::TextBox;
+
+use crate::file_edit::FileEdit;
+use crate::session::{NewsFolder, NewsTarget};
+use crate::tasks::TaskRow;
+use crate::transfer::Start;
+use crate::ui::{self, Areas};
 
 /// The longest gap between the two clicks of a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -1732,10 +1731,10 @@ fn join_key(keys: &mut String, next: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_client::{ClientUserInfo, Password, UserAccount};
     use hotline_proto::types::{HlDate, UserChangeOptions, UserFlags};
 
+    use super::*;
     use crate::config::{Bookmark, Config};
     use crate::session::{ArticleText, ChatInvite, Disconnect};
     use crate::transfer::Conflict;

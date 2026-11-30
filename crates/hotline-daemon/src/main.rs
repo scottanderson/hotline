@@ -21,24 +21,23 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::Arc;
 
+use accounts::{ADMIN_LOGIN, AccountDeletion, FileAccountProvider, GUEST_LOGIN, random_password};
+use activity::{FileActivityLog, LogPaths};
 use anyhow::Context;
+use args::Args;
+use banner::FileBannerProvider;
+use bans::FileBanProvider;
 use clap::Parser;
+use file::DiskFileProvider;
 use hotline_server::{
     Account, AccountProvider, DefaultChatCommands, InMemoryChatRoomProvider, InMemoryFloodPolicy,
     InMemoryUserListProvider, NoBanner, Providers, Server, ServerConfig, SharedState,
     UrlBannerProvider,
 };
-use tracing_subscriber::filter::{LevelFilter, Targets};
-use tracing_subscriber::{fmt, prelude::*};
-
-use accounts::{ADMIN_LOGIN, AccountDeletion, FileAccountProvider, GUEST_LOGIN, random_password};
-use activity::{FileActivityLog, LogPaths};
-use args::Args;
-use banner::FileBannerProvider;
-use bans::FileBanProvider;
-use file::DiskFileProvider;
 use news::{FileFlatNewsProvider, FileThreadedNewsProvider, import_openline_news};
 use policy::HlsPolicy;
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::{fmt, prelude::*};
 use tracker::{TrackerTarget, run_beacon};
 
 /// Parses `rust_log`, the value of `RUST_LOG`, as the log filter, or logs

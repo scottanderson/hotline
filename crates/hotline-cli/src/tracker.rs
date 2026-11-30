@@ -100,11 +100,12 @@ pub fn format_list(list: &ServerList) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hotline_proto::text_encoding;
     use hotline_proto::wire::VecWriter;
     use hotline_tracker::TrackedServer;
     use tokio::net::TcpListener;
+
+    use super::*;
 
     /// Serve `reply` in the given writes, then stay open like a real
     /// tracker does, and return the address to query.

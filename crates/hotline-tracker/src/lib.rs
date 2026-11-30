@@ -10,9 +10,8 @@ mod server_beacon;
 mod server_list;
 mod tracked_server;
 
-use hotline_proto::wire::{ArrayReader, ArrayWriter};
-
 pub use error::{Result, TrackerError};
+use hotline_proto::wire::{ArrayReader, ArrayWriter};
 pub use server_beacon::ServerBeacon;
 pub use server_list::{CHUNK_HEADER_LEN, ServerList, decode_server_list};
 pub use tracked_server::TrackedServer;

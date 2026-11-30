@@ -5,11 +5,12 @@
 //! [`myTran_DownloadFldr`]: crate::Opcode::DownloadFldr
 //! [`myTran_UploadFldr`]: crate::Opcode::UploadFldr
 
+use num_enum::{FromPrimitive, IntoPrimitive};
+
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
 use crate::types::HlPath;
 use crate::wire::{ArrayReader, SliceReader, VecWriter};
-use num_enum::{FromPrimitive, IntoPrimitive};
 
 /// Action a folder transfer's receiver sends to control what the sender
 /// does with the item it was just told about.
