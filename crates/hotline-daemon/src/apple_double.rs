@@ -146,8 +146,8 @@ impl AttrHeader {
     }
 
     /// The file offset of the end of the attribute data.
-    const fn data_end(&self) -> u32 {
-        self.data_start.saturating_add(self.data_length)
+    const fn data_end(&self) -> u64 {
+        (self.data_start as u64).saturating_add(self.data_length as u64)
     }
 }
 
@@ -930,14 +930,14 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
                 .fill(0);
             put(
                 &mut buf,
-                second.offset.saturating_add(delta) as usize,
+                (second.offset as usize).saturating_add(delta as usize),
                 &empty_fork(),
             )?;
             second.len = EMPTY_FORK_LEN;
             write_len = ATTR_BUF_SIZE as usize;
         }
-        first.len = first.len.saturating_add(delta);
-        second.offset = second.offset.saturating_add(delta);
+        first.len = first.len.checked_add(delta).ok_or_else(out_of_range)?;
+        second.offset = second.offset.checked_add(delta).ok_or_else(out_of_range)?;
         let attrs = AttrHeader {
             debug_tag: file_id(&metadata),
             total_size: second.offset,
@@ -1195,47 +1195,51 @@ async fn remove_attr_entry(
     }
     let write_len = if split {
         let delta = entry_len as u64;
-        shift_up(
-            &mut info.file,
-            data_start as u64,
-            data_at.saturating_sub(data_start) as u64,
-            delta,
-        )
-        .await?;
+        let data_before = data_at.checked_sub(data_start).ok_or_else(out_of_range)?;
+        shift_up(&mut info.file, data_start as u64, data_before as u64, delta).await?;
         if !is_last {
             let after = data_at.saturating_add(data_len) as u64;
+            let data_after = (data_end as u64)
+                .checked_sub(after)
+                .ok_or_else(out_of_range)?;
             shift_up(
                 &mut info.file,
                 after,
-                (data_end as u64).saturating_sub(after),
+                data_after,
                 data_len.saturating_add(entry_len) as u64,
             )
             .await?;
         }
-        data_start.saturating_sub(entry_len)
+        data_start.checked_sub(entry_len).ok_or_else(out_of_range)?
     } else {
-        copy_within(
-            &mut info.buf,
-            data_start..data_at,
-            data_start.saturating_sub(entry_len),
-        )?;
+        let new_data_start = data_start.checked_sub(entry_len).ok_or_else(out_of_range)?;
+        copy_within(&mut info.buf, data_start..data_at, new_data_start)?;
         if !is_last {
+            let moved_data_at = data_at.checked_sub(entry_len).ok_or_else(out_of_range)?;
             copy_within(
                 &mut info.buf,
                 data_at.saturating_add(data_len)..data_end,
-                data_at.saturating_sub(entry_len),
+                moved_data_at,
             )?;
         }
-        let freed = data_end.saturating_sub(data_len.saturating_add(entry_len));
+        let freed = data_end
+            .checked_sub(data_len.saturating_add(entry_len))
+            .ok_or_else(out_of_range)?;
         info.buf
             .get_mut(freed..data_end)
             .ok_or_else(out_of_range)?
             .fill(0);
         data_end
     };
-    header.num_attrs = header.num_attrs.saturating_sub(1);
-    header.data_start = header.data_start.saturating_sub(entry_len as u32);
-    header.data_length = header.data_length.saturating_sub(entry.len);
+    header.num_attrs = header.num_attrs.checked_sub(1).ok_or_else(out_of_range)?;
+    header.data_start = header
+        .data_start
+        .checked_sub(entry_len as u32)
+        .ok_or_else(out_of_range)?;
+    header.data_length = header
+        .data_length
+        .checked_sub(entry.len)
+        .ok_or_else(out_of_range)?;
     info.attrs = Some(header);
     let mut at = ATTR_HEADER_END as usize;
     for _ in 0..header.num_attrs {
@@ -1243,9 +1247,12 @@ async fn remove_attr_entry(
             break;
         }
         let moved = info.attr_entry(at)?;
-        let mut offset = moved.offset.saturating_sub(entry_len as u32);
+        let mut offset = moved
+            .offset
+            .checked_sub(entry_len as u32)
+            .ok_or_else(out_of_range)?;
         if at >= entry.at {
-            offset = offset.saturating_sub(entry.len);
+            offset = offset.checked_sub(entry.len).ok_or_else(out_of_range)?;
         }
         put(&mut info.buf, at, &offset.to_be_bytes())?;
         at = at.saturating_add(attr_entry_len(moved.name_len) as usize);
@@ -1280,7 +1287,8 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
             .ok_or_else(no_attr)?;
         let mut info = get_info(file, true).await?.ok_or_else(no_attr)?;
         let mut header = info.attrs.ok_or_else(no_attr)?;
-        let split = u64::from(header.data_end())
+        let split = header
+            .data_end()
             .saturating_add(u64::from(entry_len))
             .saturating_add(u64::from(value_len))
             > u64::from(ATTR_MAX_HDR_SIZE);
@@ -1306,7 +1314,11 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
         {
             Err(io::ErrorKind::StorageFull)?;
         }
-        let free = header.total_size.saturating_sub(header.data_end());
+        let end = wire_u32(header.data_end())?;
+        let free = header
+            .total_size
+            .checked_sub(end)
+            .ok_or_else(out_of_range)?;
         let needed = value_len.checked_add(entry_len).ok_or_else(out_of_range)?;
         if needed > free {
             let moves_only_the_fork = info
@@ -1322,7 +1334,10 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
                     .checked_sub(header.total_size)
                     .ok_or_else(out_of_range)?;
             }
-            info.file_len = info.file_len.saturating_add(u64::from(grow));
+            info.file_len = info
+                .file_len
+                .checked_add(u64::from(grow))
+                .ok_or_else(out_of_range)?;
             info.file.set_len(info.file_len).await?;
             if let Some(index) = info.fork {
                 let fork = info.entry_mut(index)?;
@@ -1341,7 +1356,10 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
             let index = info.finder_info.ok_or_else(no_attr)?;
             let finder_info = info.entry_mut(index)?;
             finder_info.len = finder_info.len.checked_add(grow).ok_or_else(out_of_range)?;
-            header.total_size = header.total_size.saturating_add(grow);
+            header.total_size = header
+                .total_size
+                .checked_add(grow)
+                .ok_or_else(out_of_range)?;
         }
 
         let data_start = header.data_start as usize;
@@ -1361,15 +1379,21 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
                 data_start.saturating_add(entry_len as usize),
             )?;
         }
-        header.data_start = header.data_start.saturating_add(entry_len);
+        header.data_start = header
+            .data_start
+            .checked_add(entry_len)
+            .ok_or_else(out_of_range)?;
         let mut at = ATTR_HEADER_END as usize;
         while at != slot && info.attr_valid(at) {
             let moved = info.attr_entry(at)?;
-            let offset = moved.offset.saturating_add(entry_len);
+            let offset = moved
+                .offset
+                .checked_add(entry_len)
+                .ok_or_else(out_of_range)?;
             put(&mut info.buf, at, &offset.to_be_bytes())?;
             at = at.saturating_add(attr_entry_len(moved.name_len) as usize);
         }
-        let value_at = header.data_end();
+        let value_at = wire_u32(header.data_end())?;
         if split {
             info.file.seek(SeekFrom::Start(u64::from(value_at))).await?;
             info.file.write_all(value).await?;
@@ -1385,13 +1409,16 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
             .bytes(&name)
             .finish();
         put(&mut info.buf, slot, &entry)?;
-        header.num_attrs = header.num_attrs.saturating_add(1);
-        header.data_length = header.data_length.saturating_add(value_len);
+        header.num_attrs = header.num_attrs.checked_add(1).ok_or_else(out_of_range)?;
+        header.data_length = header
+            .data_length
+            .checked_add(value_len)
+            .ok_or_else(out_of_range)?;
         info.attrs = Some(header);
         let len = if split {
             header.data_start
         } else {
-            header.data_end()
+            wire_u32(header.data_end())?
         };
         return info.write(len as usize).await;
     }
@@ -1425,7 +1452,8 @@ async fn shift_up(file: &mut File, start: u64, len: u64, delta: u64) -> io::Resu
     while at < end {
         let chunk = end.saturating_sub(at).min(u64::from(ATTR_BUF_SIZE));
         let bytes = read_at(file, at, chunk).await?;
-        file.seek(SeekFrom::Start(at.saturating_sub(delta))).await?;
+        let to = at.checked_sub(delta).ok_or_else(out_of_range)?;
+        file.seek(SeekFrom::Start(to)).await?;
         file.write_all(&bytes).await?;
         file.flush().await?;
         at = at.saturating_add(chunk);
@@ -1829,6 +1857,44 @@ mod tests {
         let file = std::fs::read(path_of(&item))?;
         let rest: &[(&str, &[u8])] = &[("com.apple.quarantine", b"q-data"), ("user.a", b"hello")];
         assert_eq!(file, macos_sidecar(rest, b"rsrc-bytes"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_remove_that_would_move_an_offset_below_zero_fails_and_writes_nothing()
+    -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        let long = [1; 200];
+        let attrs: &[(&str, &[u8])] = &[("user.a", &long), ("user.b", b"hello")];
+        let mut file = macos_sidecar(attrs, b"");
+        file[120..124].copy_from_slice(&165u32.to_be_bytes());
+        file[140..144].copy_from_slice(&160u32.to_be_bytes());
+        std::fs::write(path_of(&item), &file)?;
+        let err = remove_attr(&item, AttrName::Other("user.a"))
+            .await
+            .err()
+            .context("the call succeeded")?;
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(std::fs::read(path_of(&item))?, file);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_remove_past_the_header_size_that_would_move_an_offset_below_zero_fails()
+    -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        set_attr(&item, "user.a", &vec![1; 70000]).await?;
+        set_attr(&item, "user.b", b"hello").await?;
+        let mut file = std::fs::read(path_of(&item))?;
+        let data_start = be32(&file, AD_HEADER_END + 12)?;
+        file[120..124].copy_from_slice(&(data_start + 5).to_be_bytes());
+        file[140..144].copy_from_slice(&data_start.to_be_bytes());
+        std::fs::write(path_of(&item), &file)?;
+        let err = remove_attr(&item, AttrName::Other("user.a"))
+            .await
+            .err()
+            .context("the call succeeded")?;
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         Ok(())
     }
 
