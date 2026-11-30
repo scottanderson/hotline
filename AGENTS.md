@@ -72,6 +72,10 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Give a parameter the loosest type that the function uses: a
   reference when the function only reads it, a value when the type is a
   small `Copy` type, and no `self` when the function does not use it.
+- Use `saturating_*` only where a clamped value is correct, such as a
+  screen size, a capacity hint, a counter, or a comparison. Where a
+  value from the wire or a file gives an offset, a length, or the place
+  of a write, use `checked_*` and return an error.
 - Prefer a method chain, and pass an associated function directly, as
   in `.map(Field::encode)`, when the chain stays easy to read. Add
   `as_ref()` or `copied()` when the function needs a reference or a
