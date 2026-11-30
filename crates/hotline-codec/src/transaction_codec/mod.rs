@@ -25,6 +25,9 @@ const CLIENT_MAX_TRANSACTION_LEN: u32 = 2 * 1024 * 1024;
 /// safety bound; openline has none.
 const MAX_PENDING_BYTES: usize = 64 * 1024 * 1024;
 
+/// The capacity that the encode buffer keeps after a larger transaction.
+const SCRATCH_KEEP: usize = 64 * 1024;
+
 /// Partial ids that fit in [`MAX_PENDING_BYTES`]. Each holds under twice the size cap.
 const fn max_pending_partials(max_transaction_len: u32) -> usize {
     let per_partial = (max_transaction_len as usize).saturating_mul(2);
@@ -50,6 +53,8 @@ pub struct TransactionCodec {
     partials: HashMap<(bool, u32), Partial>,
     /// Cap on an incoming `len`/`len2`; the two ends use different values.
     max_transaction_len: u32,
+    /// The buffer that each outgoing transaction is encoded into.
+    scratch: Vec<u8>,
     /// Cap on `partials`' size, derived from `max_transaction_len`.
     max_pending_partials: usize,
 }
@@ -65,6 +70,7 @@ impl TransactionCodec {
             next_push_trans: None,
             encoding,
             partials: HashMap::new(),
+            scratch: Vec::new(),
             max_transaction_len: CLIENT_MAX_TRANSACTION_LEN,
             max_pending_partials: max_pending_partials(CLIENT_MAX_TRANSACTION_LEN),
         }
@@ -79,6 +85,7 @@ impl TransactionCodec {
             next_push_trans: Some(TransCounter::new()),
             encoding,
             partials: HashMap::new(),
+            scratch: Vec::new(),
             max_transaction_len: SERVER_MAX_TRANSACTION_LEN,
             max_pending_partials: max_pending_partials(SERVER_MAX_TRANSACTION_LEN),
         }
@@ -174,8 +181,10 @@ impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
         let next = self.next_push_trans.as_mut();
         // No-op for a request or reply; stamps a push's trans.
         let item = item.with_push_trans(next);
-        let bytes = item.encode(self.encoding())?;
-        dst.extend_from_slice(&bytes);
+        self.scratch.clear();
+        item.encode_into(self.encoding(), &mut self.scratch)?;
+        dst.extend_from_slice(&self.scratch);
+        self.scratch.shrink_to(SCRATCH_KEEP);
         Ok(())
     }
 }
