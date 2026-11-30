@@ -690,9 +690,11 @@ impl Session {
         };
         // A comment of one zero byte clears the comment.
         let comment = tx.string(FieldId::FileComment).map(|comment| {
-            match self.cut_text(state.policy().text_limits().file_comment, &comment) {
-                "\0" => String::new(),
-                comment => comment.to_owned(),
+            let comment = self.cut_string(state.policy().text_limits().file_comment, comment);
+            if comment == "\0" {
+                String::new()
+            } else {
+                comment
             }
         });
         if new_name.is_none() && comment.is_none() {

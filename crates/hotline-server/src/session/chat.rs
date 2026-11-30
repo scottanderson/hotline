@@ -67,11 +67,11 @@ impl Session {
         let limits = state.policy().text_limits();
         let message = self.cut_text(limits.chat_line, &message);
         let text = format!("\r{message}").replace('\r', &prefix);
-        let text = self.cut_text(limits.chat_line, &text).to_owned();
-        let mut sent = self.data_bytes(tx).to_vec();
-        sent.truncate(MAX_CHAT_LINE);
+        let text = self.cut_string(limits.chat_line, text);
+        let data = self.data_bytes(tx);
+        let sent = data.get(..MAX_CHAT_LINE).unwrap_or(data);
         let relayed = text_encoding::encode(encoding, &text).len();
-        if self.flood_banned(FloodEvent::Text(&sent), state).await
+        if self.flood_banned(FloodEvent::Text(sent), state).await
             || self
                 .flood_banned(FloodEvent::ChatBytes(relayed), state)
                 .await
@@ -169,8 +169,9 @@ impl Session {
                 tracing::debug!(target_id, "skipping undeliverable chat invite");
                 continue;
             };
-            replies.extend(self.refusal_bounce(target_id, &target, true));
-            if target.refuses_chat {
+            let refuses_chat = target.refuses_chat;
+            replies.extend(self.refusal_bounce(target_id, target, true));
+            if refuses_chat {
                 continue;
             }
             state.invite(chat_id, target_id).await;
@@ -248,8 +249,9 @@ impl Session {
             let Some(target) = state.user(target_id).await else {
                 continue;
             };
-            replies.extend(self.refusal_bounce(target_id, &target, true));
-            if !target.refuses_chat {
+            let refuses_chat = target.refuses_chat;
+            replies.extend(self.refusal_bounce(target_id, target, true));
+            if !refuses_chat {
                 state
                     .send_to(
                         target_id,
@@ -434,10 +436,9 @@ impl Session {
             .field(FieldId::ChatID)
             .map(Field::as_u32)
             .ok_or("missing chat id")?;
-        let mut subject = tx.string(FieldId::ChatSubject).map(|subject| {
-            self.cut_text(state.policy().text_limits().chat_subject, &subject)
-                .to_owned()
-        });
+        let mut subject = tx
+            .string(FieldId::ChatSubject)
+            .map(|subject| self.cut_string(state.policy().text_limits().chat_subject, subject));
         let mut password = tx.string(FieldId::UserPassword);
         if state.policy().chat_rooms() == ChatRooms::Open {
             subject = Some(subject.unwrap_or_default());

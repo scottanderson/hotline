@@ -111,9 +111,7 @@ impl Session {
             (KickBan::Permanent, Some(ip)) => {
                 let note = tx.string(FieldId::Data).unwrap_or_default();
                 let record = BanRecord {
-                    note: self
-                        .cut_text(state.policy().text_limits().ban_note, &note)
-                        .to_owned(),
+                    note: self.cut_string(state.policy().text_limits().ban_note, note),
                     ..BanRecord::new(ip, None)
                 };
                 if let Err(error) = state.ban(record).await {
@@ -197,11 +195,12 @@ impl Session {
             Ok(target) => target,
             Err(reason) => return vec![tx.reply_error(reason)],
         };
+        let refuses_pm = target.refuses_pm;
         let mut replies = Vec::new();
         if is_user_message {
-            replies.extend(self.refusal_bounce(target_id, &target, false));
+            replies.extend(self.refusal_bounce(target_id, target, false));
         }
-        if !target.refuses_pm && !message.is_empty() {
+        if !refuses_pm && !message.is_empty() {
             let mut fields = vec![
                 Field::u16(FieldId::UserID, self.user_id),
                 Field::string(FieldId::UserName, self.name.to_string()),
@@ -231,7 +230,7 @@ impl Session {
     pub(super) fn refusal_bounce(
         &self,
         target_id: u16,
-        target: &UserEntry,
+        target: UserEntry,
         is_chat: bool,
     ) -> Option<Transaction> {
         let refuses = if is_chat {
@@ -242,24 +241,24 @@ impl Session {
         if self.refuses_pm || !(target.automatic_response.is_some() || refuses) {
             return None;
         }
-        let (option, text) = match &target.automatic_response {
-            Some(response) => (MsgOption::AutomaticResponse, response.clone()),
+        let (option, text) = match target.automatic_response {
+            Some(response) => (MsgOption::AutomaticResponse, response.into_string()),
             None if is_chat => (
                 MsgOption::RefuseChat,
-                format!("{} does not accept private chats.", target.name).into(),
+                format!("{} does not accept private chats.", target.name),
             ),
             None => (
                 MsgOption::RefuseMessage,
-                format!("{} does not accept private messages.", target.name).into(),
+                format!("{} does not accept private messages.", target.name),
             ),
         };
         Some(Transaction::push(
             Opcode::ServerMsg,
             vec![
                 Field::u16(FieldId::UserID, target_id),
-                Field::string(FieldId::UserName, target.name.to_string()),
+                Field::string(FieldId::UserName, target.name.into_string()),
                 Field::u16(FieldId::Options, option.into()),
-                Field::string(FieldId::Data, text.into_string()),
+                Field::string(FieldId::Data, text),
             ],
         ))
     }

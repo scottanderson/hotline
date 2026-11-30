@@ -971,6 +971,13 @@ impl Session {
         max_len.map_or(text, |len| text_encoding::cut(self.encoding(), text, len))
     }
 
+    /// `text` cut in place, as [`Self::cut_text`] cuts it.
+    pub(super) fn cut_string(&self, max_len: Option<usize>, mut text: String) -> String {
+        let len = self.cut_text(max_len, &text).len();
+        text.truncate(len);
+        text
+    }
+
     /// This session's own admin and away flags, for [`myTran_NotifyChangeUser`]
     /// (301) and [`myTran_UserAccess`] (354).
     ///

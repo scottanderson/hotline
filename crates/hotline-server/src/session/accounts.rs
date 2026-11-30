@@ -145,7 +145,7 @@ impl Session {
             .map(|password| Box::from(self.cut_text(limits.password, &password)));
         let name = tx
             .name()
-            .map(|name| self.cut_text(limits.account_name, &name).to_owned());
+            .map(|name| self.cut_string(limits.account_name, name));
         let edit = |mut existing: Account| {
             if password.is_none() {
                 existing.password = self
