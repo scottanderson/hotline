@@ -38,10 +38,8 @@ pub const fn empty_info() -> [u8; INFO_DATA_LEN] {
 /// The part of one fork that a resumed download sends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResumedFork {
-    /// The bytes that the client has, which the download skips.
-    pub offset: u64,
-    /// The bytes that the download sends.
-    pub len: u64,
+    offset: u64,
+    len: u64,
 }
 
 impl ResumedFork {
@@ -58,6 +56,24 @@ impl ResumedFork {
     /// All of a `size`-byte fork.
     pub fn whole(size: u64) -> Self {
         Self::new(size, 0)
+    }
+
+    /// The bytes that the client has, which the download skips.
+    #[must_use]
+    pub const fn offset(self) -> u64 {
+        self.offset
+    }
+
+    /// The bytes that the download sends.
+    #[must_use]
+    pub const fn len(self) -> u64 {
+        self.len
+    }
+
+    /// Whether the download sends none of this fork.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.len == 0
     }
 }
 

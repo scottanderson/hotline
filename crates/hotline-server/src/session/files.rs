@@ -172,8 +172,8 @@ impl Session {
         } else {
             let header_len = htxf::flat_file_header_len(info.len()).saturating_add(ForkHeader::LEN);
             (header_len as u64)
-                .saturating_add(data.len)
-                .saturating_add(resource.len)
+                .saturating_add(data.len())
+                .saturating_add(resource.len())
         };
         let kind = TransferKind::File(FileTransfer {
             target: TransferTarget {
@@ -186,14 +186,14 @@ impl Session {
             encoding: self.encoding(),
             info,
             resource_size,
-            resource_offset: resource.offset,
+            resource_offset: resource.offset(),
         });
         let mut fields = vec![
             Field::u32(FieldId::TransferSize, total_size as u32),
             Field::u32(FieldId::FileSize, file_size),
         ];
         fields.extend(
-            self.register_download(kind, data_size, data.offset, state)
+            self.register_download(kind, data_size, data.offset(), state)
                 .await,
         );
         self.record_activity(Activity::Download { name: name.into() }, state)

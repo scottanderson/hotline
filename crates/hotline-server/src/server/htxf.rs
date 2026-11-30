@@ -252,23 +252,17 @@ async fn send_file(
     if *raw {
         tokio::io::copy(&mut reader, stream).await?;
     } else {
-        let data = ResumedFork {
-            offset: transfer.resume_offset,
-            len: transfer.size.saturating_sub(transfer.resume_offset),
-        };
-        let resource = ResumedFork {
-            offset: *resource_offset,
-            len: resource_size.saturating_sub(*resource_offset),
-        };
-        skip_bytes(&mut reader, data.offset).await?;
+        let data = ResumedFork::new(transfer.size, transfer.resume_offset);
+        let resource = ResumedFork::new(*resource_size, *resource_offset);
+        skip_bytes(&mut reader, data.offset()).await?;
         let resource_reader = store
-            .open_resource_read(requester, dir, name, resource.offset)
+            .open_resource_read(requester, dir, name, resource.offset())
             .await?;
         send_flat_file(
             stream,
             info,
-            (reader, data.len),
-            (resource_reader, resource.len),
+            (reader, data.len()),
+            (resource_reader, resource.len()),
         )
         .await?;
     }
@@ -493,21 +487,21 @@ async fn send_folder(
                 let resource_size = store.resource_fork_size(requester, &dir, name).await;
                 let data = ResumedFork::new(item.size, resume.data.into());
                 let resource = ResumedFork::new(resource_size, resume.resource.into());
-                skip_bytes(&mut reader, data.offset).await?;
+                skip_bytes(&mut reader, data.offset()).await?;
                 let resource_reader = store
-                    .open_resource_read(requester, &dir, name, resource.offset)
+                    .open_resource_read(requester, &dir, name, resource.offset())
                     .await?;
                 let header_len =
                     htxf::flat_file_header_len(info.len()).saturating_add(ForkHeader::LEN) as u64;
                 let flat_size = header_len
-                    .saturating_add(data.len)
-                    .saturating_add(resource.len);
+                    .saturating_add(data.len())
+                    .saturating_add(resource.len());
                 stream.write_all(&(flat_size as u32).to_be_bytes()).await?;
                 send_flat_file(
                     stream,
                     &info,
-                    (reader, data.len),
-                    (resource_reader, resource.len),
+                    (reader, data.len()),
+                    (resource_reader, resource.len()),
                 )
                 .await?;
             }
