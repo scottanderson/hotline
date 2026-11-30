@@ -16,11 +16,13 @@ thiserror = { workspace = true }
 num_enum = { workspace = true }
 encoding_rs = { workspace = true }
 arc-swap = { workspace = true }
-chrono = { workspace = true, optional = true, features = ["unstable-locales"] }
+chrono = { workspace = true, optional = true }
 
 [features]
-## `HlDate` conversion to chrono, and dates shown in a locale.
+## `HlDate` conversion to and from chrono.
 chrono = ["dep:chrono"]
+## `HlDate` shown in a locale.
+locale = ["chrono", "chrono/unstable-locales"]
 ## `Transaction::with_id`, for tests in other crates.
 test-util = []
 

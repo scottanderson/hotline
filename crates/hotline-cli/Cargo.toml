@@ -20,7 +20,7 @@ path = "src/main.rs"
 
 [dependencies]
 hotline-client = { workspace = true }
-hotline-proto = { workspace = true, features = ["chrono"] }
+hotline-proto = { workspace = true, features = ["locale"] }
 hotline-tracker = { workspace = true }
 tokio = { workspace = true }
 futures = { workspace = true }

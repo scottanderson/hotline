@@ -2,8 +2,13 @@
 
 use std::fmt;
 #[cfg(feature = "chrono")]
+use std::num::{NonZeroU16, TryFromIntError};
+#[cfg(feature = "locale")]
 use std::sync::OnceLock;
 use std::time::SystemTime;
+
+#[cfg(feature = "chrono")]
+use chrono::{DateTime, Datelike, Days, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
 
 use crate::wire::{ArrayReader, ArrayWriter};
 
@@ -109,44 +114,92 @@ impl HlDate {
     }
 }
 
-/// The locale of [`HlDate`]'s `Display`, from [`HlDate::set_locale`].
+/// The wire date of the wall-clock time `local`. Milliseconds past 999
+/// count as 999.
+///
+/// # Errors
+///
+/// A year before 1 or past 65535 has no wire date.
 #[cfg(feature = "chrono")]
-static LOCALE: OnceLock<chrono::Locale> = OnceLock::new();
+impl TryFrom<NaiveDateTime> for HlDate {
+    type Error = TryFromIntError;
+
+    fn try_from(local: NaiveDateTime) -> Result<Self, Self::Error> {
+        let year = u16::try_from(local.year())?;
+        let year = NonZeroU16::try_from(year)?;
+        Ok(Self {
+            year: year.get(),
+            milliseconds: u16::try_from((local.nanosecond() / 1_000_000).min(999)).unwrap_or(999),
+            seconds: local
+                .ordinal0()
+                .saturating_mul(86400)
+                .saturating_add(local.num_seconds_from_midnight()),
+        })
+    }
+}
+
+/// The wall-clock time of `date`. Milliseconds past 999 count as 999.
+#[cfg(feature = "chrono")]
+impl From<HlDate> for NaiveDateTime {
+    fn from(date: HlDate) -> Self {
+        let seconds = days_from_civil(i64::from(date.year), 1, 1)
+            .saturating_mul(86400)
+            .saturating_add(i64::from(date.seconds));
+        let nanos = u32::from(date.milliseconds.min(999)).saturating_mul(1_000_000);
+        DateTime::from_timestamp(seconds, nanos)
+            .unwrap_or_default()
+            .naive_utc()
+    }
+}
 
 #[cfg(feature = "chrono")]
+impl HlDate {
+    /// The instant of this wall-clock time in `zone`. The earlier of two
+    /// times counts. A time that `zone` skips moves later by the length of
+    /// the gap.
+    pub fn to_utc(self, zone: &impl TimeZone) -> DateTime<Utc> {
+        let local = NaiveDateTime::from(self);
+        if let Some(at) = zone.from_local_datetime(&local).earliest() {
+            return at.with_timezone(&Utc);
+        }
+        let day_before = local.checked_sub_days(Days::new(1)).unwrap_or(local);
+        let before = zone.offset_from_utc_datetime(&day_before).fix();
+        before
+            .from_local_datetime(&local)
+            .single()
+            .map_or_else(|| local.and_utc(), |at| at.with_timezone(&Utc))
+    }
+}
+
+/// The locale of [`HlDate`]'s `Display`, from [`HlDate::set_locale`].
+#[cfg(feature = "locale")]
+static LOCALE: OnceLock<chrono::Locale> = OnceLock::new();
+
+#[cfg(feature = "locale")]
 impl HlDate {
     /// Show each date in `locale`. Only the first call has an effect.
     pub fn set_locale(locale: chrono::Locale) {
         let _ = LOCALE.set(locale);
     }
 
-    /// The date and time, in no time zone. Out of range gives the Unix
-    /// epoch.
-    pub fn to_naive(&self) -> chrono::NaiveDateTime {
-        chrono::NaiveDate::from_ymd_opt(self.year.into(), 1, 1)
-            .and_then(|jan1| jan1.and_hms_opt(0, 0, 0))
-            .and_then(|start| {
-                start.checked_add_signed(chrono::TimeDelta::seconds(self.seconds.into()))
-            })
-            .unwrap_or_default()
-    }
-
     /// The date and time as `locale` writes them, with `%x %X`.
     pub fn localized(&self, locale: chrono::Locale) -> impl fmt::Display + use<> {
-        self.to_naive().and_utc().format_localized("%x %X", locale)
+        NaiveDateTime::from(*self)
+            .and_utc()
+            .format_localized("%x %X", locale)
     }
 }
 
-/// The date and time as the server sent them. With the `chrono` feature,
-/// in the locale of [`HlDate::set_locale`], else as `YYYY-MM-DD HH:MM:SS`.
+/// The date and time as the server sent them. With the `locale` feature,
+/// in the locale of `HlDate::set_locale`, else as `YYYY-MM-DD HH:MM:SS`.
 impl fmt::Display for HlDate {
-    #[cfg(feature = "chrono")]
+    #[cfg(feature = "locale")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let locale = LOCALE.get().copied().unwrap_or(chrono::Locale::POSIX);
         write!(f, "{}", self.localized(locale))
     }
 
-    #[cfg(not(feature = "chrono"))]
+    #[cfg(not(feature = "locale"))]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let days =
             days_from_civil(self.year.into(), 1, 1).saturating_add(i64::from(self.seconds / 86400));
@@ -170,7 +223,7 @@ mod tests {
         seconds: 59 * 86400 + 13 * 3600 + 5 * 60 + 7,
     };
 
-    #[cfg(not(feature = "chrono"))]
+    #[cfg(not(feature = "locale"))]
     #[test]
     fn display_writes_the_date_and_time() {
         assert_eq!(LEAP_DAY.to_string(), "2024-02-29 13:05:07");
@@ -178,11 +231,133 @@ mod tests {
 
     #[cfg(feature = "chrono")]
     #[test]
-    fn to_naive_adds_the_seconds_to_the_start_of_the_year() {
-        assert_eq!(LEAP_DAY.to_naive().to_string(), "2024-02-29 13:05:07");
+    fn naive_date_time_adds_the_seconds_to_the_start_of_the_year() {
+        let local = NaiveDateTime::from(LEAP_DAY);
+        assert_eq!(local.to_string(), "2024-02-29 13:05:07");
+        assert_eq!(HlDate::try_from(local), Ok(LEAP_DAY));
     }
 
     #[cfg(feature = "chrono")]
+    #[test]
+    fn try_from_naive_date_time_cuts_the_milliseconds_of_a_leap_second_at_999() {
+        let local = chrono::NaiveDate::from_ymd_opt(2016, 12, 31)
+            .and_then(|day| day.and_hms_milli_opt(23, 59, 59, 1500))
+            .unwrap();
+        assert_eq!(
+            HlDate::try_from(local).map(|date| date.milliseconds),
+            Ok(999)
+        );
+    }
+
+    #[cfg(feature = "chrono")]
+    #[test]
+    fn try_from_naive_date_time_refuses_a_year_outside_1_to_65535() {
+        for year in [0, -1, 65536] {
+            let local = chrono::NaiveDate::from_ymd_opt(year, 1, 1)
+                .and_then(|day| day.and_hms_opt(0, 0, 0))
+                .unwrap();
+            assert!(HlDate::try_from(local).is_err(), "{year}");
+        }
+        assert!(HlDate::try_from(NaiveDateTime::MIN).is_err());
+    }
+
+    #[cfg(feature = "chrono")]
+    #[test]
+    fn naive_date_time_cuts_the_milliseconds_at_999() {
+        let date = HlDate {
+            milliseconds: u16::MAX,
+            ..LEAP_DAY
+        };
+        assert_eq!(
+            NaiveDateTime::from(date)
+                .and_utc()
+                .timestamp_subsec_millis(),
+            999
+        );
+    }
+
+    #[cfg(feature = "chrono")]
+    #[test]
+    fn to_utc_takes_the_offset_off_the_wall_clock() {
+        let east = chrono::FixedOffset::east_opt(5 * 3600 + 1800).unwrap();
+        let at = LEAP_DAY.to_utc(&east);
+        assert_eq!(at.to_rfc3339(), "2024-02-29T07:35:07+00:00");
+        assert_eq!(
+            HlDate::try_from(at.with_timezone(&east).naive_local()),
+            Ok(LEAP_DAY)
+        );
+    }
+
+    /// UTC+1 until 2024-03-31 01:00 UTC, then UTC+2. The wall clock
+    /// skips from 02:00 to 03:00.
+    #[cfg(feature = "chrono")]
+    #[derive(Clone, Copy)]
+    struct SpringForward;
+
+    #[cfg(feature = "chrono")]
+    impl SpringForward {
+        fn at(hour: u32, minute: u32) -> NaiveDateTime {
+            chrono::NaiveDate::from_ymd_opt(2024, 3, 31)
+                .unwrap()
+                .and_hms_opt(hour, minute, 0)
+                .unwrap()
+        }
+
+        fn offset(hours: i32) -> chrono::FixedOffset {
+            chrono::FixedOffset::east_opt(hours * 3600).unwrap()
+        }
+    }
+
+    #[cfg(feature = "chrono")]
+    impl TimeZone for SpringForward {
+        type Offset = chrono::FixedOffset;
+
+        fn from_offset(_: &Self::Offset) -> Self {
+            Self
+        }
+
+        fn offset_from_local_date(
+            &self,
+            local: &chrono::NaiveDate,
+        ) -> chrono::MappedLocalTime<Self::Offset> {
+            self.offset_from_local_datetime(&local.and_time(chrono::NaiveTime::MIN))
+        }
+
+        fn offset_from_local_datetime(
+            &self,
+            local: &NaiveDateTime,
+        ) -> chrono::MappedLocalTime<Self::Offset> {
+            if *local < Self::at(2, 0) {
+                chrono::MappedLocalTime::Single(Self::offset(1))
+            } else if *local < Self::at(3, 0) {
+                chrono::MappedLocalTime::None
+            } else {
+                chrono::MappedLocalTime::Single(Self::offset(2))
+            }
+        }
+
+        fn offset_from_utc_date(&self, utc: &chrono::NaiveDate) -> Self::Offset {
+            self.offset_from_utc_datetime(&utc.and_time(chrono::NaiveTime::MIN))
+        }
+
+        fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> Self::Offset {
+            Self::offset(if *utc < Self::at(1, 0) { 1 } else { 2 })
+        }
+    }
+
+    #[cfg(feature = "chrono")]
+    #[test]
+    fn to_utc_moves_a_skipped_time_later_by_the_gap() {
+        let skipped = HlDate::try_from(SpringForward::at(2, 30)).unwrap();
+        let at = skipped.to_utc(&SpringForward);
+        assert_eq!(at.to_rfc3339(), "2024-03-31T01:30:00+00:00");
+        assert_eq!(
+            at.with_timezone(&SpringForward).naive_local(),
+            SpringForward::at(3, 30)
+        );
+    }
+
+    #[cfg(feature = "locale")]
     #[test]
     fn localized_follows_the_locale() {
         let us = LEAP_DAY.localized(chrono::Locale::en_US).to_string();
