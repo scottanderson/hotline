@@ -37,6 +37,7 @@ mod until_rfc3339 {
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+    #[expect(clippy::ref_option, reason = "serde passes the field by reference")]
     pub fn serialize<S: Serializer>(
         until: &Option<SystemTime>,
         serializer: S,

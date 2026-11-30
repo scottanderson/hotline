@@ -201,9 +201,9 @@ async fn run(
             ev = term_events.next() => Wake::Terminal(ev),
         };
         match wake {
-            Wake::Transfer(TransferLine::Started(line)) => session.lines.push(line),
+            Wake::Transfer(TransferLine::Started(line)) => session.lines.push(&line),
             Wake::Transfer(TransferLine::Ended(line)) => {
-                session.lines.push(line);
+                session.lines.push(&line);
                 happened = Bell::TRANSFER;
             }
             Wake::Reply(step) => step(session, &mut view, &mut tasks),
@@ -1055,7 +1055,7 @@ fn reselect_news_thread(
 /// Show thread `index` in the preview, and scroll to the top for a new article.
 fn preview_news_article(
     client: &HotlineClient,
-    session: &mut ClientSession,
+    session: &ClientSession,
     tasks: &mut Tasks,
     index: usize,
 ) {

@@ -68,6 +68,9 @@ voice. This applies to replies, comments, docs, and commit messages.
   `bool`.
 - Prefer named concrete helpers to one generic helper with a trait
   parameter.
+- Give a parameter the loosest type that the function uses: a
+  reference when the function only reads it, a value when the type is a
+  small `Copy` type, and no `self` when the function does not use it.
 - Prefer a method chain, and pass an associated function directly, as
   in `.map(Field::encode)`, when the chain stays easy to read.
 - A handler gets its validation from a `SharedState` call. The call

@@ -864,10 +864,10 @@ mod tests {
         assert_eq!(data, b"hello");
     }
 
-    fn listed(name: &str, file_type: &[u8; 4], creator: &[u8; 4]) -> FileNameWithInfo {
+    fn listed(name: &str, file_type: [u8; 4], creator: [u8; 4]) -> FileNameWithInfo {
         FileNameWithInfo {
-            file_type: *file_type,
-            creator: *creator,
+            file_type,
+            creator,
             size: 0,
             name: name.into(),
         }
@@ -875,21 +875,21 @@ mod tests {
 
     #[test]
     fn lists_partial_upload_matches_an_hpf_name_of_any_type() {
-        let files = [listed("a.txt.hpf", b"TEXT", b"ttxt")];
+        let files = [listed("a.txt.hpf", *b"TEXT", *b"ttxt")];
         assert!(lists_partial_upload(&files, "a.txt"));
     }
 
     #[test]
     fn lists_partial_upload_matches_a_partial_type_and_creator() {
-        let files = [listed("a.txt", &PARTIAL_TYPE, &PARTIAL_CREATOR)];
+        let files = [listed("a.txt", PARTIAL_TYPE, PARTIAL_CREATOR)];
         assert!(lists_partial_upload(&files, "a.txt"));
     }
 
     #[test]
     fn lists_partial_upload_skips_a_finished_file_and_a_folder() {
         let files = [
-            listed("a.txt", b"TEXT", b"ttxt"),
-            listed("a.txt.hpf", b"fldr", b"\0\0\0\0"),
+            listed("a.txt", *b"TEXT", *b"ttxt"),
+            listed("a.txt.hpf", *b"fldr", *b"\0\0\0\0"),
         ];
         assert!(!lists_partial_upload(&files, "a.txt"));
     }

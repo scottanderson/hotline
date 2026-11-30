@@ -178,7 +178,7 @@ impl ClientSession {
         if kind == LineKind::Error {
             self.error_count = self.error_count.wrapping_add(1);
         }
-        self.lines.push(Line::new(text, kind));
+        self.lines.push(&Line::new(text, kind));
     }
 
     /// Show `text` as an error line in the chat.

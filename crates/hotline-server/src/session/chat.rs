@@ -63,7 +63,7 @@ impl Session {
         let message = self.cut_text(limits.chat_line, &message);
         let text = format!("\r{message}").replace('\r', &prefix);
         let text = self.cut_string(limits.chat_line, text);
-        let data = self.data_bytes(tx);
+        let data = tx.data_bytes();
         let sent = data.get(..MAX_CHAT_LINE).unwrap_or(data);
         let relayed = encoding.encoded_len(&text);
         if self.flood_banned(FloodEvent::Text(sent), state).await

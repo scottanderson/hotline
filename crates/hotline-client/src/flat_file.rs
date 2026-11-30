@@ -93,9 +93,9 @@ mod tests {
 
     use super::*;
 
-    fn fork(tag: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    fn fork(tag: [u8; 4], data: &[u8]) -> Vec<u8> {
         VecWriter::with_capacity(16 + data.len())
-            .bytes(tag)
+            .bytes(&tag)
             .u32(0)
             .u32(0)
             .u32(data.len() as u32)
@@ -129,9 +129,9 @@ mod tests {
     #[tokio::test]
     async fn read_flat_file_keeps_the_resource_fork_and_info() {
         let wire = flat(&[
-            fork(b"INFO", &info_data()),
-            fork(b"DATA", b"data fork"),
-            fork(b"MACR", b"rsrc"),
+            fork(*b"INFO", &info_data()),
+            fork(*b"DATA", b"data fork"),
+            fork(*b"MACR", b"rsrc"),
         ]);
         let (mut data, mut rsrc) = (Vec::new(), Vec::new());
         let received = read_flat_file(&mut &wire[..], &mut data, &mut rsrc, text_encoding::DEFAULT)
@@ -149,7 +149,7 @@ mod tests {
     async fn read_flat_file_decodes_the_start_of_a_long_info_fork() {
         let mut info = info_data();
         info.resize(FlatFileInfo::MAX_LEN + 100, 0);
-        let wire = flat(&[fork(b"INFO", &info), fork(b"DATA", b"data fork")]);
+        let wire = flat(&[fork(*b"INFO", &info), fork(*b"DATA", b"data fork")]);
         let (mut data, mut rsrc) = (Vec::new(), Vec::new());
         let received = read_flat_file(&mut &wire[..], &mut data, &mut rsrc, text_encoding::DEFAULT)
             .await
@@ -160,7 +160,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_flat_file_fails_on_a_cut_off_fork() {
-        let mut wire = flat(&[fork(b"DATA", b"data fork")]);
+        let mut wire = flat(&[fork(*b"DATA", b"data fork")]);
         wire.truncate(wire.len() - 3);
         let (mut data, mut rsrc) = (Vec::new(), Vec::new());
         assert!(

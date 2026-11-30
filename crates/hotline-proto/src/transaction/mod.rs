@@ -238,6 +238,15 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
         Fields(&self.fields).string_len(id)
     }
 
+    /// The [`myField_Data`] (101) bytes, empty if absent.
+    ///
+    /// [`myField_Data`]: crate::FieldId::Data
+    pub fn data_bytes(&self) -> &[u8] {
+        self.field(FieldId::Data)
+            .map(Field::as_bytes)
+            .unwrap_or_default()
+    }
+
     /// The first [`myField_UserNameWithInfo`] (300) field, decoded (`None` if
     /// absent, `Some(Err(_))` if malformed).
     ///

@@ -148,7 +148,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> bool {
-        self.flood_banned(FloodEvent::Text(self.data_bytes(tx)), state)
+        self.flood_banned(FloodEvent::Text(tx.data_bytes()), state)
             .await
             || self.flood_banned(FloodEvent::Message, state).await
     }

@@ -21,7 +21,7 @@ impl ChatRoom {
     }
 
     pub(super) fn push(&mut self, text: impl Into<Box<str>>, kind: LineKind) {
-        self.lines.push(Line::new(text, kind));
+        self.lines.push(&Line::new(text, kind));
     }
 }
 

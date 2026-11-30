@@ -726,15 +726,12 @@ fn file_cells(file: &FileNameWithInfo) -> [String; 2] {
         b"alis" => "-".to_string(),
         _ => file_size_text(file.size.into()),
     };
-    [
-        format!("{} {}", file_icon(&file.file_type), file.name),
-        size,
-    ]
+    [format!("{} {}", file_icon(file.file_type), file.name), size]
 }
 
 /// The emoji of a file with the Mac type `file_type`.
-const fn file_icon(file_type: &[u8; 4]) -> &'static str {
-    match file_type {
+const fn file_icon(file_type: [u8; 4]) -> &'static str {
+    match &file_type {
         b"fldr" => "📁",
         b"HTft" => "⏳",
         b"SITD" | b"SIT!" | b"SIT5" | b"ZIP " => "📦",

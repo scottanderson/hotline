@@ -42,7 +42,7 @@ pub struct Scrollback {
 impl Scrollback {
     /// Append `line`, one row for each `\r`-separated part. Past 1.25
     /// times [`MAX_LINES`], keep only the newest [`MAX_LINES`].
-    pub fn push(&mut self, line: Line) {
+    pub fn push(&mut self, line: &Line) {
         let lines = &mut self.lines;
         lines.extend(line.text.split('\r').map(|part| Line::new(part, line.kind)));
         if lines.len() > MAX_LINES + MAX_LINES / 4 {
@@ -60,7 +60,7 @@ impl Scrollback {
 impl From<Line> for Scrollback {
     fn from(line: Line) -> Self {
         let mut lines = Self::default();
-        lines.push(line);
+        lines.push(&line);
         lines
     }
 }
@@ -82,7 +82,7 @@ mod tests {
         let mut lines = Scrollback::default();
         for i in 0..MAX_LINES * 2 {
             let text = i.to_string().into();
-            lines.push(Line {
+            lines.push(&Line {
                 text,
                 kind: LineKind::Chat,
             });
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn push_gives_each_cr_part_its_own_row() {
         let mut lines = Scrollback::default();
-        lines.push(Line::error("one\rtwo"));
+        lines.push(&Line::error("one\rtwo"));
         let texts: Vec<_> = lines.iter().map(|line| &*line.text).collect();
         assert_eq!(texts, ["one", "two"]);
         assert!(lines.iter().all(|line| line.kind == LineKind::Error));
@@ -106,8 +106,8 @@ mod tests {
     #[test]
     fn push_counts_each_push() {
         let mut lines = Scrollback::default();
-        lines.push(Line::system("one\rtwo"));
-        lines.push(Line::system("three"));
+        lines.push(&Line::system("one\rtwo"));
+        lines.push(&Line::system("three"));
         assert_eq!(lines.revision(), 2);
     }
 }

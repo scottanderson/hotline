@@ -560,15 +560,6 @@ impl Session {
         true
     }
 
-    /// `tx`'s [`myField_Data`] (101) bytes, empty if absent.
-    ///
-    /// [`myField_Data`]: hotline_proto::FieldId::Data
-    pub(super) fn data_bytes<'a>(&self, tx: &'a Transaction<IncomingRequest>) -> &'a [u8] {
-        tx.field(FieldId::Data)
-            .map(Field::as_bytes)
-            .unwrap_or_default()
-    }
-
     /// Opcodes valid before login completes. Any other opcode disconnects
     /// the client.
     async fn handle_agreement(

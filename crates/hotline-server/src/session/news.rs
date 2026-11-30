@@ -55,7 +55,7 @@ impl Session {
         }
         let entry = state.post_news(&self.name, &text).await;
         if !self
-            .flood_banned(FloodEvent::Text(self.data_bytes(tx)), state)
+            .flood_banned(FloodEvent::Text(tx.data_bytes()), state)
             .await
         {
             state
@@ -68,20 +68,6 @@ impl Session {
         Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
-    /// A [`myField_NewsPath`] (325) field, decoded, or root if absent.
-    ///
-    /// [`myField_NewsPath`]: hotline_proto::FieldId::NewsPath
-    pub(super) fn news_path(
-        &self,
-        tx: &Transaction<IncomingRequest>,
-    ) -> std::result::Result<HlPath, &'static str> {
-        match tx.news_path() {
-            Some(Ok(path)) => Ok(path),
-            Some(Err(_)) => Err("bad path"),
-            None => Ok(HlPath::default()),
-        }
-    }
-
     /// [`myTran_GetNewsCatNameList`] (370): list a threaded news bundle's own
     /// contents.
     ///
@@ -91,7 +77,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let entries = state.news_list_dir(&self.login, &path).await?;
         let encoding = self.encoding();
         let old_client = self.client_version.unwrap_or(0) < NEWS_CAT_LIST_15_VERSION;
@@ -121,7 +107,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let listing = state
             .news_list_articles(&self.login, &path, self.encoding())
             .await?;
@@ -143,7 +129,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         state.news_delete(&self.login, &path, self.access).await?;
         Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
@@ -161,7 +147,7 @@ impl Session {
             Err(reason)?;
         }
         let name = tx.string(FieldId::FileName).unwrap_or_default();
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let (path, name) = news_target(path, name);
         state.news_mkdir(&self.login, &path, &name).await?;
         Ok(vec![Outgoing::from(tx.reply(vec![]))])
@@ -180,7 +166,7 @@ impl Session {
             Err(reason)?;
         }
         let name = tx.news_category_name().unwrap_or_default();
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let (path, name) = news_target(path, name);
         state.news_mkcategory(&self.login, &path, &name).await?;
         Ok(vec![Outgoing::from(tx.reply(vec![]))])
@@ -198,7 +184,7 @@ impl Session {
             let reason = "You are not allowed to read articles.";
             Err(reason)?;
         }
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let id = tx.news_article_id().unwrap_or(0);
         let detail = state.news_article(&self.login, &path, id).await?;
 
@@ -242,7 +228,7 @@ impl Session {
             let reason = "You are not allowed to post articles.";
             Err(reason)?;
         }
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let encoding = self.encoding();
         let title = tx.news_article_title().unwrap_or_default();
         let data = tx.news_article_data().unwrap_or_default();
@@ -285,7 +271,7 @@ impl Session {
             let reason = "You are not allowed to delete articles.";
             Err(reason)?;
         }
-        let path = self.news_path(tx)?;
+        let path = news_path(tx)?;
         let id = tx.news_article_id().unwrap_or(0);
         let recursive = tx.news_article_recurse_delete();
         state
@@ -302,6 +288,17 @@ fn news_target(path: HlPath, name: String) -> (HlPath, String) {
         return (path, name);
     }
     path.split_last()
+}
+
+/// A [`myField_NewsPath`] (325) field, decoded, or root if absent.
+///
+/// [`myField_NewsPath`]: hotline_proto::FieldId::NewsPath
+fn news_path(tx: &Transaction<IncomingRequest>) -> std::result::Result<HlPath, &'static str> {
+    match tx.news_path() {
+        Some(Ok(path)) => Ok(path),
+        Some(Err(_)) => Err("bad path"),
+        None => Ok(HlPath::default()),
+    }
 }
 
 #[cfg(test)]

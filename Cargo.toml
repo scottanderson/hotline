@@ -29,9 +29,13 @@ format_push_string = "warn"
 indexing_slicing = "warn"
 missing_const_for_fn = "warn"
 missing_panics_doc = "warn"
+needless_pass_by_value = "warn"
 panic = "warn"
+ref_option = "warn"
 string_slice = "warn"
+trivially_copy_pass_by_ref = "warn"
 unreachable = "warn"
+unused_self = "warn"
 unwrap_used = "warn"
 
 [workspace.dependencies]
