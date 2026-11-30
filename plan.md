@@ -138,6 +138,14 @@ divergence below that names a `Silent` case works this way.
   a connection from the address of the session that asked for it. A
   connection from another address gets nothing, and the transfer stays
   for its owner.
+- **A transfer over 4 GiB is an error.** openline keeps each size in a
+  `Uint32`, and its Windows `GetSize` gives only the low 32 bits, so a
+  larger file arrives cut. `hls` refuses the download of a file over 4
+  GiB and the resume of an upload past 4 GiB. A folder download starts
+  as in openline, but it stops at an item over 4 GiB that the client
+  asks for. A folder upload skips an item whose resume is past 4 GiB.
+  The folder `TransferSize` keeps the low 32 bits of the total, as in
+  openline.
 - **Connection limits count from accept.** openline counts a
   connection against `nMaxConnectionsIP` only after its handshake, and
   it closes an over-limit connection after it accepts the handshake.

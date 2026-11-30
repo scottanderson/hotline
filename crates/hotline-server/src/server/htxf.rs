@@ -271,23 +271,31 @@ async fn send_file(
 
 /// Write a flattened file object: `info` as its `INFO` fork data, then
 /// `len` bytes of each fork from its reader. A fork shorter than its
-/// `len` is an error.
+/// `len`, or larger than 4 GiB, is an error.
 async fn send_flat_file(
     stream: &mut (impl AsyncWrite + Unpin),
     info: &[u8],
     (mut data, data_len): (impl AsyncRead + Unpin, u64),
     (mut resource, resource_len): (impl AsyncRead + Unpin, u64),
 ) -> Result<()> {
+    let data_size = wire_size(data_len)?;
+    let resource_size = wire_size(resource_len)?;
     stream
-        .write_all(&htxf::flat_file_header_with_resource(info, data_len as u32))
+        .write_all(&htxf::flat_file_header_with_resource(info, data_size))
         .await?;
     copy_fork(&mut data, data_len, stream).await?;
     let resource_header = ForkHeader {
         fork_type: *b"MACR",
-        data_size: resource_len as u32,
+        data_size: resource_size,
     };
     stream.write_all(&resource_header.encode()).await?;
     copy_fork(&mut resource, resource_len, stream).await
+}
+
+/// `len` as a 32-bit wire size. `FileTooLarge` if it does not fit.
+fn wire_size(len: u64) -> io::Result<u32> {
+    let size = u32::try_from(len).map_err(|_| io::ErrorKind::FileTooLarge)?;
+    Ok(size)
 }
 
 /// Discard the next `n` bytes of `reader`.
@@ -496,7 +504,8 @@ async fn send_folder(
                 let flat_size = header_len
                     .saturating_add(data.len())
                     .saturating_add(resource.len());
-                stream.write_all(&(flat_size as u32).to_be_bytes()).await?;
+                let flat_size = wire_size(flat_size)?;
+                stream.write_all(&flat_size.to_be_bytes()).await?;
                 send_flat_file(
                     stream,
                     &info,
@@ -558,8 +567,9 @@ async fn receive_folder(
 
 /// Receive one folder upload item. Asks for a file's data with
 /// `SendFile`, or `ResumeFile` for an unfinished upload, unless
-/// [`SharedState::prepare_folder_upload_item`] skips the item. `true`
-/// once a file's data is received.
+/// [`SharedState::prepare_folder_upload_item`] skips the item. Skips an
+/// unfinished upload larger than 4 GiB. `true` once a file's data is
+/// received.
 #[allow(clippy::too_many_arguments)]
 async fn receive_folder_item(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
@@ -580,6 +590,10 @@ async fn receive_folder_item(
     let resource_offset = state
         .partial_resource_fork_size(store, requester, dir, name)
         .await;
+    let (Ok(data), Ok(resource)) = (u32::try_from(resume_offset), u32::try_from(resource_offset))
+    else {
+        return Ok(false);
+    };
     let resume = resume_offset > 0 || resource_offset > 0;
     let opened = if resume {
         store
@@ -592,11 +606,7 @@ async fn receive_folder_item(
         return Ok(false);
     };
     if resume {
-        let resume_data = ResumeData {
-            data: resume_offset as u32,
-            resource: resource_offset as u32,
-        }
-        .encode();
+        let resume_data = ResumeData { data, resource }.encode();
         write_folder_action(stream, FolderAction::ResumeFile).await?;
         stream
             .write_all(&(resume_data.len() as u16).to_be_bytes())
@@ -1210,6 +1220,16 @@ mod tests {
         let short_resource =
             send_flat_file(&mut out, b"", (&b"hello"[..], 5), (&b"rs"[..], 4)).await;
         assert!(short_resource.is_err());
+    }
+
+    #[tokio::test]
+    async fn send_flat_file_refuses_a_fork_over_4_gib_and_writes_nothing() {
+        let mut out = Vec::new();
+        let large = send_flat_file(&mut out, b"", (&b""[..], 1 << 32), (&b""[..], 0)).await;
+        assert!(large.is_err());
+        let large = send_flat_file(&mut out, b"", (&b""[..], 0), (&b""[..], 1 << 32)).await;
+        assert!(large.is_err());
+        assert!(out.is_empty());
     }
 
     #[tokio::test]

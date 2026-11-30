@@ -175,6 +175,9 @@ impl Session {
                 .saturating_add(data.len())
                 .saturating_add(resource.len())
         };
+        let too_large = |_| format!("Cannot download “{name}” because it is larger than 4 GiB.");
+        u32::try_from(data_size).map_err(too_large)?;
+        let transfer_size = u32::try_from(total_size).map_err(too_large)?;
         let kind = TransferKind::File(FileTransfer {
             target: TransferTarget {
                 login: self.login.clone(),
@@ -189,7 +192,7 @@ impl Session {
             resource_offset: resource.offset(),
         });
         let mut fields = vec![
-            Field::u32(FieldId::TransferSize, total_size as u32),
+            Field::u32(FieldId::TransferSize, transfer_size),
             Field::u32(FieldId::FileSize, file_size),
         ];
         fields.extend(
@@ -303,6 +306,9 @@ impl Session {
         } else {
             0
         };
+        let too_large = |_| format!("Cannot resume “{name}” because it is larger than 4 GiB.");
+        let data = u32::try_from(resume_offset).map_err(too_large)?;
+        let resource = u32::try_from(resource_offset).map_err(too_large)?;
 
         let reference = state
             .register_transfer(PendingTransfer {
@@ -331,12 +337,7 @@ impl Session {
         if resume {
             fields.push(Field::bytes(
                 FieldId::FileResumeData,
-                types::ResumeData {
-                    data: resume_offset as u32,
-                    resource: resource_offset as u32,
-                }
-                .encode()
-                .to_vec(),
+                types::ResumeData { data, resource }.encode().to_vec(),
             ));
         }
         self.record_activity(Activity::Upload { name: name.into() }, state)
