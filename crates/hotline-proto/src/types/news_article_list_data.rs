@@ -25,7 +25,7 @@ impl NewsArticleListData {
             .pstring("") // name, unused by the client
             .pstring(""); // description, unused by the client
         for article in &self.articles {
-            w = w.bytes(&article.encode(encoding)?);
+            w = article.write(w)?;
         }
         Ok(w.finish())
     }

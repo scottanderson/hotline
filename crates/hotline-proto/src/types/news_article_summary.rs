@@ -1,7 +1,6 @@
 //! [`NewsArticleSummary`]: one entry inside a `myField_NewsArtListData` (321) field.
 
 use crate::error::{ProtoError, Result};
-use crate::text_encoding::Encoding;
 use crate::types::HlDate;
 use crate::wire::{SliceReader, VecWriter, WithEncoding};
 
@@ -36,23 +35,22 @@ pub struct NewsFlavor {
 }
 
 impl NewsArticleSummary {
-    /// Encode to the packed wire representation.
-    pub(crate) fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
+    /// Write the packed wire representation to `w`.
+    pub(crate) fn write(&self, w: VecWriter<WithEncoding>) -> Result<VecWriter<WithEncoding>> {
         let flavor_count = u16::try_from(self.flavors.len())
             .map_err(|_| ProtoError::Malformed("too many flavors".to_string()))?;
-        let mut w = VecWriter::new()
+        let mut w = w
             .u32(self.id)
             .bytes(&self.date.encode())
             .u32(self.parent_id)
             .u32(self.flags)
             .u16(flavor_count)
-            .with_encoding(encoding)
             .pstring(&self.title)
             .pstring(&self.poster);
         for flavor in &self.flavors {
             w = w.pstring(&flavor.mime_type).u16(flavor.size);
         }
-        Ok(w.finish())
+        Ok(w)
     }
 
     /// Read one summary from `r`.
@@ -90,7 +88,7 @@ mod tests {
     use crate::text_encoding;
 
     #[test]
-    fn encode_writes_every_flavor() {
+    fn write_puts_every_flavor() {
         let summary = NewsArticleSummary {
             id: 7,
             date: HlDate {
@@ -113,7 +111,8 @@ mod tests {
                 },
             ],
         };
-        let buf = summary.encode(text_encoding::DEFAULT).unwrap();
+        let w = VecWriter::new().with_encoding(text_encoding::DEFAULT);
+        let buf = summary.write(w).unwrap().finish();
         // id(4) | date(8) | parent(4) | flags(4) | flavor count(2)
         assert_eq!(&buf[20..22], &[0, 2]);
         let tail: &[u8] = b"\x02Hi\x02al\x0atext/plain\x00\x05\x09image/gif\x01\x2c";
