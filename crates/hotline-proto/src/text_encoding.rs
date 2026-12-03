@@ -100,6 +100,25 @@ impl Encoding {
         }
     }
 
+    /// The length of `s` encoded as [`Encoding::encode`] does.
+    pub fn encoded_len(self, s: &str) -> usize {
+        let mut encoder = self.0.new_encoder();
+        let mut buf = [0; 256];
+        let mut len: usize = 0;
+        let mut remaining = s;
+        loop {
+            let (result, read, wrote) =
+                encoder.encode_from_utf8_without_replacement(remaining, &mut buf, true);
+            remaining = remaining.get(read..).unwrap_or_default();
+            len = len.saturating_add(wrote);
+            match result {
+                encoding_rs::EncoderResult::InputEmpty => break len,
+                encoding_rs::EncoderResult::OutputFull => {}
+                encoding_rs::EncoderResult::Unmappable(_) => len = len.saturating_add(1),
+            }
+        }
+    }
+
     /// Encode `s` as [`Encoding::encode`] does, cut at a whole character to
     /// at most `max` bytes.
     pub fn encode_truncated(self, s: &str, max: usize) -> Vec<u8> {
@@ -384,6 +403,18 @@ mod tests {
         let s = "hi \u{1f389}";
         assert_eq!(utf8.encode(s), s.as_bytes());
         assert_eq!(utf8.decode(s.as_bytes()), s);
+    }
+
+    #[test]
+    fn encoded_len_counts_the_bytes_that_encode_gives() {
+        let sjis = Encoding::from_label("shift-jis").unwrap();
+        let jp = Encoding(encoding_rs::ISO_2022_JP);
+        let long = "caf\u{e9} \u{3042}\u{1f389} ".repeat(40);
+        for encoding in [DEFAULT, sjis, jp, Encoding(encoding_rs::UTF_8)] {
+            for s in ["", "caf\u{e9}", "a\u{1f389}b", long.as_str()] {
+                assert_eq!(encoding.encoded_len(s), encoding.encode(s).len());
+            }
+        }
     }
 
     #[test]

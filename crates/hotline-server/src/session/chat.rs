@@ -66,7 +66,7 @@ impl Session {
         let text = self.cut_string(limits.chat_line, text);
         let data = self.data_bytes(tx);
         let sent = data.get(..MAX_CHAT_LINE).unwrap_or(data);
-        let relayed = encoding.encode(&text).len();
+        let relayed = encoding.encoded_len(&text);
         if self.flood_banned(FloodEvent::Text(sent), state).await
             || self
                 .flood_banned(FloodEvent::ChatBytes(relayed), state)
