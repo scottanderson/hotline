@@ -130,16 +130,15 @@ impl<'a> Field<Built<'a>> {
     pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
-        let data_start = out.len();
         self.state.0.encode_into(encoding, out);
-        let data_len = out.len().saturating_sub(data_start);
-        let Ok(len) = u16::try_from(data_len) else {
+        let len = prefix.body_len(out);
+        let len = u16::try_from(len).map_err(|_| {
             out.truncate(start);
-            return Err(ProtoError::TooLong {
+            ProtoError::TooLong {
                 what: "field data",
-                len: data_len,
-            });
-        };
+                len,
+            }
+        })?;
         let header = ArrayWriter::<PREFIX_LEN>::new()
             .u16(self.id.into())
             .u16(len)

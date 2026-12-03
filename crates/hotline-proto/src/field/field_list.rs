@@ -69,13 +69,10 @@ impl<'a> FieldList<Built<'a>> {
         })?;
         let start = out.len();
         out.extend_from_slice(&count.to_be_bytes());
-        let encoded = fields
+        fields
             .iter()
-            .try_for_each(|field| field.encode_into(encoding, out));
-        if encoded.is_err() {
-            out.truncate(start);
-        }
-        encoded
+            .try_for_each(|field| field.encode_into(encoding, out))
+            .inspect_err(|_| out.truncate(start))
     }
 
     /// The bytes that [`FieldList::encode_into`] appends, in a new `Vec`.

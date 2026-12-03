@@ -123,19 +123,15 @@ impl<'a, K: Kind<Fields = Built<'a>>> Transaction<K> {
     pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
-        let body_start = out.len();
-        if let Err(e) = FieldList::encode_into(&self.fields, encoding, out) {
+        FieldList::encode_into(&self.fields, encoding, out).inspect_err(|_| out.truncate(start))?;
+        let len = prefix.body_len(out);
+        let len = u32::try_from(len).map_err(|_| {
             out.truncate(start);
-            return Err(e);
-        }
-        let body_len = out.len().saturating_sub(body_start);
-        let Ok(len) = u32::try_from(body_len) else {
-            out.truncate(start);
-            return Err(ProtoError::TooLong {
+            ProtoError::TooLong {
                 what: "fields len",
-                len: body_len,
-            });
-        };
+                len,
+            }
+        })?;
         let flag = 0;
         let is_reply = <K::Type as WireType>::IS_REPLY;
         let header = ArrayWriter::<{ TransactionHeader::LEN }>::new()
