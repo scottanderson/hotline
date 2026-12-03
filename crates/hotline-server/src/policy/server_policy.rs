@@ -112,7 +112,7 @@ pub struct TextLimits {
     /// A private message, its quote, or a broadcast.
     pub message: Option<usize>,
     /// The comment of a file or a folder.
-    pub file_comment: Option<usize>,
+    pub file_comment: Option<u16>,
 }
 
 /// The choices where a server differs from openline.

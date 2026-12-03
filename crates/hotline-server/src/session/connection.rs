@@ -1040,12 +1040,12 @@ impl Session {
     }
 
     /// `text` cut to `max_len` bytes at a whole character, or whole for `None`.
-    pub(super) fn cut_text<'a>(&self, max_len: Option<usize>, text: &'a str) -> &'a str {
-        max_len.map_or(text, |len| self.encoding().cut(text, len))
+    pub(super) fn cut_text<'a>(&self, max_len: Option<impl Into<usize>>, text: &'a str) -> &'a str {
+        max_len.map_or(text, |len| self.encoding().cut(text, len.into()))
     }
 
     /// `text` cut in place, as [`Self::cut_text`] cuts it.
-    pub(super) fn cut_string(&self, max_len: Option<usize>, mut text: String) -> String {
+    pub(super) fn cut_string(&self, max_len: Option<impl Into<usize>>, mut text: String) -> String {
         let len = self.cut_text(max_len, &text).len();
         text.truncate(len);
         text

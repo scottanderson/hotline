@@ -82,6 +82,16 @@ impl<S: Storage> Writer<S, WithEncoding> {
         bytes.truncate(len.into());
         self.u8(len).bytes(&bytes)
     }
+
+    /// Write `s` with a 2-byte length prefix, encoded as the encoding
+    /// [`Writer::with_encoding`] attached, and cut at a whole character to
+    /// at most `max` bytes.
+    pub fn wstring(self, s: &str, max: u16) -> Self {
+        let mut bytes = self.encoding.0.encode_truncated(s, max.into());
+        let len = u16::try_from(bytes.len()).unwrap_or(max);
+        bytes.truncate(len.into());
+        self.u16(len).bytes(&bytes)
+    }
 }
 
 /// A [`Writer`] that makes a `[u8; N]`. A write past the end panics.
@@ -233,5 +243,15 @@ mod tests {
             .finish();
         assert_eq!(buf[0], 255);
         assert_eq!(buf.len(), 256);
+    }
+
+    #[test]
+    fn wstring_cuts_at_a_whole_character() {
+        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
+        let buf = VecWriter::new()
+            .with_encoding(utf8)
+            .wstring("a\u{e9}", 2)
+            .finish();
+        assert_eq!(buf, [0, 1, b'a']);
     }
 }

@@ -48,18 +48,18 @@ impl FlatFileInfo {
     pub const MAX_LEN: usize = Self::FIXED_LEN + 520;
 
     /// The longest name [`Self::encode`] writes, in bytes.
-    pub const MAX_NAME_LEN: usize = 63;
+    pub const MAX_NAME_LEN: u16 = 63;
 
     /// The longest comment, in bytes.
-    pub const MAX_COMMENT_LEN: usize = 255;
+    pub const MAX_COMMENT_LEN: u16 = 255;
 
     /// Encode as `INFO` fork data.
     pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        let name = encoding.encode_truncated(&self.name, Self::MAX_NAME_LEN);
-        let comment = encoding.encode_truncated(&self.comment, Self::MAX_COMMENT_LEN);
         VecWriter::with_capacity(
-            name.len()
-                .saturating_add(comment.len())
+            self.name
+                .len()
+                .min(Self::MAX_NAME_LEN.into())
+                .saturating_add(self.comment.len().min(Self::MAX_COMMENT_LEN.into()))
                 .saturating_add(Self::FIXED_LEN + 2),
         )
         .bytes(&self.platform)
@@ -71,10 +71,9 @@ impl FlatFileInfo {
         .bytes(&self.created.encode())
         .bytes(&self.modified.encode())
         .u16(0) // name script
-        .u16(name.len() as u16)
-        .bytes(&name)
-        .u16(comment.len() as u16)
-        .bytes(&comment)
+        .with_encoding(encoding)
+        .wstring(&self.name, Self::MAX_NAME_LEN)
+        .wstring(&self.comment, Self::MAX_COMMENT_LEN)
         .finish()
     }
 
@@ -110,11 +109,11 @@ impl FlatFileInfo {
             let size = data
                 .get(name_end..)
                 .and_then(<[u8]>::first_chunk)
-                .map_or(0, |&size| usize::from(u16::from_be_bytes(size)));
+                .copied()
+                .map_or(0, u16::from_be_bytes)
+                .min(Self::MAX_COMMENT_LEN);
             let start = name_end.saturating_add(2);
-            let end = start
-                .saturating_add(size.min(Self::MAX_COMMENT_LEN))
-                .min(len);
+            let end = start.saturating_add(usize::from(size)).min(len);
             data.get(start..end).unwrap_or_default()
         } else {
             &[]
@@ -180,8 +179,11 @@ mod tests {
             ..FlatFileInfo::default()
         };
         let decoded = FlatFileInfo::decode(&info.encode(DEFAULT), DEFAULT);
-        assert_eq!(decoded.name.len(), FlatFileInfo::MAX_NAME_LEN);
-        assert_eq!(decoded.comment.len(), FlatFileInfo::MAX_COMMENT_LEN);
+        assert_eq!(decoded.name.len(), usize::from(FlatFileInfo::MAX_NAME_LEN));
+        assert_eq!(
+            decoded.comment.len(),
+            usize::from(FlatFileInfo::MAX_COMMENT_LEN)
+        );
     }
 
     #[test]
