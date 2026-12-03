@@ -72,8 +72,9 @@ voice. This applies to replies, comments, docs, and commit messages.
   in `.map(Field::encode)`, when the chain stays easy to read.
 - A handler gets its validation from a `SharedState` call. The call
   returns `Result<T, &'static str>`, or `Result<T, Cow<'static, str>>`
-  when the error has formatted text. The handler returns the text with
-  `Err(reason)?`. `Session::handle` makes the error reply.
+  when the error has formatted text. The handler passes the error on
+  with `?`, and a privilege check returns its text with `Err(reason)?`.
+  `Session::handle` makes the error reply.
 - Make a `Cow<'static, str>` error with `?` from a `&'static str` or a
   `String`. Do not write `Cow::Borrowed` or `Cow::Owned`.
 - Each privilege check sends its own text, written at the check, in

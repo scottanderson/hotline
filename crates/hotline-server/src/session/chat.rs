@@ -292,10 +292,9 @@ impl Session {
         let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32).unwrap_or(0);
         let encoding = self.encoding();
         let password = tx.string(FieldId::UserPassword).unwrap_or_default();
-        let new = match state.join_chat_room(chat_id, self.user_id, &password).await {
-            Ok(new) => new,
-            Err(reason) => Err(reason)?,
-        };
+        let new = state
+            .join_chat_room(chat_id, self.user_id, &password)
+            .await?;
         let icon = state.user(self.user_id).await.map_or(0, |u| u.icon);
 
         let notify = Transaction::request(

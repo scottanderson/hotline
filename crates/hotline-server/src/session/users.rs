@@ -97,9 +97,7 @@ impl Session {
             Err(reason)?;
         }
         let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
-        if let Err(reason) = state.authorize_kick(target_id).await {
-            Err(reason)?;
-        }
+        state.authorize_kick(target_id).await?;
         let ban = KickBan::from(tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0));
         let target_ip = state.user(target_id).await.map(|u| u.remote_addr.ip());
 
@@ -180,10 +178,7 @@ impl Session {
             Err(reason)?;
         }
         let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
-        let message = match Self::message_data(tx, state) {
-            Ok(message) => message,
-            Err(reason) => Err(reason)?,
-        };
+        let message = Self::message_data(tx, state)?;
         let options = tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0);
         let option = MsgOption::from(options);
         let is_user_message = option == MsgOption::UserMessage;
@@ -195,10 +190,7 @@ impl Session {
         let limits = state.policy().text_limits();
         let message = self.cut_text(limits.message, &message);
 
-        let target = match state.require_connected_user(target_id).await {
-            Ok(target) => target,
-            Err(reason) => Err(reason)?,
-        };
+        let target = state.require_connected_user(target_id).await?;
         let refuses_pm = target.refuses_pm;
         let mut replies = Vec::new();
         if is_user_message {
@@ -284,10 +276,7 @@ impl Session {
         if self.message_flood_banned(tx, state).await {
             return Ok(vec![tx.reply(vec![])]);
         }
-        let message = match Self::message_data(tx, state) {
-            Ok(message) => message,
-            Err(reason) => Err(reason)?,
-        };
+        let message = Self::message_data(tx, state)?;
         let message = self.cut_text(state.policy().text_limits().message, &message);
         if message.is_empty() {
             return Ok(vec![tx.reply(vec![])]);

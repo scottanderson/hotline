@@ -46,10 +46,7 @@ impl Session {
         };
 
         let requester = FileRequester { login: &self.login };
-        let entries = match state.list_files(requester, &dir, self.access).await {
-            Ok(entries) => entries,
-            Err(reason) => Err(reason)?,
-        };
+        let entries = state.list_files(requester, &dir, self.access).await?;
         let fields = entries
             .into_iter()
             .map(|entry| Field::bytes(FieldId::FileNameWithInfo, entry.encode(encoding)))
@@ -132,22 +129,12 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let data_size = match state
+        let store = state.files_for(&self.login).await?;
+        let data_size = state
             .file_size(&*store, requester, &dir, &name, self.access)
-            .await
-        {
-            Ok(size) => size,
-            Err(reason) => Err(reason)?,
-        };
+            .await?;
 
         // `myField_FileXferOptions` (204) == 2 requests the raw file bytes with
         // no resume support.
@@ -289,25 +276,16 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = match self.upload_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.upload_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let name = match store.stored_name(&name) {
-            Ok(name) => name,
-            Err(reason) => Err(reason)?,
-        };
+        let store = state.files_for(&self.login).await?;
+        let name = store.stored_name(&name)?;
         let resume = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(1);
         let size = tx
             .field(FieldId::TransferSize)
             .map(Field::as_u32)
             .unwrap_or(0);
-        let resume_offset = match state
+        let resume_offset = state
             .authorize_upload(
                 &*store,
                 requester,
@@ -317,11 +295,7 @@ impl Session {
                 resume,
                 size.into(),
             )
-            .await
-        {
-            Ok(offset) => offset,
-            Err(reason) => Err(reason)?,
-        };
+            .await?;
         let resource_offset = if resume {
             state
                 .partial_resource_fork_size(&*store, requester, &dir, &name)
@@ -385,22 +359,12 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let items = match state
+        let store = state.files_for(&self.login).await?;
+        let items = state
             .walk_folder(&*store, requester, &dir, &name, self.access)
-            .await
-        {
-            Ok(items) => items,
-            Err(reason) => Err(reason)?,
-        };
+            .await?;
         let total_size: u64 = items.iter().map(|item| item.size).sum();
         let item_count = items.len() as u32;
         let mut fields = vec![
@@ -448,25 +412,16 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = match self.upload_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.upload_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let name = match store.stored_name(&name) {
-            Ok(name) => name,
-            Err(reason) => Err(reason)?,
-        };
+        let store = state.files_for(&self.login).await?;
+        let name = store.stored_name(&name)?;
         let resume = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(1);
         let size = tx
             .field(FieldId::TransferSize)
             .map(Field::as_u32)
             .unwrap_or(0);
-        if let Err(reason) = state
+        state
             .start_folder_upload(
                 &*store,
                 requester,
@@ -476,10 +431,7 @@ impl Session {
                 resume,
                 size.into(),
             )
-            .await
-        {
-            Err(reason)?;
-        }
+            .await?;
 
         let item_count = tx
             .field(FieldId::FldrItemCount)
@@ -545,14 +497,11 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        if let Err(reason) = state.delete_file(requester, &dir, &name, self.access).await {
-            Err(reason)?;
-        }
+        state
+            .delete_file(requester, &dir, &name, self.access)
+            .await?;
         Ok(vec![tx.reply(vec![])])
     }
 
@@ -568,25 +517,13 @@ impl Session {
             let reason = "You are not allowed to create folders.";
             Err(reason)?;
         }
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let name = match store.stored_name(&name) {
-            Ok(name) => name,
-            Err(reason) => Err(reason)?,
-        };
-        if let Err(reason) = state
+        let store = state.files_for(&self.login).await?;
+        let name = store.stored_name(&name)?;
+        state
             .mkdir(&*store, requester, &dir, &name, self.access)
-            .await
-        {
-            Err(reason)?;
-        }
+            .await?;
         Ok(vec![tx.reply(vec![])])
     }
 
@@ -606,29 +543,15 @@ impl Session {
             let reason = "You are not allowed to view a file's information.";
             Err(reason)?;
         }
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let info = match state
+        let store = state.files_for(&self.login).await?;
+        let info = state
             .file_info(&*store, requester, &dir, &name, self.access)
-            .await
-        {
-            Ok(info) => info,
-            Err(reason) => Err(reason)?,
-        };
-        let comment = match state
+            .await?;
+        let comment = state
             .file_comment(&*store, requester, &dir, &name, self.access)
-            .await
-        {
-            Ok(comment) => comment,
-            Err(reason) => Err(reason)?,
-        };
+            .await?;
         let times = store.times(requester, &dir, &name).await;
         let date = |time: Option<SystemTime>| state.wire_date(time).encode().to_vec();
         let mut fields = if info.is_folder() {
@@ -670,23 +593,14 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
+        let store = state.files_for(&self.login).await?;
         let new_name = match tx
             .string(FieldId::FileNewName)
             .filter(|new_name| !new_name.is_empty() && *new_name != name)
         {
-            Some(new_name) => match store.stored_name(&new_name) {
-                Ok(new_name) => Some(new_name),
-                Err(reason) => Err(reason)?,
-            },
+            Some(new_name) => Some(store.stored_name(&new_name)?),
             None => None,
         };
         // A comment of one zero byte clears the comment.
@@ -726,21 +640,12 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
-        let to_dir = match self.path_field(tx, FieldId::FileNewPath) {
-            Ok(dir) => dir,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
+        let to_dir = self.path_field(tx, FieldId::FileNewPath)?;
         let requester = FileRequester { login: &self.login };
-        if let Err(reason) = state
+        state
             .move_file(requester, &dir, &name, &to_dir, self.access)
-            .await
-        {
-            Err(reason)?;
-        }
+            .await?;
         Ok(vec![tx.reply(vec![])])
     }
 
@@ -756,27 +661,15 @@ impl Session {
             let reason = "You are not allowed to make aliases.";
             Err(reason)?;
         }
-        let (name, dir) = match self.file_name_and_dir(tx) {
-            Ok(result) => result,
-            Err(reason) => Err(reason)?,
-        };
-        let link_dir = match self.path_field(tx, FieldId::FileNewPath) {
-            Ok(dir) => dir,
-            Err(reason) => Err(reason)?,
-        };
+        let (name, dir) = self.file_name_and_dir(tx)?;
+        let link_dir = self.path_field(tx, FieldId::FileNewPath)?;
         let link_name = tx
             .string(FieldId::FileNewName)
             .unwrap_or_else(|| name.clone());
         let requester = FileRequester { login: &self.login };
-        let store = match state.files_for(&self.login).await {
-            Ok(store) => store,
-            Err(reason) => Err(reason)?,
-        };
-        let link_name = match store.stored_name(&link_name) {
-            Ok(link_name) => link_name,
-            Err(reason) => Err(reason)?,
-        };
-        if let Err(reason) = state
+        let store = state.files_for(&self.login).await?;
+        let link_name = store.stored_name(&link_name)?;
+        state
             .symlink_file(
                 &*store,
                 requester,
@@ -786,10 +679,7 @@ impl Session {
                 &link_name,
                 self.access,
             )
-            .await
-        {
-            Err(reason)?;
-        }
+            .await?;
         Ok(vec![tx.reply(vec![])])
     }
 }

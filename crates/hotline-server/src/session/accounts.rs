@@ -46,9 +46,7 @@ impl Session {
             access,
             access_extra: AccessExtra::default(),
         };
-        if let Err(reason) = state.create_account(login.clone(), account).await {
-            Err(reason)?;
-        }
+        state.create_account(login.clone(), account).await?;
         self.record_account_change(AccountAction::Create, login, state)
             .await;
         Ok(vec![tx.reply(vec![])])
@@ -68,9 +66,7 @@ impl Session {
         }
         let login = tx.login().unwrap_or_default();
         let login: Box<str> = login.to_lowercase().into();
-        if let Err(reason) = state.delete_account(&login).await {
-            Err(reason)?;
-        }
+        state.delete_account(&login).await?;
         Self::disconnect_account_sessions(&login, state).await;
         self.record_account_change(AccountAction::Delete, login, state)
             .await;
@@ -255,10 +251,8 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        match self.save_user_list(tx, state).await {
-            Ok(()) => Ok(vec![tx.reply(vec![])]),
-            Err(reason) => Err(reason)?,
-        }
+        self.save_user_list(tx, state).await?;
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// Save each record of `tx`. A record that does not save does not stop

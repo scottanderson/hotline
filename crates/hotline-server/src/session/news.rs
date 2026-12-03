@@ -95,14 +95,8 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        let path = match self.news_path(tx) {
-            Ok(path) => path,
-            Err(reason) => Err(reason)?,
-        };
-        let entries = match state.news_list_dir(&self.login, &path).await {
-            Ok(entries) => entries,
-            Err(reason) => Err(reason)?,
-        };
+        let path = self.news_path(tx)?;
+        let entries = state.news_list_dir(&self.login, &path).await?;
         let encoding = self.encoding();
         let old_client = self.client_version.unwrap_or(0) < NEWS_CAT_LIST_15_VERSION;
         let mut fields = Vec::with_capacity(entries.len());
@@ -131,17 +125,10 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        let path = match self.news_path(tx) {
-            Ok(path) => path,
-            Err(reason) => Err(reason)?,
-        };
-        let listing = match state
+        let path = self.news_path(tx)?;
+        let listing = state
             .news_list_articles(&self.login, &path, self.encoding())
-            .await
-        {
-            Ok(listing) => listing,
-            Err(reason) => Err(reason)?,
-        };
+            .await?;
         let bytes = match listing.encode(self.encoding()) {
             Ok(bytes) => bytes,
             Err(_) => Err("news listing too large to encode")?,
@@ -160,13 +147,8 @@ impl Session {
         tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
-        let path = match self.news_path(tx) {
-            Ok(path) => path,
-            Err(reason) => Err(reason)?,
-        };
-        if let Err(reason) = state.news_delete(&self.login, &path, self.access).await {
-            Err(reason)?;
-        }
+        let path = self.news_path(tx)?;
+        state.news_delete(&self.login, &path, self.access).await?;
         Ok(vec![tx.reply(vec![])])
     }
 
@@ -183,13 +165,9 @@ impl Session {
             Err(reason)?;
         }
         let name = tx.string(FieldId::FileName).unwrap_or_default();
-        let (path, name) = match self.news_path(tx) {
-            Ok(path) => news_target(path, name),
-            Err(reason) => Err(reason)?,
-        };
-        if let Err(reason) = state.news_mkdir(&self.login, &path, &name).await {
-            Err(reason)?;
-        }
+        let path = self.news_path(tx)?;
+        let (path, name) = news_target(path, name);
+        state.news_mkdir(&self.login, &path, &name).await?;
         Ok(vec![tx.reply(vec![])])
     }
 
@@ -206,13 +184,9 @@ impl Session {
             Err(reason)?;
         }
         let name = tx.news_category_name().unwrap_or_default();
-        let (path, name) = match self.news_path(tx) {
-            Ok(path) => news_target(path, name),
-            Err(reason) => Err(reason)?,
-        };
-        if let Err(reason) = state.news_mkcategory(&self.login, &path, &name).await {
-            Err(reason)?;
-        }
+        let path = self.news_path(tx)?;
+        let (path, name) = news_target(path, name);
+        state.news_mkcategory(&self.login, &path, &name).await?;
         Ok(vec![tx.reply(vec![])])
     }
 
@@ -228,15 +202,9 @@ impl Session {
             let reason = "You are not allowed to read articles.";
             Err(reason)?;
         }
-        let path = match self.news_path(tx) {
-            Ok(path) => path,
-            Err(reason) => Err(reason)?,
-        };
+        let path = self.news_path(tx)?;
         let id = tx.news_article_id().unwrap_or(0);
-        let detail = match state.news_article(&self.login, &path, id).await {
-            Ok(detail) => detail,
-            Err(reason) => Err(reason)?,
-        };
+        let detail = state.news_article(&self.login, &path, id).await?;
 
         let mut fields = vec![
             Field::string(FieldId::NewsArtTitle, detail.title.into_string()),
@@ -278,10 +246,7 @@ impl Session {
             let reason = "You are not allowed to post articles.";
             Err(reason)?;
         }
-        let path = match self.news_path(tx) {
-            Ok(path) => path,
-            Err(reason) => Err(reason)?,
-        };
+        let path = self.news_path(tx)?;
         let encoding = self.encoding();
         let title = tx.news_article_title().unwrap_or_default();
         let data = tx.news_article_data().unwrap_or_default();
@@ -324,18 +289,12 @@ impl Session {
             let reason = "You are not allowed to delete articles.";
             Err(reason)?;
         }
-        let path = match self.news_path(tx) {
-            Ok(path) => path,
-            Err(reason) => Err(reason)?,
-        };
+        let path = self.news_path(tx)?;
         let id = tx.news_article_id().unwrap_or(0);
         let recursive = tx.news_article_recurse_delete();
-        if let Err(reason) = state
+        state
             .news_delete_article(&self.login, &path, id, recursive)
-            .await
-        {
-            Err(reason)?;
-        }
+            .await?;
         Ok(vec![tx.reply(vec![])])
     }
 }
