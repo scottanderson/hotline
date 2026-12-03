@@ -12,7 +12,7 @@ use crate::news::{PostError, body_from_wire, body_to_wire};
 use crate::policy::Silent;
 use crate::state::SharedState;
 
-use super::connection::{MAX_FLAT_NEWS_LEN, Session};
+use super::connection::{MAX_FLAT_NEWS_LEN, Reply, Session};
 
 /// The first client version that reads [`myField_NewsCatListData15`] (323).
 ///
@@ -27,17 +27,17 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::NEWS_READ_ART) {
             let reason = "You are not allowed to read news from the message board.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let news = text_encoding::encode_truncated(
             self.encoding(),
             &state.news().await,
             MAX_FLAT_NEWS_LEN,
         );
-        vec![tx.reply(vec![Field::bytes(FieldId::Data, news)])]
+        Ok(vec![tx.reply(vec![Field::bytes(FieldId::Data, news)])])
     }
 
     /// [`myTran_OldPostNews`] (103): post to the classic (non-threaded) news.
@@ -47,14 +47,14 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::POST_NEWS_ART) {
             let reason = "You are not allowed to post news to the message board.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let (text, len) = tx.string_len(FieldId::Data).unwrap_or_default();
         if len > 8192 {
-            return vec![tx.reply_error("Your news post was not accepted because it was too big.")];
+            Err("Your news post was not accepted because it was too big.")?;
         }
         let entry = state.post_news(&self.name, &text).await;
         if !self
@@ -68,7 +68,7 @@ impl Session {
                 ))
                 .await;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// A [`myField_NewsPath`] (325) field, decoded, or root if absent.
@@ -93,14 +93,14 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         let path = match self.news_path(tx) {
             Ok(path) => path,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let entries = match state.news_list_dir(&self.login, &path).await {
             Ok(entries) => entries,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let encoding = self.encoding();
         let old_client = self.client_version.unwrap_or(0) < NEWS_CAT_LIST_15_VERSION;
@@ -115,10 +115,10 @@ impl Session {
             }
             match entry.encode(encoding) {
                 Ok(bytes) => fields.push(Field::bytes(FieldId::NewsCatListData15, bytes)),
-                Err(_) => return vec![tx.reply_error("news listing too large to encode")],
+                Err(_) => Err("news listing too large to encode")?,
             }
         }
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_GetNewsArtNameList`] (371): list a threaded news category's
@@ -129,23 +129,26 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         let path = match self.news_path(tx) {
             Ok(path) => path,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let listing = match state
             .news_list_articles(&self.login, &path, self.encoding())
             .await
         {
             Ok(listing) => listing,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let bytes = match listing.encode(self.encoding()) {
             Ok(bytes) => bytes,
-            Err(_) => return vec![tx.reply_error("news listing too large to encode")],
+            Err(_) => Err("news listing too large to encode")?,
         };
-        vec![tx.reply(vec![Field::bytes(FieldId::NewsArtListData, bytes)])]
+        Ok(vec![tx.reply(vec![Field::bytes(
+            FieldId::NewsArtListData,
+            bytes,
+        )])])
     }
 
     /// [`myTran_DelNewsItem`] (380): delete a threaded news bundle or category.
@@ -155,15 +158,15 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         let path = match self.news_path(tx) {
             Ok(path) => path,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         if let Err(reason) = state.news_delete(&self.login, &path, self.access).await {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_NewNewsFldr`] (381): create a threaded news bundle (folder).
@@ -173,20 +176,20 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::NEWS_CREATE_FLDR) {
             let reason = "You are not allowed to create news bundles.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let name = tx.string(FieldId::FileName).unwrap_or_default();
         let (path, name) = match self.news_path(tx) {
             Ok(path) => news_target(path, name),
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         if let Err(reason) = state.news_mkdir(&self.login, &path, &name).await {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_NewNewsCat`] (382): create a threaded news category.
@@ -196,20 +199,20 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::NEWS_CREATE_CAT) {
             let reason = "You are not allowed to create news categories.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let name = tx.news_category_name().unwrap_or_default();
         let (path, name) = match self.news_path(tx) {
             Ok(path) => news_target(path, name),
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         if let Err(reason) = state.news_mkcategory(&self.login, &path, &name).await {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_GetNewsArtData`] (400): fetch one threaded news article's data.
@@ -219,19 +222,19 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::NEWS_READ_ART) {
             let reason = "You are not allowed to read articles.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let path = match self.news_path(tx) {
             Ok(path) => path,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let id = tx.news_article_id().unwrap_or(0);
         let detail = match state.news_article(&self.login, &path, id).await {
             Ok(detail) => detail,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
 
         let mut fields = vec![
@@ -258,7 +261,7 @@ impl Session {
             let data = body_to_wire(&requested_flavor, data, encoding);
             fields.push(Field::bytes(FieldId::NewsArtData, data));
         }
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_PostNewsArt`] (410): post a threaded news article. An empty
@@ -269,14 +272,14 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::POST_NEWS_ART) {
             let reason = "You are not allowed to post articles.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let path = match self.news_path(tx) {
             Ok(path) => path,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let encoding = self.encoding();
         let title = tx.news_article_title().unwrap_or_default();
@@ -299,14 +302,12 @@ impl Session {
             )
             .await;
         match posted {
-            Ok(_) => vec![tx.reply(vec![])],
-            Err(PostError::Invalid(reason)) => vec![tx.reply_error(reason)],
+            Ok(_) => Ok(vec![tx.reply(vec![])]),
+            Err(PostError::Invalid(reason)) => Err(reason)?,
             Err(PostError::NoArticleId) => state
                 .policy()
                 .error(Silent::NoArticleId)
-                .map(|error| tx.reply_error(error))
-                .into_iter()
-                .collect(),
+                .map_or(Ok(vec![]), Err),
         }
     }
 
@@ -317,14 +318,14 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::NEWS_DELETE_ART) {
             let reason = "You are not allowed to delete articles.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let path = match self.news_path(tx) {
             Ok(path) => path,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let id = tx.news_article_id().unwrap_or(0);
         let recursive = tx.news_article_recurse_delete();
@@ -332,9 +333,9 @@ impl Session {
             .news_delete_article(&self.login, &path, id, recursive)
             .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 }
 
@@ -368,10 +369,11 @@ mod tests {
             1,
             vec![Field::string(FieldId::Data, "hello news")],
         );
-        session.on_old_post_news(&post, &state).await;
+        session.on_old_post_news(&post, &state).await.unwrap();
 
         let get = request(Opcode::GetMsgs, 2, vec![]);
         let reply = session.on_get_msgs(&get, &state).await;
+        let reply = reply.unwrap();
         let [reply] = reply.try_into().unwrap();
         let news = reply.received(encoding).string(FieldId::Data).unwrap();
         assert!(news.contains("hello news"));
@@ -384,14 +386,9 @@ mod tests {
         access.remove(Access::NEWS_READ_ART);
         let session = test_session("Alice", access);
         let get = request(Opcode::GetMsgs, 1, vec![]);
-        let [reply] = session
-            .on_get_msgs(&get, &SharedState::default())
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "You are not allowed to read news from the message board."
+            session.on_get_msgs(&get, &SharedState::default()).await,
+            Err("You are not allowed to read news from the message board.".into())
         );
     }
 
@@ -409,12 +406,13 @@ mod tests {
                 1,
                 vec![Field::string(FieldId::Data, body)],
             );
-            session.on_old_post_news(&post, &state).await;
+            session.on_old_post_news(&post, &state).await.unwrap();
         }
         assert!(state.news().await.len() > MAX_FLAT_NEWS_LEN);
 
         let get = request(Opcode::GetMsgs, 2, vec![]);
-        let [reply] = session.on_get_msgs(&get, &state).await.try_into().unwrap();
+        let reply = session.on_get_msgs(&get, &state).await;
+        let [reply] = reply.unwrap().try_into().unwrap();
 
         let received = reply.received(encoding);
         let data = received.field(FieldId::Data).unwrap().as_bytes();
@@ -436,7 +434,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::Data, "hello news")],
         );
-        session.on_old_post_news(&post, &state).await;
+        session.on_old_post_news(&post, &state).await.unwrap();
 
         let notify = rx
             .try_recv()
@@ -457,11 +455,12 @@ mod tests {
             vec![Field::string(FieldId::Data, "buy now")],
         );
         for _ in 0..5 {
-            session.on_old_post_news(&post, &state).await;
+            session.on_old_post_news(&post, &state).await.unwrap();
         }
         let mut rx = state.register_recipient(session.user_id).await;
 
         let replies = session.on_old_post_news(&post, &state).await;
+        let replies = replies.unwrap();
 
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
@@ -471,7 +470,6 @@ mod tests {
 
     #[tokio::test]
     async fn old_post_news_rejects_oversized_text() {
-        let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut rx = state.register_recipient(1).await;
@@ -482,11 +480,9 @@ mod tests {
         );
         let replies = session.on_old_post_news(&post, &state).await;
 
-        assert_eq!(replies.len(), 1);
-        assert!(replies[0].is_error());
         assert_eq!(
-            replies[0].received(encoding).string(FieldId::ErrorText),
-            Some("Your news post was not accepted because it was too big.".to_string())
+            replies,
+            Err("Your news post was not accepted because it was too big.".into())
         );
         assert!(state.news().await.is_empty(), "oversized post not stored");
         assert!(rx.try_recv().is_err(), "oversized post not published");
@@ -505,6 +501,7 @@ mod tests {
         let [reply] = session
             .on_new_news_fldr(&mkdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -517,6 +514,7 @@ mod tests {
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -525,6 +523,7 @@ mod tests {
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -544,6 +543,7 @@ mod tests {
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reply = reply.received(text_encoding::DEFAULT);
@@ -556,6 +556,7 @@ mod tests {
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reply = reply.received(text_encoding::DEFAULT);
@@ -575,12 +576,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "Bundle")],
         );
-        let [reply] = session
-            .on_new_news_fldr(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_new_news_fldr(&mkdir, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -604,16 +600,17 @@ mod tests {
                 HlPath::new(["Bundle"]).encode(encoding).unwrap(),
             )],
         );
-        let [reply] = denied_session
-            .on_del_news_item(&delete, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(
+            denied_session
+                .on_del_news_item(&delete, &state)
+                .await
+                .is_err()
+        );
 
         let [reply] = session
             .on_del_news_item(&delete, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -621,6 +618,7 @@ mod tests {
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert_eq!(reply.fields.len(), 0);
@@ -655,6 +653,7 @@ mod tests {
         let [reply] = session
             .on_post_news_art(&post, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -663,6 +662,7 @@ mod tests {
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -680,6 +680,7 @@ mod tests {
         let [reply] = session
             .on_get_news_art_data(&getthread, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -701,6 +702,7 @@ mod tests {
         let [reply] = session
             .on_del_news_art(&delete, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -708,6 +710,7 @@ mod tests {
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -741,6 +744,7 @@ mod tests {
         let [reply] = roman
             .on_post_news_art(&post, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -762,6 +766,7 @@ mod tests {
         let [reply] = unicode
             .on_get_news_art_data(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reply = reply.received(encoding);
@@ -782,11 +787,12 @@ mod tests {
                 1,
                 vec![Field::string(FieldId::Data, "\u{e9}".repeat(4000))],
             );
-            session.on_old_post_news(&post, &state).await;
+            session.on_old_post_news(&post, &state).await.unwrap();
         }
 
         let get = request(Opcode::GetMsgs, 2, vec![]);
-        let [reply] = session.on_get_msgs(&get, &state).await.try_into().unwrap();
+        let reply = session.on_get_msgs(&get, &state).await;
+        let [reply] = reply.unwrap().try_into().unwrap();
 
         let reply = reply.received(utf8);
         let data = reply.field(FieldId::Data).unwrap().as_bytes();
@@ -816,6 +822,7 @@ mod tests {
         let [reply] = session
             .on_post_news_art(&post, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -833,6 +840,7 @@ mod tests {
         let [reply] = session
             .on_old_post_news(&post, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -853,15 +861,9 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "General")],
         );
-        let [reply] = session
+        assert_eq!(session
             .on_new_news_fldr(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot create news bundle “General” because there is already an item or bundle with that name."
-        );
+            .await, Err("Cannot create news bundle “General” because there is already an item or bundle with that name.".into()));
     }
 
     #[tokio::test]
@@ -870,15 +872,9 @@ mod tests {
         let session = test_session("Alice", Access::all());
 
         let mkdir = request(Opcode::NewNewsFldr, 1, vec![]);
-        let [reply] = session
+        assert_eq!(session
             .on_new_news_fldr(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot create news bundle “” because there is already an item or bundle with that name."
-        );
+            .await, Err("Cannot create news bundle “” because there is already an item or bundle with that name.".into()));
     }
 
     #[tokio::test]
@@ -887,15 +883,9 @@ mod tests {
         let session = test_session("Alice", Access::all());
 
         let mkcategory = request(Opcode::NewNewsCat, 1, vec![]);
-        let [reply] = session
+        assert_eq!(session
             .on_new_news_cat(&mkcategory, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot create news category “” because there is already an item or bundle with that name."
-        );
+            .await, Err("Cannot create news category “” because there is already an item or bundle with that name.".into()));
     }
 
     #[tokio::test]
@@ -915,6 +905,7 @@ mod tests {
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -943,15 +934,9 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
+        assert_eq!(session
             .on_new_news_cat(&mkcategory, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot create news category “General” because the enclosing bundle could not be found."
-        );
+            .await, Err("Cannot create news category “General” because the enclosing bundle could not be found.".into()));
     }
 
     #[tokio::test]
@@ -972,14 +957,9 @@ mod tests {
                 HlPath::new(["General"]).encode(encoding).unwrap(),
             )],
         );
-        let [reply] = session
-            .on_del_news_art(&delete, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "Cannot delete article because an invalid category or item was specified."
+            session.on_del_news_art(&delete, &state).await,
+            Err("Cannot delete article because an invalid category or item was specified.".into())
         );
     }
 
@@ -993,13 +973,11 @@ mod tests {
             1,
             vec![Field::u32(FieldId::NewsArtID, 1)],
         );
-        let [reply] = session
-            .on_get_news_art_data(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
+            session
+                .on_get_news_art_data(&get, &state)
+                .await
+                .unwrap_err(),
             "Cannot get article data because the specified category could not be found."
         );
     }
@@ -1026,14 +1004,9 @@ mod tests {
                 Field::bytes(FieldId::NewsArtData, Vec::new()),
             ],
         );
-        let [reply] = session
-            .on_post_news_art(&post, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "Cannot post article because invalid data was specified."
+            session.on_post_news_art(&post, &state).await,
+            Err("Cannot post article because invalid data was specified.".into())
         );
         let list = state
             .news_list_articles("", &HlPath::new(["General"]), encoding)
@@ -1081,14 +1054,9 @@ mod tests {
         };
 
         let openline = state(Arc::new(crate::OpenlinePolicy));
-        assert!(session.on_post_news_art(&post, &openline).await.is_empty());
+        assert_eq!(session.on_post_news_art(&post, &openline).await, Ok(vec![]));
         let refuse = state(Arc::new(Refuse));
-        let [reply] = session
-            .on_post_news_art(&post, &refuse)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_post_news_art(&post, &refuse).await.is_err());
     }
 
     #[tokio::test]
@@ -1115,11 +1083,6 @@ mod tests {
                 Field::bytes(FieldId::NewsArtData, b"x".to_vec()),
             ],
         );
-        let [reply] = session
-            .on_post_news_art(&post, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_post_news_art(&post, &state).await.is_err());
     }
 }

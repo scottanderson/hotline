@@ -1,5 +1,6 @@
 //! The per-connection `Session`: handshake, run loop, and dispatch.
 
+use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -93,6 +94,9 @@ const KICK_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The error reply to a request that the session does not take.
 const UNKNOWN_TRANSACTION: &str = "Unknown transaction type!";
+
+/// The replies to a request, or the text of its error reply.
+pub(super) type Reply = std::result::Result<Vec<Transaction>, Cow<'static, str>>;
 
 /// How long a session waits for the client to close after a failed login.
 const LOGIN_FAILED_WAIT: Duration = Duration::from_secs(30);
@@ -461,8 +465,9 @@ impl Session {
         match self.state {
             SessionState::Agreement => self.handle_agreement(opcode, tx, state, config).await,
             SessionState::Joined => self.handle_joined(opcode, tx, state, config).await,
-            SessionState::LoginFailed => vec![],
+            SessionState::LoginFailed => Ok(vec![]),
         }
+        .unwrap_or_else(|reason| vec![tx.reply_error(reason)])
     }
 
     /// `true` if `event` makes the flood policy ban and disconnect the session.
@@ -498,14 +503,14 @@ impl Session {
         tx: &Transaction<Received>,
         state: &SharedState,
         config: &ServerConfig,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         match opcode {
             /* 107 */ Opcode::Login => self.on_login(tx, state, config).await,
             /* 121 */ Opcode::Agreed => self.on_agreed(tx, state).await,
             other => {
                 tracing::debug!(?other, "opcode before login completes; disconnecting");
                 state.disconnect(self.user_id).await;
-                vec![]
+                Ok(vec![])
             }
         }
     }
@@ -517,21 +522,21 @@ impl Session {
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
         config: &ServerConfig,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         match opcode {
             /* 101 */ Opcode::GetMsgs => self.on_get_msgs(tx, state).await,
             /* 103 */ Opcode::OldPostNews => self.on_old_post_news(tx, state).await,
             /* 105 */ Opcode::ChatSend => self.on_chat_send(tx, state, config).await,
-            /* 107 */ Opcode::Login => vec![tx.reply_error(UNKNOWN_TRANSACTION)],
+            /* 107 */ Opcode::Login => Err(UNKNOWN_TRANSACTION)?,
             /* 108 */ Opcode::SendInstantMsg => self.on_send_instant_msg(tx, state).await,
             /* 110 */ Opcode::DisconnectUser => self.on_disconnect_user(tx, state).await,
             /* 112 */ Opcode::InviteNewChat => self.on_invite_new_chat(tx, state).await,
             /* 113 */ Opcode::InviteToChat => self.on_invite_to_chat(tx, state).await,
             /* 114 */ Opcode::RejectChatInvite => self.on_reject_chat_invite(tx, state).await,
-            /* 115 */ Opcode::JoinChat => vec![self.on_join_chat(tx, state).await],
+            /* 115 */ Opcode::JoinChat => self.on_join_chat(tx, state).await,
             /* 116 */ Opcode::LeaveChat => self.on_leave_chat(tx, state).await,
             /* 120 */ Opcode::SetChatSubject => self.on_set_chat_subject(tx, state).await,
-            /* 121 */ Opcode::Agreed => vec![tx.reply_error(UNKNOWN_TRANSACTION)],
+            /* 121 */ Opcode::Agreed => Err(UNKNOWN_TRANSACTION)?,
             /* 200 */ Opcode::GetFileNameList => self.on_get_file_name_list(tx, state).await,
             /* 202 */ Opcode::DownloadFile => self.on_download_file(tx, state).await,
             /* 203 */ Opcode::UploadFile => self.on_upload_file(tx, state).await,
@@ -570,10 +575,10 @@ impl Session {
             /* 352 */ Opcode::GetUser => self.on_get_user(tx, state).await,
             /* 353 */ Opcode::SetUser => self.on_set_user(tx, state).await,
             /* 355 */ Opcode::UserBroadcast => self.on_user_broadcast(tx, state).await,
-            /* 500 */ Opcode::KeepConnectionAlive => vec![tx.reply(vec![])],
+            /* 500 */ Opcode::KeepConnectionAlive => Ok(vec![tx.reply(vec![])]),
             other => {
                 tracing::debug!(?other, "unhandled opcode");
-                vec![tx.reply_error(UNKNOWN_TRANSACTION)]
+                Err(UNKNOWN_TRANSACTION)?
             }
         }
     }
@@ -583,9 +588,9 @@ impl Session {
         tx: &Transaction<Received>,
         state: &SharedState,
         config: &ServerConfig,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if let Err(reason) = state.require_not_banned(self.remote_addr.ip()).await {
-            return self.reject_login(tx, reason);
+            return self.reject_login(reason);
         }
         let login = tx.login();
         let password = tx.password();
@@ -615,7 +620,7 @@ impl Session {
                 self.access_extra = account.access_extra;
                 account.access
             }
-            _ => return self.reject_login(tx, "Incorrect login."),
+            _ => return self.reject_login("Incorrect login."),
         };
 
         let fields = vec![
@@ -653,17 +658,13 @@ impl Session {
         };
         replies.push(Transaction::push(Opcode::ShowAgreement, fields));
 
-        replies
+        Ok(replies)
     }
 
     /// Reply with `reason`. The login then fails.
-    fn reject_login(
-        &mut self,
-        tx: &Transaction<Received>,
-        reason: &'static str,
-    ) -> Vec<Transaction> {
+    fn reject_login(&mut self, reason: &'static str) -> Reply {
         self.state = SessionState::LoginFailed;
-        vec![tx.reply_error(reason)]
+        Err(reason)?
     }
 
     /// Complete login after the client accepts the agreement,
@@ -671,16 +672,12 @@ impl Session {
     /// account gets an error reply, and the login then fails.
     ///
     /// [`myTran_Agreed`]: hotline_proto::Opcode::Agreed
-    async fn on_agreed(
-        &mut self,
-        tx: &Transaction<Received>,
-        state: &SharedState,
-    ) -> Vec<Transaction> {
+    async fn on_agreed(&mut self, tx: &Transaction<Received>, state: &SharedState) -> Reply {
         let account = match state.require_account(&self.login).await {
             Ok(account) => account,
             Err(reason) => {
                 self.state = SessionState::LoginFailed;
-                return vec![tx.reply_error(reason)];
+                Err(reason)?
             }
         };
         self.account_name = account.name;
@@ -695,7 +692,7 @@ impl Session {
         if let Some(banner) = self.banner_push(state).await {
             replies.push(banner);
         }
-        replies
+        Ok(replies)
     }
 
     /// If a banner is configured and this client's reported version can display
@@ -768,16 +765,16 @@ impl Session {
         &mut self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if self.flood_banned(FloodEvent::NameChange, state).await {
-            return vec![];
+            return Ok(vec![]);
         }
         self.take_user_name(tx.name().as_deref(), false, state);
         let icon = tx.icon().unwrap_or(0);
         self.take_options(tx, state);
         // Later changes are self-inclusive, unlike the join announcement.
         self.announce_user_change(icon, state, false).await;
-        Vec::new()
+        Ok(Vec::new())
     }
 
     /// `name` cut as a user name, or `***` if it is empty.
@@ -1080,11 +1077,8 @@ mod tests {
             .on_login(&login, &state, &ServerConfig::default())
             .await;
         assert_eq!(
-            replies[0]
-                .received(text_encoding::DEFAULT)
-                .string(FieldId::ErrorText)
-                .as_deref(),
-            Some("You are permanently banned on this server.")
+            replies,
+            Err("You are permanently banned on this server.".into())
         );
 
         let later = std::time::SystemTime::now() + Duration::from_secs(60);
@@ -1096,11 +1090,8 @@ mod tests {
             .on_login(&login, &state, &ServerConfig::default())
             .await;
         assert_eq!(
-            replies[0]
-                .received(text_encoding::DEFAULT)
-                .string(FieldId::ErrorText)
-                .as_deref(),
-            Some("You are temporarily banned on this server.")
+            replies,
+            Err("You are temporarily banned on this server.".into())
         );
     }
 
@@ -1112,6 +1103,7 @@ mod tests {
 
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
+        let replies = replies.unwrap();
 
         assert_eq!(
             replies[0]
@@ -1130,6 +1122,7 @@ mod tests {
 
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
+        let replies = replies.unwrap();
 
         assert_eq!(
             replies[0]
@@ -1152,6 +1145,7 @@ mod tests {
 
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
+        let replies = replies.unwrap();
 
         assert_eq!(
             replies[0].received(encoding).string(FieldId::ServerName),
@@ -1177,7 +1171,7 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 42),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         let notify = observer
             .try_recv()
@@ -1220,7 +1214,8 @@ mod tests {
         );
         session
             .on_login(&login, &state, &ServerConfig::default())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(log.activities(), [Activity::Connect]);
     }
 
@@ -1235,7 +1230,8 @@ mod tests {
         );
         session
             .on_login(&login, &state, &ServerConfig::default())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(log.activities(), []);
     }
 
@@ -1255,7 +1251,8 @@ mod tests {
         );
         session
             .on_login(&login, &state, &ServerConfig::default())
-            .await;
+            .await
+            .unwrap();
         assert!(matches!(session.state, SessionState::Agreement));
         assert_eq!(log.activities(), []);
     }
@@ -1266,7 +1263,7 @@ mod tests {
         session.login = "guest".into();
         let (state, log) = state_recording_activity(Default::default());
         let agreed = request(Opcode::Agreed, 1, vec![]);
-        session.on_agreed(&agreed, &state).await;
+        session.on_agreed(&agreed, &state).await.unwrap();
         assert_eq!(log.activities(), [Activity::Connect]);
     }
 
@@ -1296,7 +1293,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.name, "Alice");
@@ -1328,7 +1325,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.login, "a-b");
@@ -1360,7 +1357,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.login, "alice");
@@ -1387,7 +1384,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "p".repeat(40)),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert_eq!(session.access, Access::BROADCAST);
     }
@@ -1415,7 +1412,7 @@ mod tests {
             1,
             vec![Field::obfuscated_string(FieldId::UserLogin, "alice")],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert!(!session.access_extra.contains(AccessExtra::USER_GETLIST));
     }
@@ -1449,12 +1446,7 @@ mod tests {
         );
         let replies = session.on_login(&login, &state, &config).await;
 
-        assert_eq!(
-            replies[0]
-                .received(text_encoding::DEFAULT)
-                .string(FieldId::ErrorText),
-            Some("Incorrect login.".to_string())
-        );
+        assert_eq!(replies, Err("Incorrect login.".into()));
         assert!(matches!(session.state, SessionState::LoginFailed));
         assert!(rx.try_recv().is_err());
         assert!(session.login.is_empty());
@@ -1480,12 +1472,9 @@ mod tests {
             );
             let replies = session.on_agreed(&agreed, &state).await;
 
-            assert_eq!(replies.len(), 1);
             assert_eq!(
-                replies[0]
-                    .received(text_encoding::DEFAULT)
-                    .string(FieldId::ErrorText),
-                Some(format!("Cannot read account “{login}”."))
+                replies,
+                Err(format!("Cannot read account “{login}”.").into())
             );
             assert!(matches!(session.state, SessionState::LoginFailed));
             assert!(bystander.try_recv().is_err());
@@ -1521,7 +1510,7 @@ mod tests {
         );
         let replies = session.on_login(&login, &state, &config).await;
 
-        assert!(replies[0].is_error());
+        assert!(replies.is_err());
     }
 
     #[tokio::test]
@@ -1538,12 +1527,7 @@ mod tests {
         );
         let replies = session.on_login(&login, &state, &config).await;
 
-        assert_eq!(
-            replies[0]
-                .received(text_encoding::DEFAULT)
-                .string(FieldId::ErrorText),
-            Some("Incorrect login.".to_string())
-        );
+        assert_eq!(replies, Err("Incorrect login.".into()));
         assert!(matches!(session.state, SessionState::LoginFailed));
         assert!(rx.try_recv().is_err());
     }
@@ -1559,7 +1543,7 @@ mod tests {
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
 
-        assert!(replies[0].is_error());
+        assert!(replies.is_err());
         assert!(matches!(session.state, SessionState::LoginFailed));
         assert!(rx.try_recv().is_err());
     }
@@ -1636,6 +1620,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handle_replies_to_a_failed_request_with_its_trans() {
+        let mut session = test_session("Alice", Access::OPEN_USER);
+        let state = Arc::<SharedState>::default();
+        let config = ServerConfig::default();
+
+        let get = request(
+            Opcode::GetUser,
+            7,
+            vec![Field::string(FieldId::UserLogin, "bob")],
+        );
+        let [reply] = session
+            .handle(&get, &state, &config)
+            .await
+            .try_into()
+            .unwrap();
+
+        assert!(reply.is_error());
+        assert_eq!(reply.id(), 7);
+        assert_eq!(error_text(&reply), "No account with login “bob”.");
+    }
+
+    #[tokio::test]
     async fn login_without_name_defers_join_until_agreed() {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
@@ -1645,7 +1651,7 @@ mod tests {
 
         session.state = SessionState::Agreement;
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert!(bystander.try_recv().is_err());
         assert!(matches!(session.state, SessionState::Agreement));
@@ -1658,7 +1664,7 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 42),
             ],
         );
-        session.on_agreed(&agreed, &state).await;
+        session.on_agreed(&agreed, &state).await.unwrap();
 
         let notify = bystander
             .try_recv()
@@ -1682,7 +1688,7 @@ mod tests {
         session.state = SessionState::Agreement;
         // No Version field: counts as pre-150.
         let login = request(Opcode::Login, 1, vec![]);
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert!(
             bystander.try_recv().is_ok(),
@@ -1707,7 +1713,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert!(
             bystander.try_recv().is_err(),
@@ -1733,7 +1739,7 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 42),
             ],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         assert!(
             bystander.try_recv().is_ok(),
@@ -1758,6 +1764,7 @@ mod tests {
             ],
         );
         let replies = session.on_login(&login, &state, &config).await;
+        let replies = replies.unwrap();
 
         let position = |opcode| {
             replies
@@ -1779,7 +1786,7 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1789,6 +1796,7 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
+        let replies = replies.unwrap();
 
         let banner = replies
             .iter()
@@ -1815,7 +1823,7 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1825,6 +1833,7 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
+        let replies = replies.unwrap();
 
         let banner = replies
             .iter()
@@ -1854,7 +1863,7 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 150)]);
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1864,6 +1873,7 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
+        let replies = replies.unwrap();
 
         assert!(
             !replies
@@ -1879,7 +1889,7 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1889,6 +1899,7 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
+        let replies = replies.unwrap();
 
         assert!(
             !replies
@@ -1916,6 +1927,7 @@ mod tests {
             ],
         );
         let replies = session.on_login(&login, &state, &config).await;
+        let replies = replies.unwrap();
 
         assert!(matches!(session.state, SessionState::Joined));
         assert!(
@@ -1957,6 +1969,7 @@ mod tests {
                 .collect(),
         );
         let replies = session.on_login(&login, state, &config).await;
+        let replies = replies.unwrap();
         replies
             .iter()
             .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ShowAgreement))
@@ -1999,6 +2012,7 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
+        let replies = replies.unwrap();
 
         let selfinfo = replies
             .iter()
@@ -2046,7 +2060,7 @@ mod tests {
             .unwrap();
 
         let agreed = agreed_as("Mallory", UserChangeOptions::empty());
-        session.on_agreed(&agreed, &state).await;
+        session.on_agreed(&agreed, &state).await.unwrap();
 
         assert_eq!(&*session.name, "Guest");
     }
@@ -2060,12 +2074,14 @@ mod tests {
         let long = format!("a\rb{}", "c".repeat(40));
         session
             .on_agreed(&agreed_as(&long, UserChangeOptions::empty()), &state)
-            .await;
+            .await
+            .unwrap();
         assert_eq!(&*session.name, format!("a*b{}", "c".repeat(28)));
 
         session
             .on_agreed(&agreed_as("", UserChangeOptions::empty()), &state)
-            .await;
+            .await
+            .unwrap();
         assert_eq!(&*session.name, "***");
     }
 
@@ -2080,7 +2096,7 @@ mod tests {
         let sent = "a\u{202e}b\u{200b}c\u{2028}d\u{2029}e\u{378}f\u{f8ff}";
         let fields = vec![Field::string(FieldId::UserName, sent)];
         let agreed = Transaction::request(Opcode::Agreed, 1, fields).received(utf8);
-        session.on_agreed(&agreed, &state).await;
+        session.on_agreed(&agreed, &state).await.unwrap();
 
         assert_eq!(&*session.name, "a*b*c*d*e*f\u{f8ff}");
     }
@@ -2092,7 +2108,7 @@ mod tests {
         let state = Arc::<SharedState>::default();
 
         let agreed = agreed_as("Alice", UserChangeOptions::REFUSE_PM);
-        session.on_agreed(&agreed, &state).await;
+        session.on_agreed(&agreed, &state).await.unwrap();
 
         assert!(session.refuses_pm);
         assert!(session.user_flags().contains(UserFlags::REFUSES_PM));
@@ -2111,7 +2127,10 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 0),
             ],
         );
-        session.on_set_client_user_info(&request, &state).await;
+        session
+            .on_set_client_user_info(&request, &state)
+            .await
+            .unwrap();
 
         assert_eq!(&*session.name, "Guest");
     }
@@ -2143,6 +2162,7 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
+        let replies = replies.unwrap();
 
         let selfinfo = replies
             .iter()
@@ -2183,7 +2203,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::UserName, "Mod")],
         );
-        session.on_login(&login, &state, &config).await;
+        session.on_login(&login, &state, &config).await.unwrap();
 
         let notify = bystander
             .try_recv()
@@ -2290,7 +2310,10 @@ mod tests {
                 ),
             ],
         );
-        session.on_set_client_user_info(&request, &state).await;
+        session
+            .on_set_client_user_info(&request, &state)
+            .await
+            .unwrap();
 
         assert!(session.refuses_pm);
         assert!(session.refuses_chat);
@@ -2317,7 +2340,10 @@ mod tests {
                 Field::string(FieldId::AutomaticResponse, "Back in five."),
             ],
         );
-        session.on_set_client_user_info(&request, &state).await;
+        session
+            .on_set_client_user_info(&request, &state)
+            .await
+            .unwrap();
 
         assert_eq!(session.automatic_response.as_deref(), Some("Back in five."));
     }
@@ -2340,7 +2366,10 @@ mod tests {
                 Field::string(FieldId::AutomaticResponse, "a".repeat(200)),
             ],
         );
-        session.on_set_client_user_info(&request, &state).await;
+        session
+            .on_set_client_user_info(&request, &state)
+            .await
+            .unwrap();
 
         assert_eq!(
             session.automatic_response.as_deref().map(str::len),
@@ -2365,7 +2394,10 @@ mod tests {
                 ),
             ],
         );
-        session.on_set_client_user_info(&request, &state).await;
+        session
+            .on_set_client_user_info(&request, &state)
+            .await
+            .unwrap();
 
         assert_eq!(
             session.automatic_response.as_deref(),

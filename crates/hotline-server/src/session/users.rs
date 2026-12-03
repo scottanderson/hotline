@@ -15,7 +15,7 @@ use crate::flood::FloodEvent;
 use crate::policy::Silent;
 use crate::state::{SharedState, UserEntry};
 
-use super::connection::{KickBan, MsgOption, Session};
+use super::connection::{KickBan, MsgOption, Reply, Session};
 
 impl Session {
     /// [`myTran_GetUserNameList`] (300): every user with a name.
@@ -25,10 +25,10 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::USER_GETLIST) {
             let reason = "You are not allowed to view the user list.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let encoding = self.encoding();
         let fields = state
@@ -44,7 +44,7 @@ impl Session {
             })
             .map(|entry| Field::bytes(FieldId::UserNameWithInfo, entry.encode(encoding)))
             .collect();
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_GetClientInfoText`] (303): one text block, which the client
@@ -55,25 +55,24 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::GET_CLIENT_INFO) {
             let reason = "You are not allowed to get client information.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
-        let Some(target) = state.user(target_id).await else {
-            return vec![tx.reply_error(
-                "Cannot get info for the specified client because it does not exist.",
-            )];
-        };
+        let target = state
+            .user(target_id)
+            .await
+            .ok_or("Cannot get info for the specified client because it does not exist.")?;
 
         let transfers = state.transfer_report(target_id).await;
         let text = state.policy().client_info_text(&target, &transfers);
 
-        vec![tx.reply(vec![
+        Ok(vec![tx.reply(vec![
             Field::string(FieldId::Data, text),
             Field::string(FieldId::UserName, target.name.into_string()),
-        ])]
+        ])])
     }
 
     /// [`myTran_DisconnectUser`] (110): disconnect another user, and if the
@@ -91,14 +90,14 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::DISCON_USER) {
             let reason = "You are not allowed to disconnect users.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
         if let Err(reason) = state.authorize_kick(target_id).await {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let ban = KickBan::from(tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0));
         let target_ip = state.user(target_id).await.map(|u| u.remote_addr.ip());
@@ -127,7 +126,7 @@ impl Session {
             None => state.disconnect(target_id).await,
         }
 
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// The [`myField_Data`] (101) text of a private message or broadcast.
@@ -165,20 +164,20 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if self.message_flood_banned(tx, state).await {
-            return vec![];
+            return Ok(vec![]);
         }
         if !self.access.contains(Access::SEND_MESSAGE)
             && !self.access_extra.contains(AccessExtra::MSG_OVERRIDE)
         {
             let reason = "You are not allowed to send private messages.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
         let message = match Self::message_data(tx, state) {
             Ok(message) => message,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let options = tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0);
         let option = MsgOption::from(options);
@@ -193,7 +192,7 @@ impl Session {
 
         let target = match state.require_connected_user(target_id).await {
             Ok(target) => target,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let refuses_pm = target.refuses_pm;
         let mut replies = Vec::new();
@@ -219,7 +218,7 @@ impl Session {
                 .await;
         }
         replies.push(tx.reply(vec![]));
-        replies
+        Ok(replies)
     }
 
     /// Builds the bounce sent back to this session when `target` refuses
@@ -272,21 +271,21 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::BROADCAST) {
             let reason = "You are not allowed to broadcast.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         if self.message_flood_banned(tx, state).await {
-            return vec![tx.reply(vec![])];
+            return Ok(vec![tx.reply(vec![])]);
         }
         let message = match Self::message_data(tx, state) {
             Ok(message) => message,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let message = self.cut_text(state.policy().text_limits().message, &message);
         if message.is_empty() {
-            return vec![tx.reply(vec![])];
+            return Ok(vec![tx.reply(vec![])]);
         }
 
         state
@@ -302,7 +301,7 @@ impl Session {
                 ),
             )
             .await;
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 }
 
@@ -325,7 +324,8 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let request = request(Opcode::GetUserNameList, 1, vec![]);
 
-        assert!(session.on_get_user_name_list(&request, &state).await[0].is_error());
+        let replies = session.on_get_user_name_list(&request, &state).await;
+        assert!(replies.is_err());
     }
 
     #[tokio::test]
@@ -354,7 +354,8 @@ mod tests {
         }
         let request = request(Opcode::GetUserNameList, 1, vec![]);
 
-        let reply = &session.on_get_user_name_list(&request, &state).await[0];
+        let reply = session.on_get_user_name_list(&request, &state).await;
+        let reply = &reply.unwrap()[0];
         let encoding = text_encoding::DEFAULT;
         let ids: Vec<u16> = reply
             .received(encoding)
@@ -395,7 +396,8 @@ mod tests {
             .await;
         let request = request(Opcode::GetUserNameList, 1, vec![]);
 
-        let reply = &session.on_get_user_name_list(&request, &state).await[0];
+        let reply = session.on_get_user_name_list(&request, &state).await;
+        let reply = &reply.unwrap()[0];
         let entry = reply
             .received(sjis)
             .field(FieldId::UserNameWithInfo)
@@ -413,8 +415,8 @@ mod tests {
         let replies = session.on_get_client_info_text(&request, &state).await;
 
         assert_eq!(
-            error_text(&replies[0]),
-            "Cannot get info for the specified client because it does not exist."
+            replies,
+            Err("Cannot get info for the specified client because it does not exist.".into())
         );
     }
 
@@ -447,7 +449,8 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
 
-        let reply = &session.on_get_client_info_text(&request, &state).await[0];
+        let reply = session.on_get_client_info_text(&request, &state).await;
+        let reply = &reply.unwrap()[0];
         let text = reply.received(encoding).string(FieldId::Data).unwrap();
         assert!(text.starts_with(
             "Nickname:   Bob\r\
@@ -487,7 +490,8 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
 
-        let reply = &session.on_get_client_info_text(&request, &state).await[0];
+        let reply = session.on_get_client_info_text(&request, &state).await;
+        let reply = &reply.unwrap()[0];
         assert_eq!(
             reply.received(encoding).string(FieldId::UserName).unwrap(),
             "Bob"
@@ -570,7 +574,8 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
 
-        let reply = &session.on_get_client_info_text(&request, &state).await[0];
+        let reply = session.on_get_client_info_text(&request, &state).await;
+        let reply = &reply.unwrap()[0];
         let text = reply.received(encoding).string(FieldId::Data).unwrap();
         assert!(text.contains(
             "-------- File Downloads ---------\r\rfirst.txt             0%   <1K\r\r\
@@ -591,8 +596,7 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
-        assert_eq!(replies.len(), 1);
-        assert!(replies[0].is_error());
+        assert!(replies.is_err());
     }
 
     #[tokio::test]
@@ -606,6 +610,7 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
+        let replies = replies.unwrap();
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
 
@@ -630,8 +635,8 @@ mod tests {
         let replies = session.on_disconnect_user(&request, &state).await;
 
         assert_eq!(
-            error_text(&replies[0]),
-            "You are not allowed to disconnect user “Bob” (user is protected)."
+            replies,
+            Err("You are not allowed to disconnect user “Bob” (user is protected).".into())
         );
     }
 
@@ -655,6 +660,7 @@ mod tests {
             ],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
 
         let ban = state
@@ -695,6 +701,7 @@ mod tests {
             ],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
 
         let ban = state
@@ -719,6 +726,7 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let request = request(Opcode::DisconnectUser, 1, vec![]);
         let replies = session.on_disconnect_user(&request, &state).await;
+        let replies = replies.unwrap();
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
     }
@@ -804,18 +812,16 @@ mod tests {
 
         for _ in 0..5 {
             assert!(
-                !session
+                session
                     .on_send_instant_msg(&message(), &state)
                     .await
-                    .is_empty()
+                    .is_err()
             );
         }
 
-        assert!(
-            session
-                .on_send_instant_msg(&message(), &state)
-                .await
-                .is_empty()
+        assert_eq!(
+            session.on_send_instant_msg(&message(), &state).await,
+            Ok(vec![])
         );
         assert!(rx.is_ended());
     }
@@ -830,11 +836,12 @@ mod tests {
             vec![Field::string(FieldId::Data, "buy now")],
         );
         for _ in 0..5 {
-            session.on_user_broadcast(&broadcast, &state).await;
+            session.on_user_broadcast(&broadcast, &state).await.unwrap();
         }
         let rx = state.register_recipient(session.user_id).await;
 
         let replies = session.on_user_broadcast(&broadcast, &state).await;
+        let replies = replies.unwrap();
 
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
@@ -859,6 +866,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
 
         let delivered = target_rx
@@ -893,6 +901,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
 
         let delivered = target_rx
@@ -933,6 +942,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
+        let replies = replies.unwrap();
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
@@ -977,6 +987,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
+        let replies = replies.unwrap();
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
@@ -1024,6 +1035,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
+        let replies = replies.unwrap();
 
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
@@ -1050,7 +1062,7 @@ mod tests {
             ],
         )
         .received(sjis);
-        session.on_send_instant_msg(&request, &state).await;
+        session.on_send_instant_msg(&request, &state).await.unwrap();
 
         let delivered = target_rx
             .try_recv()
@@ -1082,7 +1094,7 @@ mod tests {
                 Field::string(FieldId::QuotingMsg, ""),
             ],
         );
-        session.on_send_instant_msg(&request, &state).await;
+        session.on_send_instant_msg(&request, &state).await.unwrap();
 
         let delivered = target_rx
             .try_recv()
@@ -1115,7 +1127,10 @@ mod tests {
             (2, "Alice does not accept private messages."),
             (3, "Alice does not accept private chats."),
         ] {
-            session.on_send_instant_msg(&send(option), &state).await;
+            session
+                .on_send_instant_msg(&send(option), &state)
+                .await
+                .unwrap();
             let delivered = target_rx
                 .try_recv()
                 .ok()
@@ -1152,7 +1167,8 @@ mod tests {
 
         session
             .on_send_instant_msg(&send("m".repeat(5000)), &state)
-            .await;
+            .await
+            .unwrap();
         let delivered = target_rx
             .try_recv()
             .ok()
@@ -1172,6 +1188,7 @@ mod tests {
         let replies = session
             .on_send_instant_msg(&send(String::new()), &state)
             .await;
+        let replies = replies.unwrap();
         assert!(!replies.last().unwrap().is_error());
         assert!(target_rx.try_recv().is_err());
     }
@@ -1196,14 +1213,15 @@ mod tests {
         let mut target_rx = state.register_recipient(42).await;
         state.insert_user(test_user(42, "Bob")).await;
         let replies = session.on_send_instant_msg(&pm, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies.last().unwrap().is_error());
-        assert!(!session.on_user_broadcast(&broadcast, &state).await[0].is_error());
+        assert!(!session.on_user_broadcast(&broadcast, &state).await.unwrap()[0].is_error());
         assert!(target_rx.try_recv().is_err());
 
         let state = state_with_policy(Refuse);
         state.insert_user(test_user(42, "Bob")).await;
-        assert!(session.on_send_instant_msg(&pm, &state).await[0].is_error());
-        assert!(session.on_user_broadcast(&broadcast, &state).await[0].is_error());
+        assert!(session.on_send_instant_msg(&pm, &state).await.is_err());
+        assert!(session.on_user_broadcast(&broadcast, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1221,9 +1239,8 @@ mod tests {
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
 
-        assert_eq!(replies.len(), 1);
         assert_eq!(
-            error_text(&replies[0]),
+            replies.unwrap_err(),
             "Couldn't send your message because the client is not connected to this server."
         );
     }
@@ -1245,6 +1262,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
         assert!(target_rx.try_recv().is_ok());
     }
@@ -1264,7 +1282,7 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        assert!(replies[0].is_error());
+        assert!(replies.is_err());
     }
 
     #[tokio::test]
@@ -1283,7 +1301,8 @@ mod tests {
 
         session
             .on_user_broadcast(&broadcast("b".repeat(5000)), &state)
-            .await;
+            .await
+            .unwrap();
         let sent = rx
             .try_recv()
             .ok()
@@ -1297,6 +1316,7 @@ mod tests {
         let replies = session
             .on_user_broadcast(&broadcast(String::new()), &state)
             .await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
         assert!(rx.try_recv().is_err());
     }
@@ -1318,7 +1338,7 @@ mod tests {
             vec![Field::string(FieldId::Data, konnichiwa)],
         )
         .received(utf8);
-        session.on_user_broadcast(&request, &state).await;
+        session.on_user_broadcast(&request, &state).await.unwrap();
 
         let next = |rx: &mut crate::state::Inbox| {
             rx.try_recv()
@@ -1353,6 +1373,7 @@ mod tests {
             vec![Field::string(FieldId::Data, "server going down")],
         );
         let replies = session.on_user_broadcast(&request, &state).await;
+        let replies = replies.unwrap();
         assert!(!replies[0].is_error());
 
         let sent = rx
@@ -1386,6 +1407,6 @@ mod tests {
             vec![Field::string(FieldId::Data, "hi")],
         );
         let replies = session.on_user_broadcast(&request, &state).await;
-        assert!(replies[0].is_error());
+        assert!(replies.is_err());
     }
 }

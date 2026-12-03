@@ -1,7 +1,5 @@
 //! Chat relay, console commands, and private chat rooms.
 
-use std::borrow::Cow;
-
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
@@ -16,7 +14,7 @@ use crate::policy::{ChatRooms, Silent};
 use crate::server::ServerConfig;
 use crate::state::SharedState;
 
-use super::connection::Session;
+use super::connection::{Reply, Session};
 
 impl Session {
     /// [`myTran_ChatSend`] (105): public or (if [`myField_ChatID`] (114) is
@@ -30,21 +28,21 @@ impl Session {
         tx: &Transaction<Received>,
         state: &SharedState,
         config: &ServerConfig,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if self.flood_banned(FloodEvent::Chat, state).await {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let encoding = self.encoding();
         if !self.access.contains(Access::SEND_CHAT) {
             let reason = "You are not allowed to participate in chat.";
             // Sent only to the denied client; `myTran_ChatSend` (105) gets no reply.
-            return vec![Transaction::push(
+            return Ok(vec![Transaction::push(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::ChatOptions, 1),
                     Field::string(FieldId::Data, reason),
                 ],
-            )];
+            )]);
         }
 
         let message = tx.string(FieldId::Data).unwrap_or_default();
@@ -53,9 +51,9 @@ impl Session {
             .console_prefix
             .and_then(|prefix| Some((prefix, message.strip_prefix(prefix)?)))
         {
-            return self
+            return Ok(self
                 .on_console_command(prefix, command_line, chat_id, state, config)
-                .await;
+                .await);
         }
 
         let style = tx.field(FieldId::ChatOptions).map(Field::as_u16);
@@ -76,7 +74,7 @@ impl Session {
                 .flood_banned(FloodEvent::ChatBytes(relayed), state)
                 .await
         {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut fields = vec![Field::string(FieldId::Data, text)];
         if let Some(chat_id) = chat_id {
@@ -96,7 +94,7 @@ impl Session {
             // Public chat: everyone.
             None => state.publish(relay).await,
         }
-        Vec::new()
+        Ok(Vec::new())
     }
 
     /// Runs a console command line. Any reply goes only to this session.
@@ -150,13 +148,13 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if self.flood_banned(FloodEvent::Message, state).await {
-            return vec![];
+            return Ok(vec![]);
         }
         if !self.access.contains(Access::CREATE_CHAT) {
             let reason = "You are not allowed to create a new chat.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let chat_id = state.create_chat_room(self.user_id).await;
         let icon = state.user(self.user_id).await.map_or(0, |u| u.icon);
@@ -196,7 +194,7 @@ impl Session {
             Field::u16(FieldId::UserFlags, self.user_flags().bits()),
             Field::string(FieldId::UserName, self.name.to_string()),
         ]));
-        replies
+        Ok(replies)
     }
 
     /// [`myTran_InviteToChat`] (113): invite each listed user to a room this
@@ -207,17 +205,13 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
-        chat_request_replies(tx, self.try_invite_to_chat(tx, state).await, state)
+    ) -> Reply {
+        chat_request_replies(self.try_invite_to_chat(tx, state).await, state)
     }
 
     /// The work of [`Self::on_invite_to_chat`]. `Ok` has the refusal
     /// bounces. `Err` only when no user is invited.
-    async fn try_invite_to_chat(
-        &self,
-        tx: &Transaction<Received>,
-        state: &SharedState,
-    ) -> Result<Vec<Transaction>, Cow<'static, str>> {
+    async fn try_invite_to_chat(&self, tx: &Transaction<Received>, state: &SharedState) -> Reply {
         if self.flood_banned(FloodEvent::Message, state).await {
             return Ok(vec![]);
         }
@@ -285,17 +279,17 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Transaction {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             let reason = "You are not allowed to open or create a private chat.";
-            return tx.reply_error(reason);
+            Err(reason)?;
         }
         let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32).unwrap_or(0);
         let encoding = self.encoding();
         let password = tx.string(FieldId::UserPassword).unwrap_or_default();
         let new = match state.join_chat_room(chat_id, self.user_id, &password).await {
             Ok(new) => new,
-            Err(reason) => return tx.reply_error(reason),
+            Err(reason) => Err(reason)?,
         };
         let icon = state.user(self.user_id).await.map_or(0, |u| u.icon);
 
@@ -339,7 +333,7 @@ impl Session {
                 ));
             }
         }
-        tx.reply(fields)
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_LeaveChat`] (116): leave a chat room. Chat ID 0, the main
@@ -350,17 +344,17 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             let reason = "You are not allowed to open or create a private chat.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32).unwrap_or(0);
         if chat_id == 0 {
-            return vec![];
+            return Ok(vec![]);
         }
         let Some(remaining) = state.leave_chat_room(chat_id, self.user_id).await else {
-            return vec![];
+            return Ok(vec![]);
         };
 
         let notify = Transaction::push(
@@ -373,7 +367,7 @@ impl Session {
         for member in remaining {
             state.send_to(member, notify.clone()).await;
         }
-        vec![]
+        Ok(vec![])
     }
 
     /// [`myTran_RejectChatInvite`] (114): decline a chat invitation.
@@ -383,10 +377,10 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             let reason = "You are not allowed to open or create a private chat.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         if let Some(chat_id) = tx.field(FieldId::ChatID).map(Field::as_u32) {
             state.invite_declined(chat_id, self.user_id).await;
@@ -406,7 +400,7 @@ impl Session {
                 }
             }
         }
-        vec![]
+        Ok(vec![])
     }
 
     /// [`myTran_SetChatSubject`] (120): set a chat room's subject and/or its join
@@ -419,16 +413,12 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
-        chat_request_replies(tx, self.try_set_chat_subject(tx, state).await, state)
+    ) -> Reply {
+        chat_request_replies(self.try_set_chat_subject(tx, state).await, state)
     }
 
     /// The work of [`Self::on_set_chat_subject`].
-    async fn try_set_chat_subject(
-        &self,
-        tx: &Transaction<Received>,
-        state: &SharedState,
-    ) -> Result<Vec<Transaction>, Cow<'static, str>> {
+    async fn try_set_chat_subject(&self, tx: &Transaction<Received>, state: &SharedState) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             Err("You are not allowed to open or create a private chat.")?;
         }
@@ -504,18 +494,12 @@ impl Session {
 
 /// The replies to a chat request: none for the request itself on success,
 /// and only the policy's error on failure.
-fn chat_request_replies(
-    tx: &Transaction<Received>,
-    result: Result<Vec<Transaction>, Cow<'static, str>>,
-    state: &SharedState,
-) -> Vec<Transaction> {
-    result.unwrap_or_else(|reason| {
+fn chat_request_replies(result: Reply, state: &SharedState) -> Reply {
+    result.or_else(|reason| {
         state
             .policy()
             .error(Silent::ChatRequest { reason })
-            .map(|error| tx.reply_error(error))
-            .into_iter()
-            .collect()
+            .map_or(Ok(vec![]), Err)
     })
 }
 
@@ -547,15 +531,16 @@ mod tests {
         };
         // 114 short lines count 90 bytes each, 10260 in total.
         for i in 0..114 {
-            session.on_chat_send(&line(i), &state, &config).await;
+            session
+                .on_chat_send(&line(i), &state, &config)
+                .await
+                .unwrap();
         }
         session.access.remove(Access::SEND_CHAT);
 
-        assert!(
-            session
-                .on_chat_send(&line(114), &state, &config)
-                .await
-                .is_empty()
+        assert_eq!(
+            session.on_chat_send(&line(114), &state, &config).await,
+            Ok(vec![])
         );
         assert!(rx.is_ended());
         assert!(state.is_banned(session.remote_addr.ip()).await.is_some());
@@ -573,11 +558,11 @@ mod tests {
         );
 
         let mut rx = state.register_recipient(1).await;
-        assert!(
+        assert_eq!(
             session
                 .on_chat_send(&request, &state, &ServerConfig::default())
-                .await
-                .is_empty()
+                .await,
+            Ok(vec![])
         );
 
         let text = rx
@@ -606,11 +591,11 @@ mod tests {
         );
 
         let mut rx = state.register_recipient(1).await;
-        assert!(
+        assert_eq!(
             session
                 .on_chat_send(&request, &state, &ServerConfig::default())
-                .await
-                .is_empty()
+                .await,
+            Ok(vec![])
         );
 
         let text = rx
@@ -637,7 +622,8 @@ mod tests {
         let mut rx = state.register_recipient(1).await;
         session
             .on_chat_send(&request, &state, &ServerConfig::default())
-            .await;
+            .await
+            .unwrap();
 
         let relay = rx
             .try_recv()
@@ -662,11 +648,11 @@ mod tests {
         );
 
         let mut rx = state.register_recipient(1).await;
-        assert!(
+        assert_eq!(
             session
                 .on_chat_send(&request, &state, &ServerConfig::default())
-                .await
-                .is_empty()
+                .await,
+            Ok(vec![])
         );
 
         let text = rx
@@ -692,11 +678,11 @@ mod tests {
         );
 
         let mut rx = state.register_recipient(1).await;
-        assert!(
+        assert_eq!(
             session
                 .on_chat_send(&request, &state, &ServerConfig::default())
-                .await
-                .is_empty()
+                .await,
+            Ok(vec![])
         );
 
         let text = rx
@@ -725,11 +711,11 @@ mod tests {
         );
 
         let mut rx = state.register_recipient(1).await;
-        assert!(
+        assert_eq!(
             session
                 .on_chat_send(&request, &state, &ServerConfig::default())
-                .await
-                .is_empty()
+                .await,
+            Ok(vec![])
         );
 
         let text = rx
@@ -761,6 +747,7 @@ mod tests {
 
         let mut rx = state.register_recipient(1).await;
         let reply = session.on_chat_send(&request, &state, &config).await;
+        let reply = reply.unwrap();
 
         // `/users` answers with a private message from the server name.
         assert!(rx.try_recv().is_err());
@@ -802,6 +789,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
+        let reply = reply.unwrap();
 
         assert_eq!(reply[0].r#type(), TransactionType::Request(Opcode::ChatMsg));
         assert_eq!(
@@ -829,6 +817,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await;
+        let reply = reply.unwrap();
 
         assert!(reply.is_empty());
         let relayed = rx.try_recv().expect("relayed as ordinary chat");
@@ -861,6 +850,7 @@ mod tests {
 
         let mut rx = state.register_recipient(1).await;
         let reply = session.on_chat_send(&request, &state, &config).await;
+        let reply = reply.unwrap();
 
         assert!(rx.try_recv().is_err(), "a command must not relay as chat");
         assert_eq!(reply.len(), 1);
@@ -885,6 +875,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
+        let reply = reply.unwrap();
         let text = reply[0]
             .received(text_encoding::DEFAULT)
             .field(FieldId::Data)
@@ -902,7 +893,8 @@ mod tests {
         let mut rx = state.register_recipient(1).await;
         session
             .on_chat_send(&request, &state, &ServerConfig::default())
-            .await;
+            .await
+            .unwrap();
 
         let relay = rx
             .try_recv()
@@ -925,6 +917,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await;
+        let reply = reply.unwrap();
 
         assert_eq!(reply.len(), 1);
         assert_eq!(
@@ -946,6 +939,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await;
+        let reply = reply.unwrap();
 
         assert_eq!(reply.len(), 1);
         assert_eq!(
@@ -974,6 +968,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
+        let reply = reply.unwrap();
         let text = reply[0]
             .received(text_encoding::DEFAULT)
             .field(FieldId::Data)
@@ -1044,17 +1039,18 @@ mod tests {
         assert!(session.try_invite_to_chat(&invite, &state).await.is_err());
 
         let join = request(Opcode::JoinChat, 1, vec![Field::u32(FieldId::ChatID, 1)]);
-        assert!(session.on_join_chat(&join, &state).await.is_error());
+        assert!(session.on_join_chat(&join, &state).await.is_err());
 
         let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 1)]);
-        assert!(session.on_leave_chat(&part, &state).await[0].is_error());
+        assert!(session.on_leave_chat(&part, &state).await.is_err());
 
         let decline = request(
             Opcode::RejectChatInvite,
             1,
             vec![Field::u32(FieldId::ChatID, 1)],
         );
-        assert!(session.on_reject_chat_invite(&decline, &state).await[0].is_error());
+        let replies = session.on_reject_chat_invite(&decline, &state).await;
+        assert!(replies.is_err());
 
         let subject = request(
             Opcode::SetChatSubject,
@@ -1120,7 +1116,8 @@ mod tests {
             1,
             vec![Field::u16(FieldId::UserID, 2)],
         );
-        let reply = creator.on_invite_new_chat(&create, &state).await.remove(0);
+        let reply = creator.on_invite_new_chat(&create, &state).await;
+        let reply = reply.unwrap().remove(0);
         let chat_id = reply
             .received(encoding)
             .field(FieldId::ChatID)
@@ -1149,6 +1146,7 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let join_reply = bob.on_join_chat(&join, &state).await;
+        let [join_reply] = join_reply.unwrap().try_into().unwrap();
         let user_list_ids: Vec<u16> = join_reply
             .received(encoding)
             .fields(FieldId::UserNameWithInfo)
@@ -1180,7 +1178,8 @@ mod tests {
         );
         creator
             .on_chat_send(&room_chat, &state, &ServerConfig::default())
-            .await;
+            .await
+            .unwrap();
 
         let delivered = creator_rx
             .try_recv()
@@ -1207,7 +1206,7 @@ mod tests {
         let bob = Session { user_id: 2, ..bob };
 
         let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 0)]);
-        assert!(bob.on_leave_chat(&part, &state).await.is_empty());
+        assert_eq!(bob.on_leave_chat(&part, &state).await, Ok(vec![]));
         assert!(creator_rx.try_recv().is_err());
         assert!(state.chat_room_members(0).await.unwrap().contains(&2));
     }
@@ -1225,7 +1224,7 @@ mod tests {
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
-        assert!(bob.on_leave_chat(&part, &state).await.is_empty());
+        assert_eq!(bob.on_leave_chat(&part, &state).await, Ok(vec![]));
         assert!(creator_rx.try_recv().is_err());
     }
 
@@ -1244,6 +1243,7 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let replies = bob.on_leave_chat(&part, &state).await;
+        let replies = replies.unwrap();
 
         assert!(replies.is_empty(), "leaving a chat room gets no reply");
 
@@ -1289,9 +1289,9 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
 
-        assert!(!bob.on_join_chat(&join, &state).await.is_error());
+        assert!(!bob.on_join_chat(&join, &state).await.unwrap()[0].is_error());
         assert!(creator_rx.try_recv().is_ok());
-        assert!(!bob.on_join_chat(&join, &state).await.is_error());
+        assert!(!bob.on_join_chat(&join, &state).await.unwrap()[0].is_error());
         assert!(creator_rx.try_recv().is_err());
         let members = state.chat_room_members(chat_id).await.unwrap();
         assert_eq!(members, vec![1, 2]);
@@ -1309,11 +1309,8 @@ mod tests {
             );
             let reply = bob.on_join_chat(&join, &state).await;
             assert_eq!(
-                reply
-                    .received(text_encoding::DEFAULT)
-                    .string(FieldId::ErrorText)
-                    .as_deref(),
-                Some("Cannot join private chat because it has been closed already.")
+                reply,
+                Err("Cannot join private chat because it has been closed already.".into())
             );
         }
     }
@@ -1330,9 +1327,8 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let reply = bob.on_join_chat(&join, &state).await;
-
         assert!(
-            reply.is_error(),
+            reply.is_err(),
             "a password isn't the only gate - no password set still requires an invite"
         );
     }
@@ -1350,11 +1346,13 @@ mod tests {
 
         state.invite(chat_id, bob.user_id).await;
         let reply = bob.on_join_chat(&join, &state).await;
+        let [reply] = reply.unwrap().try_into().unwrap();
         assert!(reply.field(FieldId::ChatSubject).is_none());
 
         state.set_chat_subject(chat_id, "Topic").await;
         state.invite(chat_id, bob.user_id).await;
         let reply = bob.on_join_chat(&join, &state).await;
+        let [reply] = reply.unwrap().try_into().unwrap();
         assert_eq!(
             reply
                 .received(text_encoding::DEFAULT)
@@ -1383,6 +1381,7 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let reply = bob.on_join_chat(&join, &state).await;
+        let [reply] = reply.unwrap().try_into().unwrap();
 
         assert!(
             !reply.is_error(),
@@ -1402,7 +1401,7 @@ mod tests {
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
-        assert!(bob.on_join_chat(&no_password, &state).await.is_error());
+        assert!(bob.on_join_chat(&no_password, &state).await.is_err());
 
         let wrong_password = request(
             Opcode::JoinChat,
@@ -1412,7 +1411,7 @@ mod tests {
                 Field::string(FieldId::UserPassword, "nope"),
             ],
         );
-        assert!(bob.on_join_chat(&wrong_password, &state).await.is_error());
+        assert!(bob.on_join_chat(&wrong_password, &state).await.is_err());
 
         let right_password = request(
             Opcode::JoinChat,
@@ -1422,7 +1421,7 @@ mod tests {
                 Field::string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        assert!(!bob.on_join_chat(&right_password, &state).await.is_error());
+        assert!(!bob.on_join_chat(&right_password, &state).await.unwrap()[0].is_error());
     }
 
     #[tokio::test]
@@ -1438,7 +1437,7 @@ mod tests {
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
-        assert!(!bob.on_join_chat(&join, &state).await.is_error());
+        assert!(!bob.on_join_chat(&join, &state).await.unwrap()[0].is_error());
     }
 
     #[tokio::test]
@@ -1846,6 +1845,7 @@ mod tests {
         let [reply] = alice
             .on_invite_new_chat(&invite, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1877,6 +1877,7 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
         let replies = alice.on_invite_new_chat(&invite, &state).await;
+        let replies = replies.unwrap();
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
@@ -1915,7 +1916,7 @@ mod tests {
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
-        bob.on_join_chat(&join, &state).await;
+        bob.on_join_chat(&join, &state).await.unwrap();
 
         assert!(!state.is_invited(chat_id, 2).await);
     }
@@ -1936,6 +1937,7 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let replies = bob.on_reject_chat_invite(&decline, &state).await;
+        let replies = replies.unwrap();
 
         assert!(replies.is_empty());
         assert!(!state.is_invited(chat_id, 2).await);
@@ -1959,6 +1961,7 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let replies = bob.on_reject_chat_invite(&decline, &state).await;
+        let replies = replies.unwrap();
         assert!(replies.is_empty());
 
         let notify = alice_rx

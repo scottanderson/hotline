@@ -17,7 +17,7 @@ use crate::state::{
     TransferRef, TransferTarget,
 };
 
-use super::connection::Session;
+use super::connection::{Reply, Session};
 
 impl Session {
     /// [`myTran_GetFileNameList`] (200)
@@ -27,10 +27,10 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::FILE_LIST) {
             let reason = "You are not allowed to list files.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
 
         // `myField_FilePath` (202) is optional in the request; root is assumed
@@ -39,9 +39,7 @@ impl Session {
         let dir = match tx.file_path(FieldId::FilePath) {
             Some(Ok(dir)) => dir,
             Some(Err(_)) => {
-                return vec![tx.reply_error(
-                    "Cannot get file list because the specified folder could not be found.",
-                )];
+                Err("Cannot get file list because the specified folder could not be found.")?
             }
             None => HlPath::default(),
         };
@@ -49,13 +47,13 @@ impl Session {
         let requester = FileRequester { login: &self.login };
         let entries = match state.list_files(requester, &dir, self.access).await {
             Ok(entries) => entries,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let fields = entries
             .into_iter()
             .map(|entry| Field::bytes(FieldId::FileNameWithInfo, entry.encode(encoding)))
             .collect();
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// Decode a path field, [`myField_FilePath`] (202) or [`myField_FileNewPath`]
@@ -127,34 +125,34 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::DOWNLOAD_FILE) {
             let reason = "You are not allowed to download files.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
 
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let data_size = match state
             .file_size(&*store, requester, &dir, &name, self.access)
             .await
         {
             Ok(size) => size,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
 
         // `myField_FileXferOptions` (204) == 2 requests the raw file bytes with
         // no resume support.
         let raw = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(2);
         if raw && data_size == 0 {
-            return vec![tx.reply(vec![Field::u32(FieldId::TransferSize, 0)])];
+            return Ok(vec![tx.reply(vec![Field::u32(FieldId::TransferSize, 0)])]);
         }
         let info = if raw {
             Vec::new()
@@ -174,7 +172,7 @@ impl Session {
                     ResumedFork::new(data_size, resume.data.into()),
                     ResumedFork::new(resource_size, resume.resource.into()),
                 ),
-                Err(_) => return vec![tx.reply_error("Resume data is invalid.")],
+                Err(_) => Err("Resume data is invalid.")?,
             },
             _ => (
                 ResumedFork::whole(data_size),
@@ -212,7 +210,7 @@ impl Session {
         );
         self.record_activity(Activity::Download { name: name.into() }, state)
             .await;
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// Register and admit a download. Returns its [`myField_RefNum`] (107)
@@ -256,18 +254,18 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::BANNER_GET) {
             let reason = "You are not allowed to download the server banner.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let (size, reference) = state
             .start_banner_transfer(self.remote_addr.ip(), self.user_id)
             .await;
-        vec![tx.reply(vec![
+        Ok(vec![tx.reply(vec![
             Field::u32(FieldId::RefNum, reference.0),
             Field::u32(FieldId::TransferSize, size as u32),
-        ])]
+        ])])
     }
 
     /// [`myTran_UploadFile`] (203): start an upload. The destination must be
@@ -284,24 +282,24 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::UPLOAD_FILE) {
             let reason = "You are not allowed to upload files.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
 
         let (name, dir) = match self.upload_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let name = match store.stored_name(&name) {
             Ok(name) => name,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let resume = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(1);
         let size = tx
@@ -321,7 +319,7 @@ impl Session {
             .await
         {
             Ok(offset) => offset,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let resource_offset = if resume {
             state
@@ -368,7 +366,7 @@ impl Session {
         }
         self.record_activity(Activity::Upload { name: name.into() }, state)
             .await;
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_DownloadFldr`] (210): start a folder download. Replies with the
@@ -380,27 +378,27 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::DOWNLOAD_FOLDER) {
             let reason = "You are not allowed to download folders.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
 
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let items = match state
             .walk_folder(&*store, requester, &dir, &name, self.access)
             .await
         {
             Ok(items) => items,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let total_size: u64 = items.iter().map(|item| item.size).sum();
         let item_count = items.len() as u32;
@@ -409,7 +407,7 @@ impl Session {
             Field::u32(FieldId::FldrItemCount, item_count),
         ];
         if items.is_empty() {
-            return vec![tx.reply(fields)];
+            return Ok(vec![tx.reply(fields)]);
         }
 
         let kind = TransferKind::Folder(FolderTransfer {
@@ -426,7 +424,7 @@ impl Session {
         fields.extend(self.register_download(kind, total_size, 0, state).await);
         self.record_activity(Activity::Download { name: name.into() }, state)
             .await;
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_UploadFldr`] (213): start a folder upload, creating the folder
@@ -443,24 +441,24 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::UPLOAD_FOLDER) {
             let reason = "You are not allowed to upload folders.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
 
         let (name, dir) = match self.upload_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let name = match store.stored_name(&name) {
             Ok(name) => name,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let resume = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(1);
         let size = tx
@@ -479,7 +477,7 @@ impl Session {
             )
             .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
 
         let item_count = tx
@@ -489,7 +487,7 @@ impl Session {
         if item_count == 0 {
             self.record_activity(Activity::Upload { name: name.into() }, state)
                 .await;
-            return vec![tx.reply(vec![])];
+            return Ok(vec![tx.reply(vec![])]);
         }
         let reference = state
             .register_transfer(PendingTransfer {
@@ -513,7 +511,9 @@ impl Session {
             .await;
         self.record_activity(Activity::Upload { name: name.into() }, state)
             .await;
-        vec![tx.reply(vec![Field::u32(FieldId::RefNum, reference.0)])]
+        Ok(vec![
+            tx.reply(vec![Field::u32(FieldId::RefNum, reference.0)]),
+        ])
     }
 
     /// [`myTran_KillDownload`] (214): cancel one of this session's downloads,
@@ -524,7 +524,7 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &Arc<SharedState>,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if let Some(reference) = tx
             .field(FieldId::RefNum)
             .map(Field::as_u32)
@@ -532,7 +532,7 @@ impl Session {
         {
             state.kill_download(reference, self.user_id).await;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_DeleteFile`] (204): delete a file, or a folder and everything
@@ -543,16 +543,16 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         if let Err(reason) = state.delete_file(requester, &dir, &name, self.access).await {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_NewFolder`] (205): create a folder.
@@ -562,31 +562,31 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::CREATE_FOLDER) {
             let reason = "You are not allowed to create folders.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let name = match store.stored_name(&name) {
             Ok(name) => name,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         if let Err(reason) = state
             .mkdir(&*store, requester, &dir, &name, self.access)
             .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_GetFileInfo`] (206): fetch a file or folder's metadata. A
@@ -600,33 +600,33 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::FILE_GETINFO) {
             let reason = "You are not allowed to view a file's information.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let info = match state
             .file_info(&*store, requester, &dir, &name, self.access)
             .await
         {
             Ok(info) => info,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let comment = match state
             .file_comment(&*store, requester, &dir, &name, self.access)
             .await
         {
             Ok(comment) => comment,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let times = store.times(requester, &dir, &name).await;
         let date = |time: Option<SystemTime>| state.wire_date(time).encode().to_vec();
@@ -653,7 +653,7 @@ impl Session {
             let comment = self.cut_text(state.policy().text_limits().file_comment, &comment);
             fields.push(Field::string(FieldId::FileComment, comment.to_owned()));
         }
-        vec![tx.reply(fields)]
+        Ok(vec![tx.reply(fields)])
     }
 
     /// [`myTran_SetFileInfo`] (207): set a file or folder's
@@ -668,15 +668,15 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let new_name = match tx
             .string(FieldId::FileNewName)
@@ -684,7 +684,7 @@ impl Session {
         {
             Some(new_name) => match store.stored_name(&new_name) {
                 Ok(new_name) => Some(new_name),
-                Err(reason) => return vec![tx.reply_error(reason)],
+                Err(reason) => Err(reason)?,
             },
             None => None,
         };
@@ -698,23 +698,23 @@ impl Session {
             }
         });
         if new_name.is_none() && comment.is_none() {
-            return vec![tx.reply(vec![])];
+            return Ok(vec![tx.reply(vec![])]);
         }
         if let Some(comment) = &comment
             && let Err(reason) = state
                 .set_file_comment(&*store, requester, &dir, &name, comment, self.access)
                 .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         if let Some(new_name) = &new_name
             && let Err(reason) = state
                 .rename_file(&*store, requester, &dir, &name, new_name, self.access)
                 .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_MoveFile`] (208): move a file or folder into another folder.
@@ -724,23 +724,23 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let to_dir = match self.path_field(tx, FieldId::FileNewPath) {
             Ok(dir) => dir,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let requester = FileRequester { login: &self.login };
         if let Err(reason) = state
             .move_file(requester, &dir, &name, &to_dir, self.access)
             .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 
     /// [`myTran_MakeFileAlias`] (209): create an alias pointing at another file.
@@ -750,18 +750,18 @@ impl Session {
         &self,
         tx: &Transaction<Received>,
         state: &SharedState,
-    ) -> Vec<Transaction> {
+    ) -> Reply {
         if !self.access.contains(Access::MAKE_ALIAS) {
             let reason = "You are not allowed to make aliases.";
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
         let (name, dir) = match self.file_name_and_dir(tx) {
             Ok(result) => result,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let link_dir = match self.path_field(tx, FieldId::FileNewPath) {
             Ok(dir) => dir,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let link_name = tx
             .string(FieldId::FileNewName)
@@ -769,11 +769,11 @@ impl Session {
         let requester = FileRequester { login: &self.login };
         let store = match state.files_for(&self.login).await {
             Ok(store) => store,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         let link_name = match store.stored_name(&link_name) {
             Ok(link_name) => link_name,
-            Err(reason) => return vec![tx.reply_error(reason)],
+            Err(reason) => Err(reason)?,
         };
         if let Err(reason) = state
             .symlink_file(
@@ -787,9 +787,9 @@ impl Session {
             )
             .await
         {
-            return vec![tx.reply_error(reason)];
+            Err(reason)?;
         }
-        vec![tx.reply(vec![])]
+        Ok(vec![tx.reply(vec![])])
     }
 }
 
@@ -817,12 +817,7 @@ mod tests {
         session.access_extra.remove(AccessExtra::BANNER_GET);
 
         let get = request(Opcode::DownloadBanner, 1, vec![]);
-        let [reply] = session
-            .on_download_banner(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_download_banner(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -838,6 +833,7 @@ mod tests {
         let [reply] = session
             .on_download_banner(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -872,6 +868,7 @@ mod tests {
         let [reply] = session
             .on_download_banner(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -918,12 +915,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
-            .on_download_file(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_download_file(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -941,6 +933,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1001,6 +994,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1038,6 +1032,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(reply.field(FieldId::WaitingCount).is_none());
@@ -1058,6 +1053,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reference = reply
@@ -1074,6 +1070,7 @@ mod tests {
         let [reply] = session
             .on_kill_download(&kill, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1101,6 +1098,7 @@ mod tests {
         let [first_reply] = first_session
             .on_download_file(&first_get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(first_reply.field(FieldId::WaitingCount).is_none());
@@ -1113,6 +1111,7 @@ mod tests {
         let [second_reply] = second_session
             .on_download_file(&second_get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let waiting_count = second_reply
@@ -1195,6 +1194,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1245,6 +1245,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1288,6 +1289,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
 
@@ -1315,13 +1317,7 @@ mod tests {
                 Field::bytes(FieldId::FileResumeData, vec![1, 2, 3]),
             ],
         );
-        let [reply] = session
-            .on_download_file(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-
-        assert!(reply.is_error());
+        assert!(session.on_download_file(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1334,12 +1330,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "missing.txt")],
         );
-        let [reply] = session
-            .on_download_file(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_download_file(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1364,6 +1355,7 @@ mod tests {
         let [reply] = session
             .on_get_file_name_list(&list, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1399,6 +1391,7 @@ mod tests {
         let [reply] = session
             .on_get_file_name_list(&list, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1426,12 +1419,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_download_file(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_download_file(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1458,6 +1446,7 @@ mod tests {
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1494,12 +1483,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_move_file(&r#move, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_move_file(&r#move, &state).await.is_err());
         let requester = FileRequester { login: "" };
         assert!(
             state
@@ -1533,12 +1517,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_make_file_alias(&alias, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_make_file_alias(&alias, &state).await.is_err());
         let requester = FileRequester { login: "" };
         assert!(
             !state
@@ -1569,12 +1548,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_get_file_info(&getinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_get_file_info(&getinfo, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1596,12 +1570,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_new_folder(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_new_folder(&mkdir, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1626,12 +1595,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&setinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1659,6 +1623,7 @@ mod tests {
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1698,12 +1663,7 @@ mod tests {
         let session = test_session("Alice", access);
 
         let get = folder_request(Opcode::DownloadFldr, &[], "Top", vec![]);
-        let [reply] = session
-            .on_download_fldr(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_download_fldr(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1718,6 +1678,7 @@ mod tests {
         let [reply] = session
             .on_download_fldr(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1763,6 +1724,7 @@ mod tests {
         let [reply] = session
             .on_download_fldr(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1794,6 +1756,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -1827,6 +1790,7 @@ mod tests {
         let [reply] = session
             .on_download_file(&get, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(reply.field(FieldId::RefNum).is_none());
@@ -1844,13 +1808,13 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        session.on_download_file(&get, &state).await;
+        session.on_download_file(&get, &state).await.unwrap();
         let missing = request(
             Opcode::DownloadFile,
             2,
             vec![Field::string(FieldId::FileName, "b.txt")],
         );
-        session.on_download_file(&missing, &state).await;
+        assert!(session.on_download_file(&missing, &state).await.is_err());
 
         assert_eq!(
             log.activities(),
@@ -1874,7 +1838,7 @@ mod tests {
             .unwrap();
 
         let get = folder_request(Opcode::DownloadFldr, &[], "Empty", vec![]);
-        session.on_download_fldr(&get, &state).await;
+        session.on_download_fldr(&get, &state).await.unwrap();
         assert_eq!(log.activities(), []);
     }
 
@@ -1886,7 +1850,7 @@ mod tests {
         let session = test_session("Alice", Access::all());
 
         let get = folder_request(Opcode::DownloadFldr, &[], "Top", vec![]);
-        session.on_download_fldr(&get, &state).await;
+        session.on_download_fldr(&get, &state).await.unwrap();
         assert_eq!(
             log.activities(),
             [Activity::Download { name: "Top".into() }]
@@ -1907,9 +1871,12 @@ mod tests {
                 vec![Field::string(FieldId::FileName, name)],
             )
         };
-        session.on_upload_file(&put("new.txt"), &state).await;
+        session
+            .on_upload_file(&put("new.txt"), &state)
+            .await
+            .unwrap();
         let taken = session.on_upload_file(&put("taken.txt"), &state).await;
-        assert!(taken[0].is_error());
+        assert!(taken.is_err());
 
         assert_eq!(
             log.activities(),
@@ -1925,12 +1892,7 @@ mod tests {
         let session = test_session("Alice", Access::all());
 
         let get = folder_request(Opcode::DownloadFldr, &[], "Missing", vec![]);
-        let [reply] = session
-            .on_download_fldr(&get, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_download_fldr(&get, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1941,12 +1903,7 @@ mod tests {
         let session = test_session("Alice", access);
 
         let put = folder_request(Opcode::UploadFldr, &[], "New", vec![]);
-        let [reply] = session
-            .on_upload_fldr(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_upload_fldr(&put, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1957,12 +1914,7 @@ mod tests {
         let session = test_session("Alice", access);
 
         let put = folder_request(Opcode::UploadFldr, &[], "New", vec![]);
-        let [reply] = session
-            .on_upload_fldr(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_upload_fldr(&put, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -1987,6 +1939,7 @@ mod tests {
         let [reply] = session
             .on_upload_fldr(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2026,6 +1979,7 @@ mod tests {
         let [reply] = session
             .on_upload_fldr(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2043,7 +1997,7 @@ mod tests {
         let session = test_session("Alice", Access::all());
 
         let put = folder_request(Opcode::UploadFldr, &[], "New", vec![]);
-        session.on_upload_fldr(&put, &state).await;
+        session.on_upload_fldr(&put, &state).await.unwrap();
         assert_eq!(log.activities(), [Activity::Upload { name: "New".into() }]);
     }
 
@@ -2059,10 +2013,7 @@ mod tests {
         let is_error = |tx: Transaction<Received>| {
             let session = &session;
             let state = &state;
-            async move {
-                let [reply] = session.on_upload_fldr(&tx, state).await.try_into().unwrap();
-                reply.is_error()
-            }
+            async move { session.on_upload_fldr(&tx, state).await.is_err() }
         };
 
         assert!(is_error(put("Top", vec![])).await);
@@ -2083,15 +2034,9 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
+        assert_eq!(session
             .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot accept upload of the file “a.txt” because you are only allowed to upload to the “Uploads” folder."
-        );
+            .await, Err("Cannot accept upload of the file “a.txt” because you are only allowed to upload to the “Uploads” folder.".into()));
     }
 
     #[tokio::test]
@@ -2120,6 +2065,7 @@ mod tests {
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2143,23 +2089,13 @@ mod tests {
             )
         };
 
-        let [reply] = session
+        assert_eq!(session
             .on_upload_file(&put(101), &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            reply
-                .received(text_encoding::DEFAULT)
-                .string(FieldId::ErrorText)
-                .as_deref(),
-            Some(
-                "Cannot accept upload of the file “a.txt” because there is not enough free disk space."
-            )
-        );
+            .await, Err("Cannot accept upload of the file “a.txt” because there is not enough free disk space.".into()));
         let [reply] = session
             .on_upload_file(&put(100), &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2185,10 +2121,7 @@ mod tests {
         let is_error = |tx: Transaction<Received>| {
             let session = &session;
             let state = &state;
-            async move {
-                let [reply] = session.on_upload_fldr(&tx, state).await.try_into().unwrap();
-                reply.is_error()
-            }
+            async move { session.on_upload_fldr(&tx, state).await.is_err() }
         };
 
         assert!(is_error(put("New", 101, false)).await);
@@ -2213,15 +2146,9 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
+        assert_eq!(session
             .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot accept upload because there is already a file named “a.txt”. Try choosing a different name."
-        );
+            .await, Err("Cannot accept upload because there is already a file named “a.txt”. Try choosing a different name.".into()));
     }
 
     #[tokio::test]
@@ -2237,12 +2164,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
-            .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_upload_file(&put, &state).await.is_err());
         assert!(
             state
                 .file_exists(FileRequester { login: "" }, &HlPath::default(), &partial)
@@ -2272,6 +2194,7 @@ mod tests {
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2304,13 +2227,8 @@ mod tests {
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
         );
-        let [reply] = session
-            .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
+            session.on_upload_file(&put, &state).await.unwrap_err(),
             "Cannot resume upload of the file “a.txt” because it is already fully transfered."
         );
     }
@@ -2335,6 +2253,7 @@ mod tests {
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reply = reply.received(text_encoding::DEFAULT);
@@ -2379,6 +2298,7 @@ mod tests {
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2429,6 +2349,7 @@ mod tests {
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2469,14 +2390,9 @@ mod tests {
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
         );
-        let [reply] = session
-            .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "Cannot resume upload of the file “a.txt” because it does not exist."
+            session.on_upload_file(&put, &state).await,
+            Err("Cannot resume upload of the file “a.txt” because it does not exist.".into())
         );
     }
 
@@ -2498,15 +2414,9 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
+        assert_eq!(session
             .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot accept upload of the file “a.txt” because the specified folder could not be found."
-        );
+            .await, Err("Cannot accept upload of the file “a.txt” because the specified folder could not be found.".into()));
     }
 
     #[tokio::test]
@@ -2528,12 +2438,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_upload_file(&put, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_upload_file(&put, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -2551,6 +2456,7 @@ mod tests {
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2575,12 +2481,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
-            .on_delete_file(&delete, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_delete_file(&delete, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -2593,14 +2494,9 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "missing.txt")],
         );
-        let [reply] = session
-            .on_delete_file(&delete, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "Cannot delete “missing.txt” because it does not exist or cannot be found."
+            session.on_delete_file(&delete, &state).await,
+            Err("Cannot delete “missing.txt” because it does not exist or cannot be found.".into())
         );
     }
 
@@ -2623,6 +2519,7 @@ mod tests {
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2651,13 +2548,8 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_new_folder(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
+            session.on_new_folder(&mkdir, &state).await.unwrap_err(),
             "Cannot create folder “New” because the enclosing folder could not be found."
         );
     }
@@ -2674,15 +2566,9 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
+        assert_eq!(session
             .on_new_folder(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(
-            error_text(&reply),
-            "Cannot create folder “a.txt” because there is already a file or folder with that name."
-        );
+            .await, Err("Cannot create folder “a.txt” because there is already a file or folder with that name.".into()));
     }
 
     #[tokio::test]
@@ -2704,14 +2590,9 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_move_file(&move_tx, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "Cannot move “a.txt” because the destination folder could not be found."
+            session.on_move_file(&move_tx, &state).await,
+            Err("Cannot move “a.txt” because the destination folder could not be found.".into())
         );
     }
 
@@ -2725,14 +2606,9 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
-            .on_make_file_alias(&alias, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "Cannot make alias because there is no file/folder named “a.txt”."
+            session.on_make_file_alias(&alias, &state).await,
+            Err("Cannot make alias because there is no file/folder named “a.txt”.".into())
         );
         let requester = FileRequester { login: "" };
         assert!(
@@ -2759,6 +2635,7 @@ mod tests {
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2788,6 +2665,7 @@ mod tests {
         let [reply] = session
             .on_new_folder(&mkdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2811,6 +2689,7 @@ mod tests {
         let [reply] = session
             .on_new_folder(&mkdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2833,12 +2712,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "NewFolder")],
         );
-        let [reply] = session
-            .on_new_folder(&mkdir, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_new_folder(&mkdir, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -2850,12 +2724,7 @@ mod tests {
         session.access_extra.remove(AccessExtra::FILE_LIST);
 
         let list = request(Opcode::GetFileNameList, 1, vec![]);
-        let [reply] = session
-            .on_get_file_name_list(&list, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_get_file_name_list(&list, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -2871,12 +2740,7 @@ mod tests {
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
-        let [reply] = session
-            .on_get_file_info(&getinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_get_file_info(&getinfo, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -2896,6 +2760,7 @@ mod tests {
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -2941,6 +2806,7 @@ mod tests {
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reply = reply.received(encoding);
@@ -2973,6 +2839,7 @@ mod tests {
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let reply = reply.received(encoding);
@@ -3006,6 +2873,7 @@ mod tests {
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3033,6 +2901,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3081,12 +2950,10 @@ mod tests {
                 false,
             ),
         ] {
-            let [reply] = session
-                .on_set_file_info(&setinfo, &state)
-                .await
-                .try_into()
-                .unwrap();
-            assert_eq!(reply.is_error(), !renamed);
+            assert_eq!(
+                session.on_set_file_info(&setinfo, &state).await.is_err(),
+                !renamed
+            );
             let requester = FileRequester { login: "" };
             assert_eq!(
                 state
@@ -3115,6 +2982,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3145,6 +3013,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3191,6 +3060,7 @@ mod tests {
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3224,12 +3094,7 @@ mod tests {
                 Field::string(FieldId::FileNewName, "b.txt"),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&setinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -3249,14 +3114,9 @@ mod tests {
                 Field::string(FieldId::FileNewName, "Box"),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&setinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
         assert_eq!(
-            error_text(&reply),
-            "You are not allowed to rename drop boxes."
+            session.on_set_file_info(&setinfo, &state).await,
+            Err("You are not allowed to rename drop boxes.".into())
         );
     }
 
@@ -3277,12 +3137,8 @@ mod tests {
                 Field::string(FieldId::FileNewName, "Box"),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&setinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert_eq!(error_text(&reply), "You are not allowed to rename folders.");
+        let reply = session.on_set_file_info(&setinfo, &state).await;
+        assert_eq!(reply, Err("You are not allowed to rename folders.".into()));
     }
 
     #[tokio::test]
@@ -3303,6 +3159,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         if cfg!(windows) {
@@ -3327,6 +3184,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3358,6 +3216,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3370,6 +3229,7 @@ mod tests {
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert_eq!(
@@ -3400,6 +3260,7 @@ mod tests {
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         let comment = reply
@@ -3426,6 +3287,7 @@ mod tests {
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3463,12 +3325,7 @@ mod tests {
                 Field::string(FieldId::FileComment, "kept"),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&set, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_set_file_info(&set, &state).await.is_err());
         assert_eq!(
             state
                 .file_comment(
@@ -3502,12 +3359,7 @@ mod tests {
                 Field::string(FieldId::FileComment, "a note"),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&setinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -3527,12 +3379,7 @@ mod tests {
                 Field::string(FieldId::FileComment, "a note"),
             ],
         );
-        let [reply] = session
-            .on_set_file_info(&setinfo, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -3552,6 +3399,7 @@ mod tests {
         let [reply] = session
             .on_new_folder(&mkdir, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3585,6 +3433,7 @@ mod tests {
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3624,6 +3473,7 @@ mod tests {
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
@@ -3661,12 +3511,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_move_file(&move_tx, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_move_file(&move_tx, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -3690,12 +3535,7 @@ mod tests {
                 ),
             ],
         );
-        let [reply] = session
-            .on_make_file_alias(&symlink, &state)
-            .await
-            .try_into()
-            .unwrap();
-        assert!(reply.is_error());
+        assert!(session.on_make_file_alias(&symlink, &state).await.is_err());
     }
 
     #[tokio::test]
@@ -3721,6 +3561,7 @@ mod tests {
         let [reply] = session
             .on_make_file_alias(&symlink, &state)
             .await
+            .unwrap()
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
