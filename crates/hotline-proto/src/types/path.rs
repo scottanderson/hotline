@@ -39,14 +39,18 @@ impl HlPath {
     /// Encode to bytes suitable for a [`myField_FilePath`] (202) or [`myField_NewsPath`] (325)
     /// field.
     ///
-    /// Cuts each component name at a whole character to 255 bytes.
+    /// Cuts each component name at a whole character to 255 bytes. Fails
+    /// if the path has more than 65535 components.
     ///
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
     pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut w = VecWriter::new()
-            .u16(self.components.len() as u16)
-            .with_encoding(encoding);
+        let count = self.components.len();
+        let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
+            what: "path components",
+            len: count,
+        })?;
+        let mut w = VecWriter::new().u16(count).with_encoding(encoding);
         for name in &self.components {
             w = w.u16(0).pstring(name);
         }
@@ -125,6 +129,18 @@ mod tests {
         assert!(matches!(
             HlPath::decode(&buf, encoding),
             Err(ProtoError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn path_encode_rejects_more_than_65535_components() {
+        let path = HlPath::new(vec![""; 65536]);
+        assert!(matches!(
+            path.encode(text_encoding::DEFAULT),
+            Err(ProtoError::TooLong {
+                what: "path components",
+                len: 65536
+            })
         ));
     }
 }

@@ -5,7 +5,7 @@
 //! [`myTran_DownloadFldr`]: crate::Opcode::DownloadFldr
 //! [`myTran_UploadFldr`]: crate::Opcode::UploadFldr
 
-use crate::error::Result;
+use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
 use crate::types::HlPath;
 use crate::wire::{ArrayReader, SliceReader, VecWriter};
@@ -47,12 +47,17 @@ impl FolderItemHeader {
     const LEN: usize = 2;
 
     /// Encode the full wire form: `size(2) | is_folder(2) | path`,
-    /// `size` covering everything after itself.
+    /// `size` covering everything after itself. Fails if the path does
+    /// not encode, or if `size` is over 65535.
     pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let path_bytes = self.path.encode(encoding)?;
         let body_len = path_bytes.len().saturating_add(Self::LEN);
+        let size = u16::try_from(body_len).map_err(|_| ProtoError::TooLong {
+            what: "folder item",
+            len: body_len,
+        })?;
         let w = VecWriter::with_capacity(body_len.saturating_add(2))
-            .u16(body_len as u16)
+            .u16(size)
             .u16(u16::from(self.is_folder))
             .bytes(&path_bytes);
         Ok(w.finish())
@@ -109,6 +114,21 @@ mod tests {
         body.extend(HlPath::new(["a.txt"]).encode(encoding).unwrap());
         let decoded = FolderItemHeader::decode_body(&body, encoding).unwrap();
         assert!(!decoded.is_folder);
+    }
+
+    #[test]
+    fn folder_item_header_refuses_a_size_over_65535() {
+        let header = FolderItemHeader {
+            is_folder: false,
+            path: HlPath::new(vec!["x".repeat(255); 254]),
+        };
+        assert!(matches!(
+            header.encode(text_encoding::DEFAULT),
+            Err(ProtoError::TooLong {
+                what: "folder item",
+                len: 65536
+            })
+        ));
     }
 
     #[test]

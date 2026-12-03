@@ -26,15 +26,19 @@ impl UserNameWithInfo {
     /// `user_id(2) | icon(2) | flags(2) | name_len(2)`.
     const LEN: usize = 8;
 
-    /// Encode to the packed wire representation.
+    /// The longest name that keeps the record within the 65535 bytes of a
+    /// field: 65535 less [`Self::LEN`].
+    const MAX_NAME_LEN: u16 = u16::MAX - Self::LEN as u16;
+
+    /// Encode to the packed wire representation. Cuts the name at a whole
+    /// character so that the record fits in a field.
     pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        let name_bytes = encoding.encode(&self.name);
-        VecWriter::with_capacity(name_bytes.len().saturating_add(Self::LEN))
+        VecWriter::with_capacity(self.name.len().saturating_add(Self::LEN))
             .u16(self.user_id)
             .u16(self.icon)
             .u16(self.flags.bits())
-            .u16(name_bytes.len() as u16)
-            .bytes(&name_bytes)
+            .with_encoding(encoding)
+            .wstring(&self.name, Self::MAX_NAME_LEN)
             .finish()
     }
 
@@ -108,5 +112,16 @@ mod tests {
             &*UserNameWithInfo::decode(&bytes, encoding).unwrap().name,
             "???"
         );
+    }
+
+    #[test]
+    fn user_name_with_info_cuts_a_name_to_fit_in_a_field() {
+        let user = UserNameWithInfo {
+            user_id: 1,
+            icon: 0,
+            flags: UserFlags::empty(),
+            name: "x".repeat(65536).into(),
+        };
+        assert_eq!(user.encode(text_encoding::DEFAULT).len(), 65535);
     }
 }

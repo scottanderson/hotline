@@ -33,17 +33,20 @@ impl FileNameWithInfo {
     /// name_script(2) | name_len(2)`.
     const LEN: usize = 20;
 
-    /// Encode to the packed wire representation.
+    /// The longest name in an entry, in bytes.
+    const MAX_NAME_LEN: u16 = 255;
+
+    /// Encode to the packed wire representation. Cuts the name at a whole
+    /// character to 255 bytes.
     pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        let name_bytes = encoding.encode(&self.name);
-        VecWriter::with_capacity(name_bytes.len().saturating_add(Self::LEN))
+        VecWriter::with_capacity(self.name.len().saturating_add(Self::LEN))
             .bytes(&self.file_type)
             .bytes(&self.creator)
             .u32(self.size)
             .u32(0) // reserved
             .u16(0) // name script
-            .u16(name_bytes.len() as u16)
-            .bytes(&name_bytes)
+            .with_encoding(encoding)
+            .wstring(&self.name, Self::MAX_NAME_LEN)
             .finish()
     }
 
@@ -109,5 +112,18 @@ mod tests {
         let decoded = FileNameWithInfo::decode(&bytes, encoding).unwrap();
         assert_eq!(decoded, file);
         assert!(decoded.is_folder());
+    }
+
+    #[test]
+    fn file_name_with_info_cuts_a_name_to_255_bytes() {
+        let encoding = text_encoding::DEFAULT;
+        let file = FileNameWithInfo {
+            file_type: *b"TEXT",
+            creator: *b"ttxt",
+            size: 0,
+            name: "x".repeat(256).into(),
+        };
+        let decoded = FileNameWithInfo::decode(&file.encode(encoding), encoding).unwrap();
+        assert_eq!(decoded.name.len(), 255);
     }
 }
