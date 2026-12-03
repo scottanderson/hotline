@@ -313,10 +313,14 @@ impl Session {
                 room.subject.into_string(),
             ));
         }
-        for member_id in room.members {
-            if new && member_id != self.user_id {
-                state.send_to(member_id, notify.clone()).await;
+        if new {
+            for &member_id in &room.members {
+                if member_id != self.user_id {
+                    state.send_to(member_id, notify.clone()).await;
+                }
             }
+        }
+        for member_id in room.members {
             if let Some(entry) = state
                 .user(member_id)
                 .await
