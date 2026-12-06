@@ -716,7 +716,7 @@ impl Shared {
     }
 }
 
-/// Forwards every transaction the server sends until the connection ends.
+/// Forwards each push the server sends until the connection ends.
 async fn read_loop(
     mut reader: FramedRead<OwnedReadHalf, TransactionCodec>,
     shared: Arc<Shared>,
@@ -731,8 +731,8 @@ async fn read_loop(
             };
             if let Some(sender) = sender {
                 let _ = sender.send(tx);
-                continue;
             }
+            continue;
         }
         let _ = events.send(tx);
     }
@@ -760,5 +760,44 @@ mod tests {
         assert_eq!(counter.next().get(), u32::MAX);
         assert_eq!(counter.next().get(), 1);
         assert_eq!(counter.next().get(), 2);
+    }
+
+    #[tokio::test]
+    async fn read_loop_drops_a_reply_that_no_request_waits_for() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let (read_half, _write_half) = stream.into_split();
+        let reader = FramedRead::new(
+            read_half,
+            TransactionCodec::for_client(EncodingHandle::default()),
+        );
+        let shared = Arc::new(Shared {
+            pending: Mutex::new(PendingState::Open(HashMap::new())),
+            connected: Instant::now(),
+            last_traffic: AtomicU64::new(0),
+        });
+        let (events_tx, mut events) = mpsc::unbounded_channel();
+        tokio::spawn(read_loop(reader, shared, events_tx));
+
+        let mut server = FramedWrite::new(
+            server,
+            TransactionCodec::for_server(EncodingHandle::default()),
+        );
+        let request = Transaction::request(Opcode::Login, 9, vec![]);
+        let request = request.received(hotline_proto::text_encoding::DEFAULT);
+        server.send(request.reply(vec![])).await.unwrap();
+        server
+            .send(Transaction::push(Opcode::ServerMsg, vec![]))
+            .await
+            .unwrap();
+
+        let push = events.recv().await.unwrap();
+        assert_eq!(
+            push.r#type(),
+            hotline_proto::opcode::TransactionType::Request(Opcode::ServerMsg)
+        );
     }
 }

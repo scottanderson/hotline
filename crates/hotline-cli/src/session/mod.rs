@@ -197,21 +197,10 @@ impl ClientSession {
         self.server_version.is_some_and(|v| v >= version)
     }
 
-    /// Show the error text of a reply that no request waits for.
-    fn show_unmatched_error(&mut self, tx: &Transaction<Received>) {
-        if tx.is_error() {
-            let text = tx
-                .string(FieldId::ErrorText)
-                .unwrap_or_else(|| "unknown error".to_string());
-            self.push(text, LineKind::Error);
-        }
-    }
-
     /// Apply one server-initiated transaction (chat relay, user list
     /// change, permission denial, ...) to the session state.
     pub fn apply_server_event(&mut self, tx: &Transaction<Received>) -> EventOutcome {
         let TransactionType::Request(opcode) = tx.r#type() else {
-            self.show_unmatched_error(tx);
             return EventOutcome::Applied;
         };
         match opcode {
@@ -736,17 +725,6 @@ mod tests {
             &*session.lines.last().unwrap().text,
             "server banner: http://example.com"
         );
-    }
-
-    #[test]
-    fn show_unmatched_error_shows_the_error_text() {
-        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let encoding = hotline_proto::text_encoding::DEFAULT;
-        let invite = Transaction::request(Opcode::InviteToChat, 7, vec![]).received(encoding);
-        let error = invite.reply_error("no such user");
-        let _ = session.apply_server_event(&error.received(encoding));
-        assert_eq!(&*session.lines.last().unwrap().text, "no such user");
-        assert_eq!(session.lines.last().unwrap().kind, LineKind::Error);
     }
 
     #[test]
