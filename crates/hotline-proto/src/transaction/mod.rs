@@ -68,12 +68,22 @@ pub struct Transaction<S = Built<'static>> {
 impl<'a> Transaction<Built<'a>> {
     /// Build a request transaction from a set of fields.
     pub const fn request(opcode: Opcode, trans: u32, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self::assemble(TransactionType::Request(opcode), trans, 0, fields)
+        Self {
+            r#type: TransactionType::Request(opcode),
+            trans,
+            flag: 0,
+            fields: FieldList::new(fields),
+        }
     }
 
     /// Build a server push. The server codec gives its `trans`.
     pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self::assemble(TransactionType::Request(opcode), 0, 0, fields)
+        Self {
+            r#type: TransactionType::Request(opcode),
+            trans: 0,
+            flag: 0,
+            fields: FieldList::new(fields),
+        }
     }
 
     /// Assign this push's per-connection `trans` sequence number.
@@ -82,22 +92,6 @@ impl<'a> Transaction<Built<'a>> {
             self.trans = counter.next_trans();
         }
         self
-    }
-
-    /// Shared constructor: every wire representation (request/reply/push)
-    /// differs only in `r#type`, `trans`, and `flag`.
-    const fn assemble(
-        r#type: TransactionType,
-        trans: u32,
-        flag: u32,
-        fields: Vec<Field<Built<'a>>>,
-    ) -> Self {
-        Self {
-            r#type,
-            trans,
-            flag,
-            fields: FieldList::new(fields),
-        }
     }
 
     /// Append the full transaction to `out`: 20-byte fixed prefix, then
@@ -189,7 +183,12 @@ impl Transaction<Received> {
     /// Build a reply to this request transaction, carrying `fields`.
     pub fn reply(&self, fields: Vec<Field>) -> Transaction {
         debug_assert_matches!(self.r#type, TransactionType::Request(_));
-        Transaction::assemble(TransactionType::Reply, self.trans, 0, fields)
+        Transaction {
+            r#type: TransactionType::Reply,
+            trans: self.trans,
+            flag: 0,
+            fields: FieldList::new(fields),
+        }
     }
 
     /// Build an error reply to this (request) transaction: the error flag
@@ -199,12 +198,12 @@ impl Transaction<Received> {
     ///
     /// [`myField_ErrorText`]: crate::FieldId::ErrorText
     pub fn reply_error(&self, message: impl Into<Cow<'static, str>>) -> Transaction {
-        Transaction::assemble(
-            TransactionType::Reply,
-            self.trans,
-            1,
-            vec![Field::string(FieldId::ErrorText, message)],
-        )
+        Transaction {
+            r#type: TransactionType::Reply,
+            trans: self.trans,
+            flag: 1,
+            fields: FieldList::new(vec![Field::string(FieldId::ErrorText, message)]),
+        }
     }
 
     /// `id`'s field as text, if present.
