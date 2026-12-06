@@ -51,8 +51,9 @@ impl Server {
 
     /// Accept connections on `listener` and file transfers on
     /// `htxf_listener` forever, spawning one task per client. A client
-    /// finds `htxf_listener` on the port after `listener`'s. Never returns
-    /// unless the listener errors.
+    /// finds `htxf_listener` on the port after `listener`'s. A failed
+    /// accept is logged, and the listener goes on. Returns only when a
+    /// listener has no local address.
     pub async fn run_on(self, listener: TcpListener, htxf_listener: TcpListener) -> Result<()> {
         tracing::info!(addr = %listener.local_addr()?, "hotline-server listening");
         tracing::info!(
@@ -65,7 +66,13 @@ impl Server {
         });
 
         loop {
-            let (stream, peer) = listener.accept().await?;
+            let (stream, peer) = match listener.accept().await {
+                Ok(x) => x,
+                Err(e) => {
+                    tracing::warn!(error = %e, "accept failed");
+                    continue;
+                }
+            };
             if self.state.is_quitting() {
                 tracing::debug!(%peer, "rejected connection while quitting");
                 continue;
