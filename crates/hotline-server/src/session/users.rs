@@ -743,6 +743,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_122nd_transaction_in_a_minute_leaves_the_user_away() {
+        let state = state_with_flood();
+        let mut session = test_session("Alice", Access::all());
+        let _rx = state.register_recipient(session.user_id).await;
+        let ping = || request(Opcode::KeepConnectionAlive, 1, vec![]);
+        let config = ServerConfig::default();
+
+        session.is_away = true;
+        session.handle(&ping(), &state, &config).await;
+        assert!(!session.is_away);
+        for _ in 1..121 {
+            session.handle(&ping(), &state, &config).await;
+        }
+        session.is_away = true;
+        session.handle(&ping(), &state, &config).await;
+
+        assert!(session.is_away);
+    }
+
+    #[tokio::test]
     async fn can_spam_exempts_a_session_from_the_flood_policy() {
         let state = state_with_flood();
         let mut session = test_session("Alice", Access::all());

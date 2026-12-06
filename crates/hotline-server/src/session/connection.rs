@@ -297,13 +297,9 @@ impl Session {
                     if matches!(session.state, SessionState::LoginFailed) {
                         continue;
                     }
-                    state.touch_user(session.user_id).await;
                     let now = tokio::time::Instant::now();
                     idle_sleep.as_mut().reset(deadline(now, IDLE_THRESHOLD));
                     login_sleep.as_mut().reset(deadline(now, config.login_timeout));
-                    if session.is_away {
-                        session.set_away(false, state).await;
-                    }
                     for reply in session.handle(&tx, state, config).await {
                         send_unless_ended(writer, reply, rx).await?;
                     }
@@ -443,6 +439,7 @@ impl Session {
     }
 
     /// Handle one request, returning zero or more transactions in reply.
+    /// A request that the flood policy allows marks the user active.
     pub(super) async fn handle(
         &mut self,
         tx: &Transaction<Received>,
@@ -451,6 +448,10 @@ impl Session {
     ) -> Vec<Transaction> {
         if self.flood_banned(FloodEvent::Transaction, state).await {
             return vec![];
+        }
+        state.touch_user(self.user_id).await;
+        if self.is_away {
+            self.set_away(false, state).await;
         }
         let TransactionType::Request(opcode) = tx.r#type() else {
             tracing::debug!(opcode = ?tx.r#type(), "not a recognized client request");
