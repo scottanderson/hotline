@@ -39,6 +39,14 @@ pub trait Writer: sealed::Sealed {
         self
     }
 
+    /// Write a Pascal-style string of `bytes`: a 1-byte length prefix, then
+    /// the first 255 bytes at most.
+    fn pstring_bytes(&mut self, bytes: &[u8]) -> &mut Self {
+        let bytes = bytes.get(..usize::from(u8::MAX)).unwrap_or(bytes);
+        let len = u8::try_from(bytes.len()).unwrap_or(u8::MAX);
+        self.u8(len).bytes(bytes)
+    }
+
     /// Write zero bytes up to offset `at`.
     ///
     /// # Panics
@@ -257,5 +265,18 @@ mod tests {
                 len: 65_536
             })
         ));
+    }
+
+    #[test]
+    fn pstring_bytes_writes_the_length_then_the_bytes() {
+        let buf = VecWriter::new().pstring_bytes(&[0x8e, b'a']).finish();
+        assert_eq!(buf, [2, 0x8e, b'a']);
+    }
+
+    #[test]
+    fn pstring_bytes_cuts_at_255_bytes() {
+        let buf = VecWriter::new().pstring_bytes(&[7; 256]).finish();
+        assert_eq!(buf[0], 255);
+        assert_eq!(buf.len(), 256);
     }
 }

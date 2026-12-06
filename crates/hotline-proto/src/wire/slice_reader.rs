@@ -70,6 +70,13 @@ impl<'a, E> SliceReader<'a, E> {
         self.array().map(u32::from_be_bytes)
     }
 
+    /// Read the bytes of a Pascal-style string: a 1-byte length, then that
+    /// many bytes.
+    pub fn pstring_bytes(&mut self) -> Result<&'a [u8]> {
+        let len = self.u8()?;
+        self.bytes(usize::from(len))
+    }
+
     /// The bytes not read yet.
     pub(crate) fn rest(&self) -> &'a [u8] {
         self.buf.get(self.pos..).unwrap_or_default()
@@ -88,8 +95,7 @@ impl SliceReader<'_, WithEncoding> {
     /// Read a Pascal-style string: a 1-byte length, then that many bytes in
     /// the attached encoding.
     pub fn pstring(&mut self) -> Result<String> {
-        let len = self.u8()?;
-        let bytes = self.bytes(usize::from(len))?;
+        let bytes = self.pstring_bytes()?;
         Ok(self.encoding.0.decode(bytes))
     }
 }
@@ -141,6 +147,14 @@ mod tests {
             r.bytes(usize::MAX),
             Err(ProtoError::UnexpectedEof { .. })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn pstring_bytes_reads_the_bytes_without_an_encoding() -> anyhow::Result<()> {
+        let mut r = SliceReader::new(&[3, 0x8e, b'a', b'b', 9]);
+        assert_eq!(r.pstring_bytes()?, [0x8e, b'a', b'b']);
+        assert_eq!(r.rest(), [9]);
         Ok(())
     }
 
