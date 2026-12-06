@@ -1,9 +1,10 @@
 //! Transaction opcodes.
 //!
-//! A reply carries the sentinel `TASK_REPLY` (`0x0001_0000`) in the
-//! type field, matched by masking the high 16 bits (some servers OR the
-//! request's opcode into the low bits, e.g. `0x0001006b`). The specific
-//! request a reply answers is identified by transaction ID alone.
+//! The wire type is a flag byte, a reply byte and a 16-bit opcode. A
+//! reply sets the reply byte to 1 and the opcode to 0. A decoder reads
+//! any nonzero reply byte as a reply, and ignores the opcode of a reply
+//! and the flag byte. The specific request a reply answers is
+//! identified by transaction ID alone.
 //!
 //! [`Opcode`] covers every opcode either direction sends: `HLProtocol.md`
 //! numbers opcodes with one flat `myTran_*` list, no client/server split,
@@ -26,13 +27,8 @@
 
 use num_enum::{FromPrimitive, IntoPrimitive};
 
-/// Sentinel opcode value every reply to a specific request carries in the
-/// header's type field, instead of echoing `0` or the original request's
-/// opcode. See the module docs for how real (and buggy) servers use this.
-const TASK_REPLY: u32 = 0x0001_0000;
-
 /// Transaction opcode, as sent by either a client or a server.
-#[repr(u32)]
+#[repr(u16)]
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
 pub enum Opcode {
@@ -218,7 +214,7 @@ pub enum Opcode {
     /// Not recognized by this build. Carries the raw wire value so
     /// callers can still log/forward it.
     #[num_enum(catch_all)]
-    Unknown(u32),
+    Unknown(u16),
 }
 
 /// Declares `Opcode::original_name`, the `myTran_` constant each listed
@@ -304,39 +300,19 @@ impl std::fmt::Debug for Opcode {
     /// Prints the wire value and the original constant name, e.g.
     /// `107 myTran_Login`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", u32::from(*self), self.original_name())
+        write!(f, "{} {}", u16::from(*self), self.original_name())
     }
 }
 
-/// A decoded header `type` value: either the generic reply sentinel or a
-/// request opcode (unrecognized wire values still resolve via
+/// A decoded header `type` value: either a reply or a request opcode (unrecognized wire values still resolve via
 /// [`Opcode::Unknown`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransactionType {
-    /// This transaction is a reply to an earlier request (see
-    /// `TASK_REPLY`); match it back to the request by transaction ID.
+    /// This transaction is a reply to an earlier request; match it back to
+    /// the request by transaction ID.
     Reply,
     /// A client request or a server push.
     Request(Opcode),
-}
-
-impl TransactionType {
-    /// Classify a raw wire `type` value: the reply sentinel first, then a
-    /// request.
-    pub fn from_wire(v: u32) -> Self {
-        if v & 0xFFFF_0000 == TASK_REPLY {
-            return TransactionType::Reply;
-        }
-        TransactionType::Request(Opcode::from(v))
-    }
-
-    /// The wire `type` value this opcode encodes to.
-    pub fn to_wire(self) -> u32 {
-        match self {
-            TransactionType::Reply => TASK_REPLY,
-            TransactionType::Request(opcode) => u32::from(opcode),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -348,46 +324,13 @@ mod tests {
     fn every_variant_is_named_for_its_hlprotocol_md_constant() {
         let documented = hl_protocol_md::constants("myTran_");
         for &opcode in Opcode::ALL {
-            let value = u32::from(opcode);
+            let value = u32::from(u16::from(opcode));
             let names: Vec<_> = documented.iter().filter(|(v, _)| *v == value).collect();
             assert!(!names.is_empty(), "opcode {value} has no constant");
             for (_, name) in names {
                 assert_eq!(opcode.original_name(), name, "opcode {value}");
             }
         }
-    }
-
-    #[test]
-    fn task_reply_sentinel_is_recognized_exactly() {
-        assert_eq!(
-            TransactionType::from_wire(TASK_REPLY),
-            TransactionType::Reply
-        );
-    }
-
-    #[test]
-    fn buggy_server_task_reply_with_opcode_in_low_bits_still_matches() {
-        let buggy = TASK_REPLY | u32::from(Opcode::Login);
-        assert_eq!(TransactionType::from_wire(buggy), TransactionType::Reply);
-    }
-
-    #[test]
-    fn known_opcodes_round_trip() {
-        for opcode in [Opcode::Login, Opcode::ChatMsg] {
-            let v = TransactionType::Request(opcode).to_wire();
-            assert_eq!(
-                TransactionType::from_wire(v),
-                TransactionType::Request(opcode)
-            );
-        }
-    }
-
-    #[test]
-    fn unrecognized_opcode_is_preserved_not_dropped() {
-        assert_eq!(
-            TransactionType::from_wire(0xDEAD),
-            TransactionType::Request(Opcode::Unknown(0xDEAD))
-        );
     }
 
     /// `Debug`'s reconstructed name must match every opcode's real

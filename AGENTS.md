@@ -78,7 +78,7 @@ voice. This applies to replies, comments, docs, and commit messages.
 - A fixed-size wire struct has a `pub const LEN`. Read it with
   `ArrayReader`. Write it with `ArrayWriter`, or `VecWriter` for a
   variable size.
-- Convert opcodes with `Opcode::from(v)` and `u32::from(opcode)`.
+- Convert opcodes with `Opcode::from(v)` and `u16::from(opcode)`.
 - Let the compiler infer a const generic when its use fixes the
   value, as in `HlDate::decode(r.take())`. Name it only when nothing
   else does, as in a `take` that skips bytes.

@@ -189,8 +189,10 @@ impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bytes::Bytes;
     use hotline_proto::Field;
     use hotline_proto::FieldId;
+    use hotline_proto::VecWriter;
     use hotline_proto::opcode::{Opcode, TransactionType};
 
     #[test]
@@ -358,14 +360,22 @@ mod tests {
     /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
     /// `total_size` and `data_size` set to `part_body`'s size, then those bytes.
     fn encode_one_part(tx: &Transaction, total_size: u32, part_body: &[u8]) -> BytesMut {
-        let mut buf = BytesMut::new();
-        buf.extend_from_slice(&tx.r#type().to_wire().to_be_bytes());
-        buf.extend_from_slice(&tx.id().to_be_bytes());
-        buf.extend_from_slice(&u32::from(tx.is_error()).to_be_bytes());
-        buf.extend_from_slice(&total_size.to_be_bytes());
-        buf.extend_from_slice(&(part_body.len() as u32).to_be_bytes());
-        buf.extend_from_slice(part_body);
-        buf
+        let flag = 0;
+        let (is_reply, r#type) = match tx.r#type() {
+            TransactionType::Reply => (1, 0),
+            TransactionType::Request(opcode) => (0, u16::from(opcode)),
+        };
+        let part = VecWriter::with_capacity(TransactionHeader::LEN + part_body.len())
+            .u8(flag)
+            .u8(is_reply)
+            .u16(r#type)
+            .u32(tx.id())
+            .u32(tx.is_error().into())
+            .u32(total_size)
+            .u32(part_body.len().try_into().unwrap())
+            .bytes(part_body)
+            .finish();
+        BytesMut::from(Bytes::from(part))
     }
 
     /// Encodes `tx` as raw wire bytes split into several parts (each with
@@ -396,14 +406,21 @@ mod tests {
     /// A bodyless 20-byte prefix with `total_size` and `data_size` set literally, for
     /// the decoder's size guard.
     fn encode_prefix_with_sizes(total_size: u32, data_size: u32) -> BytesMut {
-        let mut buf = BytesMut::new();
-        let type_u32 = TransactionType::Request(Opcode::Login).to_wire();
-        buf.extend_from_slice(&type_u32.to_be_bytes());
-        buf.extend_from_slice(&1u32.to_be_bytes()); // id
-        buf.extend_from_slice(&0u32.to_be_bytes()); // error
-        buf.extend_from_slice(&total_size.to_be_bytes());
-        buf.extend_from_slice(&data_size.to_be_bytes());
-        buf
+        let flag = 0;
+        let is_reply = 0;
+        let r#type = u16::from(Opcode::Login);
+        let id = 1;
+        let error = 0;
+        let prefix = VecWriter::with_capacity(TransactionHeader::LEN)
+            .u8(flag)
+            .u8(is_reply)
+            .u16(r#type)
+            .u32(id)
+            .u32(error)
+            .u32(total_size)
+            .u32(data_size)
+            .finish();
+        BytesMut::from(Bytes::from(prefix))
     }
 
     #[test]

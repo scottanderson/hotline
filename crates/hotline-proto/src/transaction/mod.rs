@@ -3,8 +3,10 @@
 //! followed by a field count, followed by the fields themselves.
 //!
 //! ```text
-//!  off  size  field    meaning
-//!   0    4    type       opcode (see crate::opcode), a full u32, not u16
+//!  off  size  field      meaning
+//!   0    1    flag       reserved, 0
+//!   1    1    is_reply   nonzero on a reply
+//!   2    2    type       opcode (see crate::opcode), 0 on a reply
 //!   4    4    id         transaction ID
 //!   8    4    error      bit 0 = error; rest reserved/unused on the wire
 //!  12    4    total_size total size across every part of a split transaction
@@ -76,7 +78,7 @@ impl<'a> Transaction<Built<'a>> {
         }
     }
 
-    /// Build a server push. The server codec gives its `id`.
+    /// Build a server-initiated transaction.
     pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
         Self {
             r#type: TransactionType::Request(opcode),
@@ -116,8 +118,15 @@ impl<'a> Transaction<Built<'a>> {
                 len: body_len,
             });
         };
+        let flag = 0;
+        let (is_reply, r#type) = match self.r#type {
+            TransactionType::Reply => (true, 0),
+            TransactionType::Request(opcode) => (false, u16::from(opcode)),
+        };
         let header = ArrayWriter::<{ TransactionHeader::LEN }>::new()
-            .u32(self.r#type.to_wire())
+            .u8(flag)
+            .u8(is_reply.into())
+            .u16(r#type)
             .u32(self.id)
             .u32(self.error)
             .u32(len)
@@ -436,6 +445,41 @@ mod tests {
     use crate::field::FieldId;
     use crate::opcode::Opcode;
     use crate::text_encoding;
+
+    /// A header with `flag` and `is_reply` before the 16-bit `opcode`.
+    fn header(flag: u8, is_reply: u8, opcode: Opcode) -> TransactionHeader {
+        let mut prefix = [0; TransactionHeader::LEN];
+        prefix[0] = flag;
+        prefix[1] = is_reply;
+        prefix[2..4].copy_from_slice(&u16::from(opcode).to_be_bytes());
+        TransactionHeader::decode(&prefix)
+    }
+
+    #[test]
+    fn header_decode_does_not_read_the_flag_byte() {
+        let header = header(1, 0, Opcode::ChatMsg);
+        assert_eq!(
+            TransactionType::from(&header),
+            TransactionType::Request(Opcode::ChatMsg)
+        );
+    }
+
+    #[test]
+    fn header_decode_reads_any_reply_byte_as_a_reply() {
+        for is_reply in [1, 0xFF] {
+            let header = header(0, is_reply, Opcode::Login);
+            assert_eq!(TransactionType::from(&header), TransactionType::Reply);
+        }
+    }
+
+    #[test]
+    fn header_decode_keeps_an_unrecognized_opcode() {
+        let header = header(0, 0, Opcode::from(0xDEAD));
+        assert_eq!(
+            TransactionType::from(&header),
+            TransactionType::Request(Opcode::Unknown(0xDEAD))
+        );
+    }
 
     #[test]
     fn prefix_is_20_bytes_full_frame_is_more() {
