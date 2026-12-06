@@ -6,7 +6,7 @@ pub(super) enum DecodeState {
     /// Waiting for the 20-byte fixed prefix.
     #[default]
     Prefix,
-    /// Prefix decoded; waiting for `header.data_len()` more bytes to
+    /// Prefix decoded; waiting for `header.data_size()` more bytes to
     /// finish it.
     Body(TransactionHeader),
 }

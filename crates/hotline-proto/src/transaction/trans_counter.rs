@@ -1,4 +1,4 @@
-//! The `trans` numbers that one end of a connection gives out.
+//! The `id` numbers that one end of a connection gives out.
 
 use std::num::NonZeroU32;
 
@@ -7,12 +7,12 @@ use std::num::NonZeroU32;
 pub struct TransCounter(NonZeroU32);
 
 impl TransCounter {
-    /// A counter whose first `trans` is 1.
+    /// A counter whose first `id` is 1.
     pub const fn new() -> Self {
         Self(NonZeroU32::MIN)
     }
 
-    /// The next `trans`.
+    /// The next `id`.
     pub const fn next_trans(&mut self) -> u32 {
         let trans = self.0.get();
         self.0 = match self.0.checked_add(1) {

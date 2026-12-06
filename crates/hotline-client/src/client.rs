@@ -726,7 +726,7 @@ async fn read_loop(
         shared.touch();
         if tx.is_reply() {
             let sender = match &mut *shared.pending.lock().await {
-                PendingState::Open(map) => map.remove(&tx.trans()),
+                PendingState::Open(map) => map.remove(&tx.id()),
                 PendingState::Closed => None,
             };
             if let Some(sender) = sender {

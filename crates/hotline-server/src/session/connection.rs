@@ -2409,7 +2409,7 @@ mod tests {
         let mut reply = [0u8; ServerHandshake::LEN];
         client.read_exact(&mut reply).await.unwrap();
 
-        // A 20-byte header declaring len == len2 == 0.
+        // A 20-byte header declaring total_size == data_size == 0.
         client.write_all(&[0u8; 20]).await.unwrap();
 
         assert!(server.await.unwrap().is_err());

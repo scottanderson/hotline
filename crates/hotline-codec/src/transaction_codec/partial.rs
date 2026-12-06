@@ -1,7 +1,7 @@
 use hotline_proto::TransactionHeader;
 
 /// A split transaction's parts accumulated so far, keyed by
-/// `(is_reply, trans)` in [`super::TransactionCodec`]'s `partials`.
+/// `(is_reply, id)` in [`super::TransactionCodec`]'s `partials`.
 #[derive(Debug)]
 pub(super) struct Partial {
     /// The most recently received part's header.

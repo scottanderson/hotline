@@ -14,8 +14,8 @@ use decode_state::DecodeState;
 pub use error::CodecError;
 use partial::Partial;
 
-/// Cap on a transaction's declared total size (`len`) and on each part's
-/// declared size (`len2`), on a server's connection.
+/// Cap on a transaction's declared total size (`total_size`) and on each part's
+/// declared size (`data_size`), on a server's connection.
 const SERVER_MAX_TRANSACTION_LEN: u32 = 512 * 1024;
 
 /// The same cap on a client's connection.
@@ -42,14 +42,14 @@ const fn max_pending_partials(max_transaction_len: u32) -> usize {
 #[derive(Debug)]
 pub struct TransactionCodec {
     state: DecodeState,
-    /// Gives the `trans` of each outgoing push. `None` on a client codec.
-    next_push_trans: Option<TransCounter>,
+    /// Gives the `id` of each outgoing push. `None` on a client codec.
+    next_push_id: Option<TransCounter>,
     /// This connection's active text encoding, owned by whoever sets up the connection.
     encoding: EncodingHandle,
     /// Split transactions awaiting their remaining parts, keyed by
-    /// `(is_reply, trans)`.
+    /// `(is_reply, id)`.
     partials: HashMap<(bool, u32), Partial>,
-    /// Cap on an incoming `len`/`len2`; the two ends use different values.
+    /// Cap on an incoming `total_size`/`data_size`; the two ends use different values.
     max_transaction_len: u32,
     /// The buffer that each outgoing transaction is encoded into.
     scratch: Vec<u8>,
@@ -64,7 +64,7 @@ impl TransactionCodec {
     pub fn for_client(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
-            next_push_trans: None,
+            next_push_id: None,
             encoding,
             partials: HashMap::new(),
             scratch: Vec::new(),
@@ -78,7 +78,7 @@ impl TransactionCodec {
     pub fn for_server(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
-            next_push_trans: Some(TransCounter::new()),
+            next_push_id: Some(TransCounter::new()),
             encoding,
             partials: HashMap::new(),
             scratch: Vec::new(),
@@ -106,7 +106,7 @@ impl Decoder for TransactionCodec {
                     };
                     src.advance(TransactionHeader::LEN);
                     let header = TransactionHeader::decode(&prefix);
-                    let sizes = [header.total_len(), header.data_len()];
+                    let sizes = [header.total_size(), header.data_size()];
                     if sizes.contains(&0) {
                         return Err(CodecError::ZeroLength);
                     }
@@ -118,23 +118,24 @@ impl Decoder for TransactionCodec {
                     // loop: the body may already be in this segment too
                 }
                 DecodeState::Body(header) => {
-                    let need = header.data_len() as usize;
+                    let need = header.data_size() as usize;
                     if src.len() < need {
                         self.state = DecodeState::Body(header);
                         return Ok(None);
                     }
                     let part_body = src.split_to(need);
 
-                    let key = (header.is_reply(), header.trans());
+                    let key = (header.is_reply(), header.id());
 
                     // Common case: whole in one part, with no part pending under this id.
-                    if header.total_len() == header.data_len() && !self.partials.contains_key(&key)
+                    if header.total_size() == header.data_size()
+                        && !self.partials.contains_key(&key)
                     {
                         return Ok(Some(header.finish_decode(&part_body, self.encoding())?));
                     }
 
                     // Split transaction: accumulate the parts under one id.
-                    let total_len = header.total_len() as usize;
+                    let total_size = header.total_size() as usize;
 
                     let pending = self.partials.len();
                     let partial = match self.partials.entry(key) {
@@ -155,7 +156,7 @@ impl Decoder for TransactionCodec {
                             })
                         }
                     };
-                    if partial.get().body.len() < total_len {
+                    if partial.get().body.len() < total_size {
                         continue;
                     }
                     let Partial { header, body } = partial.remove();
@@ -174,9 +175,9 @@ impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
         item: Transaction<Built<'_>>,
         dst: &mut BytesMut,
     ) -> Result<(), Self::Error> {
-        let next = self.next_push_trans.as_mut();
-        // No-op for a reply or on a client codec; stamps a push's trans.
-        let item = item.with_push_trans(next);
+        let next = self.next_push_id.as_mut();
+        // No-op for a reply or on a client codec; stamps a push's id.
+        let item = item.with_push_id(next);
         self.scratch.clear();
         item.encode_into(self.encoding(), &mut self.scratch)?;
         dst.extend_from_slice(&self.scratch);
@@ -204,8 +205,8 @@ mod tests {
         let mut client = TransactionCodec::for_client(EncodingHandle::default());
         let first = client.decode(&mut buf).unwrap().unwrap();
         let second = client.decode(&mut buf).unwrap().unwrap();
-        assert_eq!(first.trans(), 1);
-        assert_eq!(second.trans(), 2);
+        assert_eq!(first.id(), 1);
+        assert_eq!(second.id(), 2);
     }
 
     #[test]
@@ -276,7 +277,7 @@ mod tests {
 
         let decoded = codec.decode(&mut buf).unwrap().unwrap();
         // A decoded field holds bytes, so compare interpreted values.
-        assert_eq!(decoded.trans(), tx.trans());
+        assert_eq!(decoded.id(), tx.id());
         assert_eq!(decoded.field(FieldId::Data).unwrap().as_string(), "hello");
         assert!(buf.is_empty(), "decode should consume exactly one frame");
     }
@@ -317,7 +318,7 @@ mod tests {
             ],
         );
         let decoded = feed_byte_by_byte(&tx);
-        assert_eq!(decoded.trans(), tx.trans());
+        assert_eq!(decoded.id(), tx.id());
         assert_eq!(
             decoded.field(FieldId::UserName).unwrap().as_string(),
             "RustHL"
@@ -343,10 +344,10 @@ mod tests {
         codec.encode(second.clone(), &mut buf).unwrap();
 
         let decoded_first = codec.decode(&mut buf).unwrap().unwrap();
-        assert_eq!(decoded_first.trans(), first.trans());
+        assert_eq!(decoded_first.id(), first.id());
 
         let decoded_second = codec.decode(&mut buf).unwrap().unwrap();
-        assert_eq!(decoded_second.trans(), second.trans());
+        assert_eq!(decoded_second.id(), second.id());
         assert_eq!(
             decoded_second.field(FieldId::Data).unwrap().as_string(),
             "second frame"
@@ -354,22 +355,22 @@ mod tests {
         assert!(buf.is_empty());
     }
 
-    /// Encodes one raw part of `tx`: a 20-byte prefix with `len` set to
-    /// `total_len` and `len2` set to `part_body`'s size, then those bytes.
-    fn encode_one_part(tx: &Transaction, total_len: u32, part_body: &[u8]) -> BytesMut {
+    /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
+    /// `total_size` and `data_size` set to `part_body`'s size, then those bytes.
+    fn encode_one_part(tx: &Transaction, total_size: u32, part_body: &[u8]) -> BytesMut {
         let mut buf = BytesMut::new();
         buf.extend_from_slice(&tx.r#type().to_wire().to_be_bytes());
-        buf.extend_from_slice(&tx.trans().to_be_bytes());
+        buf.extend_from_slice(&tx.id().to_be_bytes());
         buf.extend_from_slice(&u32::from(tx.is_error()).to_be_bytes());
-        buf.extend_from_slice(&total_len.to_be_bytes());
+        buf.extend_from_slice(&total_size.to_be_bytes());
         buf.extend_from_slice(&(part_body.len() as u32).to_be_bytes());
         buf.extend_from_slice(part_body);
         buf
     }
 
     /// Encodes `tx` as raw wire bytes split into several parts (each with
-    /// its own 20-byte prefix), `len` set to the whole body's size and
-    /// `len2` set to that part's own chunk size, the way openline's
+    /// its own 20-byte prefix), `total_size` set to the whole body's size and
+    /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
     fn encode_as_parts(tx: &Transaction, chunk_sizes: &[usize]) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
@@ -380,28 +381,28 @@ mod tests {
             chunk_sizes.iter().sum::<usize>(),
             "chunk_sizes must cover the whole body"
         );
-        let total_len = body.len() as u32;
+        let total_size = body.len() as u32;
 
         let mut buf = BytesMut::new();
         let mut offset = 0;
         for &size in chunk_sizes {
-            let part = encode_one_part(tx, total_len, &body[offset..offset + size]);
+            let part = encode_one_part(tx, total_size, &body[offset..offset + size]);
             buf.extend_from_slice(&part);
             offset += size;
         }
         buf
     }
 
-    /// A bodyless 20-byte prefix with `len` and `len2` set literally, for
+    /// A bodyless 20-byte prefix with `total_size` and `data_size` set literally, for
     /// the decoder's size guard.
-    fn encode_prefix_with_sizes(len: u32, len2: u32) -> BytesMut {
+    fn encode_prefix_with_sizes(total_size: u32, data_size: u32) -> BytesMut {
         let mut buf = BytesMut::new();
         let type_u32 = TransactionType::Request(Opcode::Login).to_wire();
         buf.extend_from_slice(&type_u32.to_be_bytes());
-        buf.extend_from_slice(&1u32.to_be_bytes()); // trans
-        buf.extend_from_slice(&0u32.to_be_bytes()); // flag
-        buf.extend_from_slice(&len.to_be_bytes());
-        buf.extend_from_slice(&len2.to_be_bytes());
+        buf.extend_from_slice(&1u32.to_be_bytes()); // id
+        buf.extend_from_slice(&0u32.to_be_bytes()); // error
+        buf.extend_from_slice(&total_size.to_be_bytes());
+        buf.extend_from_slice(&data_size.to_be_bytes());
         buf
     }
 
@@ -433,7 +434,7 @@ mod tests {
             .unwrap()
             .expect("second part completes the transaction");
 
-        assert_eq!(decoded.trans(), tx.trans());
+        assert_eq!(decoded.id(), tx.id());
         assert_eq!(
             decoded.field(FieldId::UserName).unwrap().as_string(),
             "RustHL"
@@ -473,7 +474,7 @@ mod tests {
         let from_split = codec.decode(&mut split_buf).unwrap().unwrap();
 
         // `Transaction` has no `Debug` impl, so compare field by field.
-        assert_eq!(from_whole.trans(), from_split.trans());
+        assert_eq!(from_whole.id(), from_split.id());
         assert_eq!(from_whole.is_error(), from_split.is_error());
         assert_eq!(
             from_whole.field(FieldId::Data).unwrap().as_string(),
@@ -559,7 +560,7 @@ mod tests {
             "first part alone must not complete the transaction"
         );
 
-        // The rest of the body, sent as a whole transaction reusing that trans.
+        // The rest of the body, sent as a whole transaction reusing that id.
         let tail = &body[1..];
         let mut buf = encode_one_part(&tx, tail.len() as u32, tail);
         let decoded = codec
@@ -567,7 +568,7 @@ mod tests {
             .unwrap()
             .expect("appends to the pending partial and completes it");
 
-        assert_eq!(decoded.trans(), tx.trans());
+        assert_eq!(decoded.id(), tx.id());
         assert_eq!(
             decoded.field(FieldId::Data).unwrap().as_string(),
             "a body long enough to split"
@@ -581,8 +582,8 @@ mod tests {
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
 
         let max = max_pending_partials(SERVER_MAX_TRANSACTION_LEN);
-        for trans in 0..max as u32 {
-            let tx = Transaction::request(Opcode::Login, trans, vec![]);
+        for id in 0..max as u32 {
+            let tx = Transaction::request(Opcode::Login, id, vec![]);
             let body_len = tx
                 .encode(hotline_proto::text_encoding::DEFAULT)
                 .unwrap()

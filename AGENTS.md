@@ -54,7 +54,7 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Sessions reach each other only through the `SharedState` channel for
   each recipient. The receiving session filters by privilege
   (`Session::may_receive`).
-- The server codec numbers every push. A reply echoes the `trans` of
+- The server codec numbers every push. A reply echoes the `id` of
   its request.
 - Put each handler in the `session/` file for its area.
 - Check a privilege at the top of its handler, not in the

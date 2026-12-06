@@ -4,20 +4,20 @@
 //!
 //! ```text
 //!  off  size  field    meaning
-//!   0    4    type     opcode (see crate::opcode), a full u32, not u16
-//!   4    4    trans    transaction ID
-//!   8    4    flag     bit 0 = error; rest reserved/unused on the wire
-//!  12    4    len      total size across every part of a split transaction
-//!  16    4    len2     count below plus every field's bytes, this frame only
-//!  20    2    count    number of field chunks that follow (== fields.len())
-//!  22    …    fields   `count` back-to-back `Field` chunks: tag(2) len(2) data(len)
+//!   0    4    type       opcode (see crate::opcode), a full u32, not u16
+//!   4    4    id         transaction ID
+//!   8    4    error      bit 0 = error; rest reserved/unused on the wire
+//!  12    4    total_size total size across every part of a split transaction
+//!  16    4    data_size  count below plus every field's bytes, this frame only
+//!  20    2    count      number of field chunks that follow (== fields.len())
+//!  22    …    fields     `count` back-to-back `Field` chunks: tag(2) len(2) data(len)
 //! ```
 //!
-//! `Transaction` holds `opcode`, `trans`, `flag`, and `fields`; `len`/`len2`
+//! `Transaction` holds `opcode`, `id`, `error`, and `fields`; `total_size`/`data_size`
 //! aren't kept since [`Transaction::encode`] recomputes them from `fields`
 //! every time. `count` isn't stored either; it's always `fields.len()`.
 //!
-//! Streaming decode needs `len2` *before* the fields are readable, so
+//! Streaming decode needs `data_size` *before* the fields are readable, so
 //! [`TransactionHeader`] holds just the raw prefix. Reading proceeds
 //! [`TransactionHeader::decode`], then
 //! [`TransactionHeader::finish_decode`] once the body bytes are in hand,
@@ -45,8 +45,8 @@ use crate::wire::{ArrayWriter, Placeholder};
 
 /// A complete transaction: fixed fields plus its field list. `fields.len()`
 /// *is* the wire's `count`; there is no separate count to keep in sync.
-/// Assumes a single-part transaction (`len == len2` on the wire); see the
-/// [module docs](self) for `len`/`len2` and [`TransactionHeader`].
+/// Assumes a single-part transaction (`total_size == data_size` on the wire); see the
+/// [module docs](self) for `total_size`/`data_size` and [`TransactionHeader`].
 ///
 /// A [`Built`] transaction is one to send. A [`Received`] transaction was
 /// read off the wire. A built transaction gets its encoding at
@@ -57,39 +57,39 @@ pub struct Transaction<S = Built<'static>> {
     /// The decoded wire `type` value. See the [module docs](self) for details.
     r#type: TransactionType,
     /// Transaction ID: client-assigned on a request, echoed on the reply,
-    /// `0` on a push until [`Transaction::with_push_trans`] assigns it.
-    trans: u32,
+    /// `0` on a push until [`Transaction::with_push_id`] assigns it.
+    id: u32,
     /// Bit 0 is the error flag; the rest is reserved on the wire.
-    flag: u32,
+    error: u32,
     /// The fields themselves.
     pub fields: FieldList<S>,
 }
 
 impl<'a> Transaction<Built<'a>> {
     /// Build a request transaction from a set of fields.
-    pub const fn request(opcode: Opcode, trans: u32, fields: Vec<Field<Built<'a>>>) -> Self {
+    pub const fn request(opcode: Opcode, id: u32, fields: Vec<Field<Built<'a>>>) -> Self {
         Self {
             r#type: TransactionType::Request(opcode),
-            trans,
-            flag: 0,
+            id,
+            error: 0,
             fields: FieldList::new(fields),
         }
     }
 
-    /// Build a server push. The server codec gives its `trans`.
+    /// Build a server push. The server codec gives its `id`.
     pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
         Self {
             r#type: TransactionType::Request(opcode),
-            trans: 0,
-            flag: 0,
+            id: 0,
+            error: 0,
             fields: FieldList::new(fields),
         }
     }
 
-    /// Assign this push's per-connection `trans` sequence number.
-    pub const fn with_push_trans(mut self, counter: Option<&mut TransCounter>) -> Self {
+    /// Assign this push's per-connection `id` sequence number.
+    pub const fn with_push_id(mut self, counter: Option<&mut TransCounter>) -> Self {
         if let (TransactionType::Request(_), Some(counter)) = (self.r#type, counter) {
-            self.trans = counter.next_trans();
+            self.id = counter.next_trans();
         }
         self
     }
@@ -118,8 +118,8 @@ impl<'a> Transaction<Built<'a>> {
         };
         let header = ArrayWriter::<{ TransactionHeader::LEN }>::new()
             .u32(self.r#type.to_wire())
-            .u32(self.trans)
-            .u32(self.flag)
+            .u32(self.id)
+            .u32(self.error)
             .u32(len)
             .u32(len)
             .finish();
@@ -139,8 +139,8 @@ impl<'a> Transaction<Built<'a>> {
     pub fn received(&self, encoding: &'static Encoding) -> Transaction<Received> {
         Transaction {
             r#type: self.r#type,
-            trans: self.trans,
-            flag: self.flag,
+            id: self.id,
+            error: self.error,
             fields: self.fields.received(encoding),
         }
     }
@@ -157,15 +157,15 @@ impl<S> Transaction<S> {
         matches!(self.r#type, TransactionType::Reply)
     }
 
-    /// `true` if bit 0 of `flag` is set.
+    /// `true` if bit 0 of `error` is set.
     pub const fn is_error(&self) -> bool {
-        self.flag & 1 != 0
+        self.error & 1 != 0
     }
 
     /// The transaction ID: client-assigned and nonzero on a request,
     /// echoed back on the matching reply.
-    pub const fn trans(&self) -> u32 {
-        self.trans
+    pub const fn id(&self) -> u32 {
+        self.id
     }
 
     /// Find the first field with the given ID, if present.
@@ -185,8 +185,8 @@ impl Transaction<Received> {
         debug_assert_matches!(self.r#type, TransactionType::Request(_));
         Transaction {
             r#type: TransactionType::Reply,
-            trans: self.trans,
-            flag: 0,
+            id: self.id,
+            error: 0,
             fields: FieldList::new(fields),
         }
     }
@@ -200,8 +200,8 @@ impl Transaction<Received> {
     pub fn reply_error(&self, message: impl Into<Cow<'static, str>>) -> Transaction {
         Transaction {
             r#type: TransactionType::Reply,
-            trans: self.trans,
-            flag: 1,
+            id: self.id,
+            error: 1,
             fields: FieldList::new(vec![Field::string(FieldId::ErrorText, message)]),
         }
     }
@@ -396,7 +396,7 @@ impl Transaction<Received> {
                 available: buf.len(),
             })?;
         let header = TransactionHeader::decode(prefix);
-        let body_end = (header.data_len() as usize).saturating_add(TransactionHeader::LEN);
+        let body_end = (header.data_size() as usize).saturating_add(TransactionHeader::LEN);
         let body = buf
             .get(TransactionHeader::LEN..body_end)
             .ok_or(ProtoError::UnexpectedEof {
@@ -412,11 +412,11 @@ impl<S: fmt::Debug> fmt::Debug for Transaction<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("Transaction");
         out.field("type", &self.r#type());
-        if self.trans != 0 {
-            out.field("trans", &self.trans);
+        if self.id != 0 {
+            out.field("id", &self.id);
         }
-        if self.flag != 0 {
-            out.field("flag", &self.flag);
+        if self.error != 0 {
+            out.field("error", &self.error);
         }
         out.field(
             "fields",
@@ -480,13 +480,13 @@ mod tests {
         let header = TransactionHeader::decode(&prefix);
         assert_eq!(
             bytes.len(),
-            TransactionHeader::LEN + header.data_len() as usize,
-            "data_len() (== len2) must equal count(2) + all field bytes"
+            TransactionHeader::LEN + header.data_size() as usize,
+            "data_size() must equal count(2) + all field bytes"
         );
 
         let decoded = Transaction::decode(&bytes, encoding).unwrap();
         // A decoded field holds bytes, so compare interpreted values.
-        assert_eq!(decoded.trans, tx.trans);
+        assert_eq!(decoded.id, tx.id);
         assert_eq!(decoded.fields.len(), tx.fields.len());
         assert_eq!(
             decoded
@@ -511,7 +511,7 @@ mod tests {
             bytes[..TransactionHeader::LEN].try_into().unwrap();
         let header = TransactionHeader::decode(&prefix);
         let body =
-            &bytes[TransactionHeader::LEN..TransactionHeader::LEN + header.data_len() as usize];
+            &bytes[TransactionHeader::LEN..TransactionHeader::LEN + header.data_size() as usize];
         let streamed = header.finish_decode(body, encoding).unwrap();
 
         assert_eq!(streamed, Transaction::decode(&bytes, encoding).unwrap());
@@ -532,7 +532,7 @@ mod tests {
         let request =
             Transaction::request(Opcode::KeepConnectionAlive, 42, vec![]).received(encoding);
         let tx = request.reply_error("nope");
-        assert_eq!(tx.trans, 42);
+        assert_eq!(tx.id, 42);
         assert!(tx.is_error());
         assert!(tx.is_reply());
         assert_eq!(
@@ -588,7 +588,7 @@ mod tests {
             bytes[..TransactionHeader::LEN].try_into().unwrap();
         let header = TransactionHeader::decode(&prefix);
         let field_bytes = 4 + 2; // one field header + "hi"
-        assert_eq!(header.data_len(), field_bytes + 2);
+        assert_eq!(header.data_size(), field_bytes + 2);
     }
 
     #[test]

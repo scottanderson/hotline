@@ -17,7 +17,7 @@ pub enum CodecError {
         /// The cap it broke.
         max: u32,
     },
-    /// A transaction declared a zero `len` or a zero `len2`.
+    /// A transaction declared a zero `total_size` or a zero `data_size`.
     #[error("transaction declares a zero size")]
     ZeroLength,
     /// Too many split transactions are pending reassembly at once: one
