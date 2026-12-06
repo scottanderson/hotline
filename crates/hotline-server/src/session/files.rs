@@ -1145,7 +1145,7 @@ mod tests {
         };
         assert_eq!(
             push.r#type(),
-            hotline_proto::opcode::TransactionType::Push(Opcode::DownloadInfo)
+            hotline_proto::opcode::TransactionType::Request(Opcode::DownloadInfo)
         );
         assert_eq!(
             push.received(text_encoding::DEFAULT)

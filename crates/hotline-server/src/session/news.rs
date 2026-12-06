@@ -443,7 +443,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a NewsfilePost push");
-        assert_eq!(notify.r#type(), TransactionType::Push(Opcode::NewMsg));
+        assert_eq!(notify.r#type(), TransactionType::Request(Opcode::NewMsg));
         assert!(rx.try_recv().is_err(), "published only once");
     }
 

@@ -2096,7 +2096,7 @@ mod tests {
             .received(hotline_proto::text_encoding::DEFAULT);
         assert_eq!(
             push.r#type(),
-            hotline_proto::opcode::TransactionType::Push(Opcode::DisconnectMsg)
+            hotline_proto::opcode::TransactionType::Request(Opcode::DisconnectMsg)
         );
         assert_eq!(push.string(FieldId::Data).as_deref(), Some("Back soon."));
     }

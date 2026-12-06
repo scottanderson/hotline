@@ -27,11 +27,10 @@ impl TransactionHeader {
     /// len2(4)`.
     pub const LEN: usize = 20;
 
-    /// Decode the fixed-size prefix only (through `len2`), assuming these
-    /// bytes were sent **by a client**. [`TransactionHeader::data_len`]
-    /// says how many more bytes to read, then
-    /// [`TransactionHeader::finish_decode`] parses them.
-    pub fn decode_from_client(buf: &[u8; Self::LEN]) -> Self {
+    /// Decode the fixed-size prefix only (through `len2`).
+    /// [`TransactionHeader::data_len`] says how many more bytes to read,
+    /// then [`TransactionHeader::finish_decode`] parses them.
+    pub fn decode(buf: &[u8; Self::LEN]) -> Self {
         let mut r = ArrayReader::new(*buf);
         let wire_type = r.u32();
         let trans = r.u32();
@@ -40,7 +39,7 @@ impl TransactionHeader {
         let len2 = r.u32();
         r.finish();
         Self {
-            r#type: TransactionType::from_client_wire(wire_type),
+            r#type: TransactionType::from_wire(wire_type),
             trans,
             flag,
             len,
@@ -48,28 +47,7 @@ impl TransactionHeader {
         }
     }
 
-    /// Like [`TransactionHeader::decode_from_client`], but for bytes known
-    /// to have been sent **by a server** (a client reading its own
-    /// incoming traffic).
-    pub fn decode_from_server(buf: &[u8; Self::LEN]) -> Self {
-        let mut r = ArrayReader::new(*buf);
-        let wire_type = r.u32();
-        let trans = r.u32();
-        let flag = r.u32();
-        let len = r.u32();
-        let len2 = r.u32();
-        r.finish();
-        Self {
-            r#type: TransactionType::from_server_wire(wire_type),
-            trans,
-            flag,
-            len,
-            len2,
-        }
-    }
-
-    /// Bytes to read after [`TransactionHeader::decode_from_client`]/
-    /// [`TransactionHeader::decode_from_server`], before
+    /// Bytes to read after [`TransactionHeader::decode`], before
     /// [`TransactionHeader::finish_decode`] can run: `len2`, i.e. the
     /// 2-byte field count plus every field's bytes.
     pub const fn data_len(&self) -> u32 {

@@ -53,7 +53,7 @@ pub async fn next_push(
     timeout(WAIT, async {
         loop {
             let tx = events.recv().await.expect("connection open");
-            if tx.r#type() == TransactionType::Push(opcode) {
+            if tx.r#type() == TransactionType::Request(opcode) {
                 return tx;
             }
         }

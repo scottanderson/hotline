@@ -232,13 +232,13 @@ pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Ta
 /// The tab that gets a chat line or a news post from the push `tx`.
 pub fn push_tab(session: &ClientSession, tx: &Transaction<Received>) -> Option<Tab> {
     match tx.r#type() {
-        TransactionType::Push(Opcode::ChatMsg) => Some(
+        TransactionType::Request(Opcode::ChatMsg) => Some(
             tx.field(FieldId::ChatID)
                 .map(Field::as_u32)
                 .filter(|&id| session.room(id).is_some())
                 .map_or(Tab::Chat, Tab::Room),
         ),
-        TransactionType::Push(Opcode::NewMsg) => Some(Tab::News),
+        TransactionType::Request(Opcode::NewMsg) => Some(Tab::News),
         _ => None,
     }
 }

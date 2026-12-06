@@ -58,7 +58,6 @@ fn decoders_reject_garbage_without_panicking() {
         let _ = ServerHandshake::decode(&buf);
         let _ = Field::decode(&buf, DEFAULT);
         let _ = FieldList::decode(&buf, DEFAULT);
-        let _ = Transaction::decode_from_client(&buf, DEFAULT);
-        let _ = Transaction::decode_from_server(&buf, DEFAULT);
+        let _ = Transaction::decode(&buf, DEFAULT);
     }
 }

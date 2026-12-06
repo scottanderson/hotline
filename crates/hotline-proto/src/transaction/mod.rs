@@ -19,7 +19,7 @@
 //!
 //! Streaming decode needs `len2` *before* the fields are readable, so
 //! [`TransactionHeader`] holds just the raw prefix. Reading proceeds
-//! [`TransactionHeader::decode_from_client`]/[`decode_from_server`](TransactionHeader::decode_from_server), then
+//! [`TransactionHeader::decode`], then
 //! [`TransactionHeader::finish_decode`] once the body bytes are in hand,
 //! producing the real `Transaction`.
 //!
@@ -54,8 +54,7 @@ use crate::wire::{ArrayWriter, Placeholder};
 /// with.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Transaction<S = Built<'static>> {
-    /// The wire `type` value, already resolved to which direction sent
-    /// it. See the [module docs](self) for details.
+    /// The decoded wire `type` value. See the [module docs](self) for details.
     r#type: TransactionType,
     /// Transaction ID: client-assigned on a request, echoed on the reply,
     /// `0` on a push until [`Transaction::with_push_trans`] assigns it.
@@ -72,14 +71,14 @@ impl<'a> Transaction<Built<'a>> {
         Self::assemble(TransactionType::Request(opcode), trans, 0, fields)
     }
 
-    /// Build a server-initiated transaction.
+    /// Build a server push. The server codec gives its `trans`.
     pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self::assemble(TransactionType::Push(opcode), 0, 0, fields)
+        Self::assemble(TransactionType::Request(opcode), 0, 0, fields)
     }
 
     /// Assign this push's per-connection `trans` sequence number.
     pub const fn with_push_trans(mut self, counter: Option<&mut TransCounter>) -> Self {
-        if let (TransactionType::Push(_), Some(counter)) = (self.r#type, counter) {
+        if let (TransactionType::Request(_), Some(counter)) = (self.r#type, counter) {
             self.trans = counter.next_trans();
         }
         self
@@ -124,7 +123,7 @@ impl<'a> Transaction<Built<'a>> {
             });
         };
         let header = ArrayWriter::<{ TransactionHeader::LEN }>::new()
-            .u32(self.r#type.as_u32())
+            .u32(self.r#type.to_wire())
             .u32(self.trans)
             .u32(self.flag)
             .u32(len)
@@ -154,9 +153,7 @@ impl<'a> Transaction<Built<'a>> {
 }
 
 impl<S> Transaction<S> {
-    /// This transaction's type, already resolved to the correct
-    /// direction (see the [module docs](self)) - a plain field read, not
-    /// a guess from a raw number.
+    /// This transaction's type.
     pub const fn r#type(&self) -> TransactionType {
         self.r#type
     }
@@ -389,24 +386,8 @@ impl Transaction<Received> {
     }
 
     /// Decode a complete, single-part transaction (prefix + body) from
-    /// one contiguous buffer, assuming it was sent **by a client**.
-    pub fn decode_from_client(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
-        Self::decode_with(buf, encoding, TransactionHeader::decode_from_client)
-    }
-
-    /// Like [`Transaction::decode_from_client`], but for bytes known to
-    /// have been sent **by a server**.
-    pub fn decode_from_server(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
-        Self::decode_with(buf, encoding, TransactionHeader::decode_from_server)
-    }
-
-    /// Shared one-shot decoder driving a caller-picked prefix decoder
-    /// through [`TransactionHeader::finish_decode`].
-    fn decode_with(
-        buf: &[u8],
-        encoding: &'static Encoding,
-        decode_prefix: impl FnOnce(&[u8; TransactionHeader::LEN]) -> TransactionHeader,
-    ) -> Result<Self> {
+    /// one contiguous buffer.
+    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
         let prefix: &[u8; TransactionHeader::LEN] = buf
             .get(..TransactionHeader::LEN)
             .map(TryInto::try_into)
@@ -415,7 +396,7 @@ impl Transaction<Received> {
                 needed: TransactionHeader::LEN,
                 available: buf.len(),
             })?;
-        let header = decode_prefix(prefix);
+        let header = TransactionHeader::decode(prefix);
         let body_end = (header.data_len() as usize).saturating_add(TransactionHeader::LEN);
         let body = buf
             .get(TransactionHeader::LEN..body_end)
@@ -477,8 +458,7 @@ mod tests {
                 .map(|i| Field::string(FieldId::Data, format!("msg{i}")))
                 .collect::<Vec<_>>();
             let tx = Transaction::request(Opcode::ChatSend, 1, fields);
-            let decoded =
-                Transaction::decode_from_client(&tx.encode(encoding).unwrap(), encoding).unwrap();
+            let decoded = Transaction::decode(&tx.encode(encoding).unwrap(), encoding).unwrap();
             assert_eq!(decoded.fields.len(), n);
         }
     }
@@ -498,14 +478,14 @@ mod tests {
         let bytes = tx.encode(encoding).unwrap();
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
-        let header = TransactionHeader::decode_from_client(&prefix);
+        let header = TransactionHeader::decode(&prefix);
         assert_eq!(
             bytes.len(),
             TransactionHeader::LEN + header.data_len() as usize,
             "data_len() (== len2) must equal count(2) + all field bytes"
         );
 
-        let decoded = Transaction::decode_from_client(&bytes, encoding).unwrap();
+        let decoded = Transaction::decode(&bytes, encoding).unwrap();
         // A decoded field holds bytes, so compare interpreted values.
         assert_eq!(decoded.trans, tx.trans);
         assert_eq!(decoded.fields.len(), tx.fields.len());
@@ -530,15 +510,12 @@ mod tests {
 
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
-        let header = TransactionHeader::decode_from_client(&prefix);
+        let header = TransactionHeader::decode(&prefix);
         let body =
             &bytes[TransactionHeader::LEN..TransactionHeader::LEN + header.data_len() as usize];
         let streamed = header.finish_decode(body, encoding).unwrap();
 
-        assert_eq!(
-            streamed,
-            Transaction::decode_from_client(&bytes, encoding).unwrap()
-        );
+        assert_eq!(streamed, Transaction::decode(&bytes, encoding).unwrap());
     }
 
     #[test]
@@ -610,7 +587,7 @@ mod tests {
         let bytes = tx.encode(encoding).unwrap();
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
-        let header = TransactionHeader::decode_from_client(&prefix);
+        let header = TransactionHeader::decode(&prefix);
         let field_bytes = 4 + 2; // one field header + "hi"
         assert_eq!(header.data_len(), field_bytes + 2);
     }

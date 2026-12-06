@@ -235,7 +235,7 @@ async fn run(
             }
             Wake::Push(None) => ended = Some(session.disconnect(Disconnect::Closed)),
             Wake::Push(Some(tx)) => {
-                if let TransactionType::Push(opcode) = tx.r#type() {
+                if let TransactionType::Request(opcode) = tx.r#type() {
                     happened = Bell::for_push(opcode);
                 }
                 if let Some(tab) = ui::push_tab(session, &tx) {

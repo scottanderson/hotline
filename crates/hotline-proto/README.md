@@ -22,7 +22,7 @@ let request = Transaction::request(
 );
 let bytes = request.encode(encoding).unwrap();
 
-let received = Transaction::decode_from_client(&bytes, encoding).unwrap();
+let received = Transaction::decode(&bytes, encoding).unwrap();
 assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 ```
 
@@ -31,8 +31,6 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 - `Opcode` and `FieldId` each cover both directions. Their variants
   use the names of the `myTran_*` and `myField_*` constants in the
   protocol reference, and `Debug` prints those names.
-  `TransactionType::Request` and `TransactionType::Push` give the
-  direction.
 - `Transaction` does not store the two length fields or the field
   count. `encode` calculates them. `TransactionHeader` is the 20-byte
   prefix, which a streaming decoder reads before the body.

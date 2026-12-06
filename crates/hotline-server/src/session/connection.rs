@@ -426,12 +426,12 @@ impl Session {
     /// on its own privileges. Pushes not listed here are unfiltered.
     const fn may_receive(&self, opcode: TransactionType) -> bool {
         match opcode {
-            TransactionType::Push(Opcode::NotifyChangeUser)
-            | TransactionType::Push(Opcode::NotifyDeleteUser) => {
+            TransactionType::Request(Opcode::NotifyChangeUser)
+            | TransactionType::Request(Opcode::NotifyDeleteUser) => {
                 self.access_extra.contains(AccessExtra::USER_GETLIST)
             }
-            TransactionType::Push(Opcode::ChatMsg) => self.access.contains(Access::READ_CHAT),
-            TransactionType::Push(Opcode::NewMsg) => self.access.contains(Access::NEWS_READ_ART),
+            TransactionType::Request(Opcode::ChatMsg) => self.access.contains(Access::READ_CHAT),
+            TransactionType::Request(Opcode::NewMsg) => self.access.contains(Access::NEWS_READ_ART),
             _ => true,
         }
     }
@@ -1026,45 +1026,45 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::USER_GETLIST);
 
-        assert!(!session.may_receive(TransactionType::Push(Opcode::NotifyChangeUser)));
-        assert!(!session.may_receive(TransactionType::Push(Opcode::NotifyDeleteUser)));
-        assert!(session.may_receive(TransactionType::Push(Opcode::ChatMsg)));
+        assert!(!session.may_receive(TransactionType::Request(Opcode::NotifyChangeUser)));
+        assert!(!session.may_receive(TransactionType::Request(Opcode::NotifyDeleteUser)));
+        assert!(session.may_receive(TransactionType::Request(Opcode::ChatMsg)));
 
         session.access_extra.insert(AccessExtra::USER_GETLIST);
-        assert!(session.may_receive(TransactionType::Push(Opcode::NotifyChangeUser)));
-        assert!(session.may_receive(TransactionType::Push(Opcode::NotifyDeleteUser)));
+        assert!(session.may_receive(TransactionType::Request(Opcode::NotifyChangeUser)));
+        assert!(session.may_receive(TransactionType::Request(Opcode::NotifyDeleteUser)));
     }
 
     #[test]
     fn may_receive_gates_chat_on_read_chat() {
         let mut session = test_session("Alice", Access::all());
         session.access.remove(Access::READ_CHAT);
-        assert!(!session.may_receive(TransactionType::Push(Opcode::ChatMsg)));
+        assert!(!session.may_receive(TransactionType::Request(Opcode::ChatMsg)));
 
         session.access.insert(Access::READ_CHAT);
-        assert!(session.may_receive(TransactionType::Push(Opcode::ChatMsg)));
+        assert!(session.may_receive(TransactionType::Request(Opcode::ChatMsg)));
     }
 
     #[test]
     fn may_receive_gates_newsfile_post_on_read_news() {
         let mut session = test_session("Alice", Access::all());
         session.access.remove(Access::NEWS_READ_ART);
-        assert!(!session.may_receive(TransactionType::Push(Opcode::NewMsg)));
+        assert!(!session.may_receive(TransactionType::Request(Opcode::NewMsg)));
 
         session.access.insert(Access::NEWS_READ_ART);
-        assert!(session.may_receive(TransactionType::Push(Opcode::NewMsg)));
+        assert!(session.may_receive(TransactionType::Request(Opcode::NewMsg)));
     }
 
     #[test]
     fn may_receive_broadcast_waits_for_login() {
         let mut session = test_session("Alice", Access::all());
         session.state = SessionState::Agreement;
-        assert!(!session.may_receive_broadcast(TransactionType::Push(Opcode::ChatMsg)));
+        assert!(!session.may_receive_broadcast(TransactionType::Request(Opcode::ChatMsg)));
 
         session.state = SessionState::Joined;
-        assert!(session.may_receive_broadcast(TransactionType::Push(Opcode::ChatMsg)));
+        assert!(session.may_receive_broadcast(TransactionType::Request(Opcode::ChatMsg)));
         session.access.remove(Access::READ_CHAT);
-        assert!(!session.may_receive_broadcast(TransactionType::Push(Opcode::ChatMsg)));
+        assert!(!session.may_receive_broadcast(TransactionType::Request(Opcode::ChatMsg)));
     }
 
     #[tokio::test]
@@ -1761,7 +1761,7 @@ mod tests {
         let position = |opcode| {
             replies
                 .iter()
-                .position(|tx| tx.r#type() == TransactionType::Push(opcode))
+                .position(|tx| tx.r#type() == TransactionType::Request(opcode))
                 .unwrap()
         };
         assert!(position(Opcode::UserAccess) < position(Opcode::ShowAgreement));
@@ -1791,7 +1791,7 @@ mod tests {
 
         let banner = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Push(Opcode::ServerBanner))
+            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
             .expect("expected a myTran_ServerBanner push");
         assert_eq!(
             banner
@@ -1827,7 +1827,7 @@ mod tests {
 
         let banner = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Push(Opcode::ServerBanner))
+            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
             .expect("expected a myTran_ServerBanner push");
         assert_eq!(
             banner
@@ -1867,7 +1867,7 @@ mod tests {
         assert!(
             !replies
                 .iter()
-                .any(|tx| tx.r#type() == TransactionType::Push(Opcode::ServerBanner))
+                .any(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
         );
     }
 
@@ -1892,7 +1892,7 @@ mod tests {
         assert!(
             !replies
                 .iter()
-                .any(|tx| tx.r#type() == TransactionType::Push(Opcode::ServerBanner))
+                .any(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
         );
     }
 
@@ -1920,7 +1920,7 @@ mod tests {
         assert!(
             !replies
                 .iter()
-                .any(|tx| tx.r#type() == TransactionType::Push(Opcode::ServerBanner))
+                .any(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
         );
     }
 
@@ -1958,7 +1958,7 @@ mod tests {
         let replies = session.on_login(&login, state, &config).await;
         replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Push(Opcode::ShowAgreement))
+            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ShowAgreement))
             .map(|tx| {
                 let no_agreement = tx.field(FieldId::NoServerAgreement).cloned();
                 (no_agreement, tx.field(FieldId::Data).cloned())
@@ -2001,7 +2001,7 @@ mod tests {
 
         let selfinfo = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Push(Opcode::UserAccess))
+            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::UserAccess))
             .expect("on_agreed should push UserAccess");
         let entry = selfinfo
             .received(encoding)
@@ -2145,7 +2145,7 @@ mod tests {
 
         let selfinfo = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Push(Opcode::UserAccess))
+            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::UserAccess))
             .expect("on_agreed should push UserAccess");
         assert_eq!(
             selfinfo
@@ -2541,7 +2541,7 @@ mod tests {
         state.kick(1, "Go away.").await;
 
         let notice = client.next().await.unwrap().unwrap();
-        assert_eq!(notice.r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(notice.r#type(), TransactionType::Request(Opcode::ServerMsg));
         assert_eq!(notice.string(FieldId::Data).as_deref(), Some("Go away."));
         assert!(client.next().await.is_none());
         drop(client);

@@ -1048,7 +1048,10 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("the live update should push the new access");
-        assert_eq!(access.r#type(), TransactionType::Push(Opcode::UserAccess));
+        assert_eq!(
+            access.r#type(),
+            TransactionType::Request(Opcode::UserAccess)
+        );
         assert_eq!(
             access
                 .received(text_encoding::DEFAULT)
@@ -2013,7 +2016,7 @@ mod tests {
             .and_then(RecipientMessage::into_push)
             .expect("expected a ServerMsg push")
             .received(text_encoding::DEFAULT);
-        assert_eq!(notice.r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(notice.r#type(), TransactionType::Request(Opcode::ServerMsg));
         assert_eq!(
             notice.string(FieldId::Data).unwrap(),
             "Cannot rename account “bob” to “alice” because there is already an account with that login."
@@ -2132,7 +2135,7 @@ mod tests {
             .and_then(RecipientMessage::into_push)
             .expect("expected a ServerMsg push")
             .received(text_encoding::DEFAULT);
-        assert_eq!(notice.r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(notice.r#type(), TransactionType::Request(Opcode::ServerMsg));
         assert_eq!(
             notice.field(FieldId::ChatOptions).map(Field::as_u16),
             Some(1)

@@ -9,11 +9,7 @@
 //! numbers opcodes with one flat `myTran_*` list, no client/server split,
 //! and a transaction-by-transaction audit against it found no case where
 //! the same numeric value means something different depending on
-//! direction. [`TransactionType::Request`]/[`TransactionType::Push`]
-//! still carry direction, since a raw wire value alone doesn't say
-//! whether it came from a client or a server (see
-//! [`TransactionType::from_client_wire`]/[`from_server_wire`](TransactionType::from_server_wire)),
-//! only which table a decoder should have consulted to get here.
+//! direction.
 //!
 //! Each variant is the exact tail of its `myTran_*` constant, so
 //! `myTran_GetMsgs` is [`Opcode::GetMsgs`]. `Debug` prints that name.
@@ -312,42 +308,33 @@ impl std::fmt::Debug for Opcode {
     }
 }
 
-/// A decoded header `type` value: either the generic reply sentinel, a
-/// client request opcode, or a server push opcode (unrecognized wire
-/// values still resolve via [`Opcode::Unknown`]).
+/// A decoded header `type` value: either the generic reply sentinel or a
+/// request opcode (unrecognized wire values still resolve via
+/// [`Opcode::Unknown`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransactionType {
     /// This transaction is a reply to an earlier request (see
     /// `TASK_REPLY`); match it back to the request by transaction ID.
     Reply,
-    /// A client request opcode.
+    /// A client request or a server push.
     Request(Opcode),
-    /// An unsolicited server push.
-    Push(Opcode),
 }
 
 impl TransactionType {
-    /// Classify a raw wire `type` value known to have been sent **by a
-    /// client**.
-    pub fn from_client_wire(v: u32) -> Self {
-        TransactionType::Request(Opcode::from(v))
-    }
-
-    /// Classify a raw wire `type` value known to have been sent **by a
-    /// server**: the reply sentinel first, then a push.
-    pub fn from_server_wire(v: u32) -> Self {
+    /// Classify a raw wire `type` value: the reply sentinel first, then a
+    /// request.
+    pub fn from_wire(v: u32) -> Self {
         if v & 0xFFFF_0000 == TASK_REPLY {
             return TransactionType::Reply;
         }
-        TransactionType::Push(Opcode::from(v))
+        TransactionType::Request(Opcode::from(v))
     }
 
     /// The wire `type` value this opcode encodes to.
-    pub fn as_u32(self) -> u32 {
+    pub fn to_wire(self) -> u32 {
         match self {
             TransactionType::Reply => TASK_REPLY,
-            TransactionType::Request(c) => u32::from(c),
-            TransactionType::Push(s) => u32::from(s),
+            TransactionType::Request(opcode) => u32::from(opcode),
         }
     }
 }
@@ -373,7 +360,7 @@ mod tests {
     #[test]
     fn task_reply_sentinel_is_recognized_exactly() {
         assert_eq!(
-            TransactionType::from_server_wire(TASK_REPLY),
+            TransactionType::from_wire(TASK_REPLY),
             TransactionType::Reply
         );
     }
@@ -381,50 +368,25 @@ mod tests {
     #[test]
     fn buggy_server_task_reply_with_opcode_in_low_bits_still_matches() {
         let buggy = TASK_REPLY | u32::from(Opcode::Login);
-        assert_eq!(
-            TransactionType::from_server_wire(buggy),
-            TransactionType::Reply
-        );
+        assert_eq!(TransactionType::from_wire(buggy), TransactionType::Reply);
     }
 
     #[test]
-    fn known_client_and_server_opcodes_round_trip() {
-        assert_eq!(
-            TransactionType::from_client_wire(u32::from(Opcode::Login)),
-            TransactionType::Request(Opcode::Login)
-        );
-        assert_eq!(
-            TransactionType::from_server_wire(u32::from(Opcode::ChatMsg)),
-            TransactionType::Push(Opcode::ChatMsg)
-        );
+    fn known_opcodes_round_trip() {
+        for opcode in [Opcode::Login, Opcode::ChatMsg] {
+            let v = TransactionType::Request(opcode).to_wire();
+            assert_eq!(
+                TransactionType::from_wire(v),
+                TransactionType::Request(opcode)
+            );
+        }
     }
 
     #[test]
     fn unrecognized_opcode_is_preserved_not_dropped() {
         assert_eq!(
-            TransactionType::from_client_wire(0xDEAD),
+            TransactionType::from_wire(0xDEAD),
             TransactionType::Request(Opcode::Unknown(0xDEAD))
-        );
-        assert_eq!(
-            TransactionType::from_server_wire(0xDEAD),
-            TransactionType::Push(Opcode::Unknown(0xDEAD))
-        );
-    }
-
-    /// [`myTran_InviteToChat`] (113) is both the client's invite request
-    /// and the server's resulting push; direction still comes from which
-    /// wire the value was read off of, not from the opcode itself.
-    ///
-    /// [`myTran_InviteToChat`]: crate::Opcode::InviteToChat
-    #[test]
-    fn the_same_wire_value_is_a_request_from_a_client_and_a_push_from_a_server() {
-        assert_eq!(
-            TransactionType::from_client_wire(113),
-            TransactionType::Request(Opcode::InviteToChat)
-        );
-        assert_eq!(
-            TransactionType::from_server_wire(113),
-            TransactionType::Push(Opcode::InviteToChat)
         );
     }
 

@@ -210,7 +210,7 @@ impl ClientSession {
     /// Apply one server-initiated transaction (chat relay, user list
     /// change, permission denial, ...) to the session state.
     pub fn apply_server_event(&mut self, tx: &Transaction<Received>) -> EventOutcome {
-        let TransactionType::Push(opcode) = tx.r#type() else {
+        let TransactionType::Request(opcode) = tx.r#type() else {
             self.show_unmatched_error(tx);
             return EventOutcome::Applied;
         };

@@ -765,7 +765,10 @@ mod tests {
         // `/users` answers with a private message from the server name.
         assert!(rx.try_recv().is_err());
         assert_eq!(reply.len(), 1);
-        assert_eq!(reply[0].r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(
+            reply[0].r#type(),
+            TransactionType::Request(Opcode::ServerMsg)
+        );
         assert_eq!(
             reply[0]
                 .received(text_encoding::DEFAULT)
@@ -800,7 +803,7 @@ mod tests {
             .on_chat_send(&request, &state, &console_config())
             .await;
 
-        assert_eq!(reply[0].r#type(), TransactionType::Push(Opcode::ChatMsg));
+        assert_eq!(reply[0].r#type(), TransactionType::Request(Opcode::ChatMsg));
         assert_eq!(
             reply[0]
                 .received(text_encoding::DEFAULT)
@@ -861,7 +864,10 @@ mod tests {
 
         assert!(rx.try_recv().is_err(), "a command must not relay as chat");
         assert_eq!(reply.len(), 1);
-        assert_eq!(reply[0].r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(
+            reply[0].r#type(),
+            TransactionType::Request(Opcode::ServerMsg)
+        );
     }
 
     #[tokio::test]
@@ -921,7 +927,10 @@ mod tests {
             .await;
 
         assert_eq!(reply.len(), 1);
-        assert_eq!(reply[0].r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(
+            reply[0].r#type(),
+            TransactionType::Request(Opcode::ServerMsg)
+        );
     }
 
     #[tokio::test]
@@ -939,7 +948,10 @@ mod tests {
             .await;
 
         assert_eq!(reply.len(), 1);
-        assert_eq!(reply[0].r#type(), TransactionType::Push(Opcode::ServerMsg));
+        assert_eq!(
+            reply[0].r#type(),
+            TransactionType::Request(Opcode::ServerMsg)
+        );
         assert_eq!(
             reply[0]
                 .received(text_encoding::DEFAULT)
@@ -999,7 +1011,7 @@ mod tests {
             .expect("expected a UserChange push");
         assert_eq!(
             push.r#type(),
-            TransactionType::Push(Opcode::NotifyChangeUser)
+            TransactionType::Request(Opcode::NotifyChangeUser)
         );
         assert_eq!(
             push.received(text_encoding::DEFAULT)
@@ -1646,7 +1658,10 @@ mod tests {
                 .ok()
                 .and_then(RecipientMessage::into_push)
                 .expect("expected an InviteToChat push");
-            assert_eq!(push.r#type(), TransactionType::Push(Opcode::InviteToChat));
+            assert_eq!(
+                push.r#type(),
+                TransactionType::Request(Opcode::InviteToChat)
+            );
         }
     }
 
@@ -1951,7 +1966,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a Chat push notifying the room");
-        assert_eq!(notify.r#type(), TransactionType::Push(Opcode::ChatMsg));
+        assert_eq!(notify.r#type(), TransactionType::Request(Opcode::ChatMsg));
         assert_eq!(
             notify.received(encoding).string(FieldId::Data).unwrap(),
             "\r<<< \"Bob\" declined invitation to chat >>>"

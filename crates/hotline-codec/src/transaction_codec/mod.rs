@@ -38,12 +38,10 @@ const fn max_pending_partials(max_transaction_len: u32) -> usize {
 }
 
 /// A [`tokio_util::codec::Decoder`]/[`tokio_util::codec::Encoder`] for [`Transaction`].
-/// `decode_prefix` is set once at construction; see
-/// [`TransactionCodec::for_client`]/[`for_server`](TransactionCodec::for_server).
+/// See [`TransactionCodec::for_client`]/[`for_server`](TransactionCodec::for_server).
 #[derive(Debug)]
 pub struct TransactionCodec {
     state: DecodeState,
-    decode_prefix: fn(&[u8; TransactionHeader::LEN]) -> TransactionHeader,
     /// Gives the `trans` of each outgoing push. `None` on a client codec.
     next_push_trans: Option<TransCounter>,
     /// This connection's active text encoding, owned by whoever sets up the connection.
@@ -66,7 +64,6 @@ impl TransactionCodec {
     pub fn for_client(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
-            decode_prefix: TransactionHeader::decode_from_server,
             next_push_trans: None,
             encoding,
             partials: HashMap::new(),
@@ -81,7 +78,6 @@ impl TransactionCodec {
     pub fn for_server(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
-            decode_prefix: TransactionHeader::decode_from_client,
             next_push_trans: Some(TransCounter::new()),
             encoding,
             partials: HashMap::new(),
@@ -109,7 +105,7 @@ impl Decoder for TransactionCodec {
                         return Ok(None);
                     };
                     src.advance(TransactionHeader::LEN);
-                    let header = (self.decode_prefix)(&prefix);
+                    let header = TransactionHeader::decode(&prefix);
                     let sizes = [header.total_len(), header.data_len()];
                     if sizes.contains(&0) {
                         return Err(CodecError::ZeroLength);
@@ -179,7 +175,7 @@ impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
         dst: &mut BytesMut,
     ) -> Result<(), Self::Error> {
         let next = self.next_push_trans.as_mut();
-        // No-op for a request or reply; stamps a push's trans.
+        // No-op for a reply or on a client codec; stamps a push's trans.
         let item = item.with_push_trans(next);
         self.scratch.clear();
         item.encode_into(self.encoding(), &mut self.scratch)?;
@@ -362,7 +358,7 @@ mod tests {
     /// `total_len` and `len2` set to `part_body`'s size, then those bytes.
     fn encode_one_part(tx: &Transaction, total_len: u32, part_body: &[u8]) -> BytesMut {
         let mut buf = BytesMut::new();
-        buf.extend_from_slice(&tx.r#type().as_u32().to_be_bytes());
+        buf.extend_from_slice(&tx.r#type().to_wire().to_be_bytes());
         buf.extend_from_slice(&tx.trans().to_be_bytes());
         buf.extend_from_slice(&u32::from(tx.is_error()).to_be_bytes());
         buf.extend_from_slice(&total_len.to_be_bytes());
@@ -400,7 +396,7 @@ mod tests {
     /// the decoder's size guard.
     fn encode_prefix_with_sizes(len: u32, len2: u32) -> BytesMut {
         let mut buf = BytesMut::new();
-        let type_u32 = TransactionType::Request(Opcode::Login).as_u32();
+        let type_u32 = TransactionType::Request(Opcode::Login).to_wire();
         buf.extend_from_slice(&type_u32.to_be_bytes());
         buf.extend_from_slice(&1u32.to_be_bytes()); // trans
         buf.extend_from_slice(&0u32.to_be_bytes()); // flag
@@ -460,7 +456,7 @@ mod tests {
         let whole_body_len = tx.encode(encoding).unwrap().len() - TransactionHeader::LEN;
 
         let mut whole_buf = BytesMut::new();
-        TransactionCodec::for_server(EncodingHandle::default())
+        TransactionCodec::for_client(EncodingHandle::default())
             .encode(tx.clone(), &mut whole_buf)
             .unwrap();
         let from_whole = TransactionCodec::for_server(EncodingHandle::default())

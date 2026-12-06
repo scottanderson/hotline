@@ -1340,7 +1340,10 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a UserBroadcast push");
-        assert_eq!(sent.r#type(), TransactionType::Push(Opcode::UserBroadcast));
+        assert_eq!(
+            sent.r#type(),
+            TransactionType::Request(Opcode::UserBroadcast)
+        );
         assert_eq!(
             sent.received(encoding)
                 .field(FieldId::Data)
