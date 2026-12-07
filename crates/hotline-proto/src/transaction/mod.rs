@@ -1,5 +1,5 @@
 //! A `Transaction` is one complete message on the wire: a fixed-size
-//! prefix (opcode, transaction ID, error flag, two length fields),
+//! prefix (opcode, transaction ID, error code, two length fields),
 //! followed by a field count, followed by the fields themselves.
 //!
 //! ```text
@@ -8,7 +8,7 @@
 //!   1    1    is_reply   nonzero on a reply
 //!   2    2    type       opcode (see crate::opcode), 0 on a reply
 //!   4    4    id         transaction ID
-//!   8    4    error      bit 0 = error; rest reserved/unused on the wire
+//!   8    4    error      nonzero on an error reply
 //!  12    4    total_size total size across every part of a split transaction
 //!  16    4    data_size  count below plus every field's bytes, this frame only
 //!  20    2    count      number of field chunks that follow (== fields.len())
@@ -74,7 +74,7 @@ pub struct Transaction<K: Kind> {
     /// An [`OutgoingRequest`] has `0`, until [`Transaction::with_next_id`]
     /// gives it an ID.
     id: u32,
-    /// Bit 0 is the error flag; the rest is reserved on the wire.
+    /// Nonzero on an error reply.
     error: u32,
     /// The fields themselves.
     pub fields: Vec<Field<K::FieldState>>,
@@ -167,9 +167,9 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
 }
 
 impl<K: Kind> Transaction<K> {
-    /// `true` if bit 0 of `error` is set.
+    /// `true` if `error` is nonzero.
     pub const fn is_error(&self) -> bool {
-        self.error & 1 != 0
+        self.error != 0
     }
 
     /// The transaction ID: set by the sender of a request, and echoed on
@@ -445,6 +445,7 @@ mod tests {
     use crate::field::FieldId;
     use crate::opcode::Opcode;
     use crate::text_encoding;
+    use crate::wire::VecWriter;
 
     /// A transaction with no fields, decoded from a header with `flag` and
     /// `is_reply` before the 16-bit `opcode`.
@@ -482,6 +483,23 @@ mod tests {
     fn header_encode_writes_what_decode_reads() {
         let prefix = [0, 1, 0, 7, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0, 6];
         assert_eq!(TransactionHeader::decode(&prefix).encode(), prefix);
+    }
+
+    #[test]
+    fn is_error_reads_any_nonzero_error() {
+        let encoding = text_encoding::DEFAULT;
+        for error in [1, 2, 0x8000_0000] {
+            let header = TransactionHeader {
+                is_reply: true,
+                r#type: 0,
+                id: 1,
+                error,
+                total_size: 2,
+                data_size: 2,
+            };
+            let bytes = VecWriter::new().bytes(&header.encode()).u16(0).finish();
+            assert!(Incoming::decode(&bytes, encoding).unwrap().is_error());
+        }
     }
 
     #[test]

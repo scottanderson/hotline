@@ -21,7 +21,7 @@ pub struct TransactionHeader {
     /// The transaction ID. Parts of one split transaction share it and
     /// `is_reply`.
     pub id: u32,
-    /// Bit 0 is the error flag; the rest is reserved on the wire.
+    /// Nonzero on an error reply.
     pub error: u32,
     /// The size of the whole body: the 2-byte field count plus the field
     /// bytes. Equals `data_size` unless the sender split the transaction.

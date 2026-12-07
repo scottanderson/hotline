@@ -46,7 +46,7 @@ impl Incoming {
         }
     }
 
-    /// `true` if bit 0 of `error` is set.
+    /// `true` if `error` is nonzero.
     pub const fn is_error(&self) -> bool {
         match self {
             Self::Request(request) => request.is_error(),

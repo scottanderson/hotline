@@ -135,8 +135,8 @@ impl HotlineClient {
     }
 
     /// Send a request transaction and wait up to [`REQUEST_TIMEOUT`] for its
-    /// matching reply. Returns `Err` if the server replied with the error bit
-    /// set.
+    /// matching reply. Returns `Err` if the server replied with a nonzero
+    /// error code.
     pub async fn request(
         &self,
         opcode: Opcode,
