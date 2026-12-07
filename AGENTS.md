@@ -40,6 +40,8 @@ voice. This applies to replies, comments, docs, and commit messages.
   handler is `apply_` plus the snake_case variant. A handler's tests
   start with the snake_case variant, without `on_` or `apply_`. A test
   of more than one handler starts with the first handler.
+- A `select!` arm handler is `handle_` plus its event, such as
+  `handle_frame`.
 - Cite an opcode or field with its decimal value: `myTran_Login` (107).
   In `///` and `//!`, make it a reference link:
   ``[`myTran_Login`]: hotline_proto::Opcode::Login``. Use `crate::`
@@ -59,6 +61,9 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Put each handler in the `session/` file for its area.
 - Check a privilege at the top of its handler, not in the
   `Session::dispatch` `select!` loop.
+- Each arm of a `select!` is one expression: a value or a handler
+  call. In a loop, each arm gives a `ControlFlow`, and a `match` after
+  the `select!` acts on each variant.
 - Make a new privilege bit part of a `bitflags!` type, not a lone
   `bool`.
 - Prefer named concrete helpers to one generic helper with a trait

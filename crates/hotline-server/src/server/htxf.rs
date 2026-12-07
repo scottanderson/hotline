@@ -144,11 +144,15 @@ async fn wait_for_slot_or_close(
     };
     tokio::select! {
         granted = state.wait_for_download_slot(reference) => granted,
-        () = closed => {
-            state.release_download_slot(reference).await;
-            false
-        }
+        () = closed => handle_close(state, reference).await,
     }
+}
+
+/// Takes download `reference` out of the queue after its client closes,
+/// and gives `false`.
+async fn handle_close(state: &Arc<SharedState>, reference: TransferRef) -> bool {
+    state.release_download_slot(reference).await;
+    false
 }
 
 /// Run `transfer` until it ends or `user_id`'s session ends.

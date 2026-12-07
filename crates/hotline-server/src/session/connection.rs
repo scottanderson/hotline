@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 use std::net::SocketAddr;
+use std::ops::ControlFlow;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,9 +14,10 @@ use futures::{SinkExt, Stream, StreamExt};
 use num_enum::{FromPrimitive, IntoPrimitive};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::Sleep;
 use tokio_util::codec::Framed;
 
-use hotline_codec::TransactionCodec;
+use hotline_codec::{CodecError, TransactionCodec};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::{Opcode, TransactionType};
@@ -294,65 +297,134 @@ impl Session {
         tokio::pin!(login_sleep);
 
         loop {
-            tokio::select! {
-                // Traffic from this client.
+            let flow = tokio::select! {
                 frame = reader.next(), if !rx.is_ended() => {
-                    let Some(tx) = frame.transpose()? else { break Ok(SessionEnd::Closed) }; // clean EOF
-                    if matches!(session.state, SessionState::LoginFailed) {
-                        continue;
-                    }
-                    let now = tokio::time::Instant::now();
-                    idle_sleep.as_mut().reset(deadline(now, IDLE_THRESHOLD));
-                    login_sleep.as_mut().reset(deadline(now, config.login_timeout));
-                    for reply in session.handle(&tx, state, config).await {
-                        send_unless_ended(writer, reply, rx).await?;
-                    }
-                    if matches!(session.state, SessionState::LoginFailed) {
-                        login_sleep.as_mut().reset(deadline(now, LOGIN_FAILED_WAIT));
-                    }
+                    session
+                        .handle_frame(
+                            frame,
+                            idle_sleep.as_mut(),
+                            login_sleep.as_mut(),
+                            writer,
+                            rx,
+                            state,
+                            config,
+                        )
+                        .await?
                 }
-                // Fires after IDLE_THRESHOLD with no request from this client.
-                () = &mut idle_sleep, if !rx.is_ended() && !session.is_away && matches!(session.state, SessionState::Joined) => {
-                    session.set_away(true, state).await;
+                () = &mut idle_sleep, if !rx.is_ended() && session.may_go_away() => {
+                    session.handle_idle(state).await
                 }
-                // Fires after `login_timeout` with no request before the session joins, or after `LOGIN_FAILED_WAIT`.
-                () = &mut login_sleep, if !rx.is_ended() && matches!(session.state, SessionState::Agreement | SessionState::LoginFailed) => {
-                    let event = match session.state {
-                        SessionState::LoginFailed => "closed after a failed login",
-                        _ => "login timed out",
-                    };
-                    tracing::debug!(user_id = session.user_id, "{event}");
-                    break Ok(SessionEnd::Closed);
+                () = &mut login_sleep, if !rx.is_ended() && session.may_time_out() => {
+                    session.handle_login_timeout()
                 }
-                // The server ends this session.
-                () = rx.ended() => break Ok(session.take_until_kick(rx, None)),
-                // Everything else server-initiated for this session.
+                () = rx.ended() => ControlFlow::Break(session.take_until_kick(rx, None)),
                 msg = rx.recv(), if !rx.is_ended() => {
-                    match msg {
-                        Some(RecipientMessage::Push(tx)) => {
-                            if session.may_receive(tx.r#type()) {
-                                send_unless_ended(writer, tx, rx).await?;
-                            }
-                        }
-                        Some(RecipientMessage::Broadcast(tx)) => {
-                            if session.may_receive_broadcast(tx.r#type()) {
-                                send_unless_ended(writer, tx, rx).await?;
-                            }
-                        }
-                        Some(RecipientMessage::AccessUpdate(update)) => {
-                            session.apply_access_update(update, state).await;
-                        }
-                        Some(RecipientMessage::Console(update)) => {
-                            session.apply_console_update(update, state).await;
-                        }
-                        Some(RecipientMessage::Kick(reason)) => {
-                            break Ok(session.take_until_kick(rx, Some(reason)));
-                        }
-                        None => break Ok(SessionEnd::Closed),
-                    }
+                    session.handle_message(msg, writer, rx, state).await?
                 }
+            };
+            match flow {
+                ControlFlow::Continue(()) => {}
+                ControlFlow::Break(end) => break Ok(end),
             }
         }
+    }
+
+    /// Handles a frame from the client. The end of the stream closes the
+    /// session, and a session after a failed login reads no request.
+    #[allow(clippy::too_many_arguments)]
+    async fn handle_frame(
+        &mut self,
+        frame: Option<std::result::Result<Transaction<Received>, CodecError>>,
+        mut idle_sleep: Pin<&mut Sleep>,
+        mut login_sleep: Pin<&mut Sleep>,
+        writer: &mut SessionWriter,
+        rx: &Inbox,
+        state: &Arc<SharedState>,
+        config: &ServerConfig,
+    ) -> Result<ControlFlow<SessionEnd>> {
+        let Some(tx) = frame.transpose()? else {
+            return Ok(ControlFlow::Break(SessionEnd::Closed));
+        };
+        if matches!(self.state, SessionState::LoginFailed) {
+            return Ok(ControlFlow::Continue(()));
+        }
+        let now = tokio::time::Instant::now();
+        idle_sleep.as_mut().reset(deadline(now, IDLE_THRESHOLD));
+        login_sleep
+            .as_mut()
+            .reset(deadline(now, config.login_timeout));
+        for reply in self.handle(&tx, state, config).await {
+            send_unless_ended(writer, reply, rx).await?;
+        }
+        if matches!(self.state, SessionState::LoginFailed) {
+            login_sleep.as_mut().reset(deadline(now, LOGIN_FAILED_WAIT));
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    /// `true` when [`IDLE_THRESHOLD`] with no request marks this session away.
+    const fn may_go_away(&self) -> bool {
+        !self.is_away && matches!(self.state, SessionState::Joined)
+    }
+
+    /// Marks this session away after [`IDLE_THRESHOLD`] with no request.
+    async fn handle_idle(&mut self, state: &SharedState) -> ControlFlow<SessionEnd> {
+        self.set_away(true, state).await;
+        ControlFlow::Continue(())
+    }
+
+    /// `true` when the login timer closes this session: before it joins, or
+    /// after a failed login.
+    const fn may_time_out(&self) -> bool {
+        matches!(
+            self.state,
+            SessionState::Agreement | SessionState::LoginFailed
+        )
+    }
+
+    /// Closes this session after `login_timeout` with no request before it
+    /// joins, or after [`LOGIN_FAILED_WAIT`] after a failed login.
+    fn handle_login_timeout(&self) -> ControlFlow<SessionEnd> {
+        let event = match self.state {
+            SessionState::LoginFailed => "closed after a failed login",
+            _ => "login timed out",
+        };
+        tracing::debug!(user_id = self.user_id, "{event}");
+        ControlFlow::Break(SessionEnd::Closed)
+    }
+
+    /// Handles a message from the server. The end of the inbox closes the
+    /// session.
+    async fn handle_message(
+        &mut self,
+        msg: Option<RecipientMessage>,
+        writer: &mut SessionWriter,
+        rx: &mut Inbox,
+        state: &SharedState,
+    ) -> Result<ControlFlow<SessionEnd>> {
+        match msg {
+            Some(RecipientMessage::Push(tx)) => {
+                if self.may_receive(tx.r#type()) {
+                    send_unless_ended(writer, tx, rx).await?;
+                }
+            }
+            Some(RecipientMessage::Broadcast(tx)) => {
+                if self.may_receive_broadcast(tx.r#type()) {
+                    send_unless_ended(writer, tx, rx).await?;
+                }
+            }
+            Some(RecipientMessage::AccessUpdate(update)) => {
+                self.apply_access_update(update, state).await;
+            }
+            Some(RecipientMessage::Console(update)) => {
+                self.apply_console_update(update, state).await;
+            }
+            Some(RecipientMessage::Kick(reason)) => {
+                return Ok(ControlFlow::Break(self.take_until_kick(rx, Some(reason))));
+            }
+            None => return Ok(ControlFlow::Break(SessionEnd::Closed)),
+        }
+        Ok(ControlFlow::Continue(()))
     }
 
     /// The queued messages before a kick notice, then the notice. `kick` is

@@ -17,6 +17,7 @@ mod tracker;
 
 use std::io::{BufRead, IsTerminal};
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -246,16 +247,17 @@ async fn quit_politely(state: &SharedState) -> anyhow::Result<()> {
     if state.connection_count().await == 0 || !std::io::stdin().is_terminal() {
         return Ok(());
     }
-    // A signal or the last close ends the prompt line, so that later output starts a new one.
-    let message = tokio::select! {
-        message = read_quit_message() => message,
-        result = shutdown_signal() => {
+    let flow = tokio::select! {
+        message = read_quit_message() => ControlFlow::Continue(message),
+        result = shutdown_signal() => ControlFlow::Break(result),
+        () = state.connections_closed() => ControlFlow::Break(Ok(())),
+    };
+    let message = match flow {
+        ControlFlow::Continue(message) => message,
+        ControlFlow::Break(result) => {
+            // A signal or the last close ends the prompt line, so that later output starts a new one.
             eprintln!();
             return result;
-        }
-        () = state.connections_closed() => {
-            eprintln!();
-            return Ok(());
         }
     };
     let Some(message) = message.filter(|message| !message.is_empty()) else {
