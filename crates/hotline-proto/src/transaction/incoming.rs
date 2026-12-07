@@ -28,7 +28,7 @@ impl Incoming {
                 available: buf.len(),
             })?;
         let header = TransactionHeader::decode(prefix);
-        let body_end = (header.data_size() as usize).saturating_add(TransactionHeader::LEN);
+        let body_end = (header.data_size as usize).saturating_add(TransactionHeader::LEN);
         let body = buf
             .get(TransactionHeader::LEN..body_end)
             .ok_or(ProtoError::UnexpectedEof {

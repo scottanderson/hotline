@@ -91,6 +91,10 @@ voice. This applies to replies, comments, docs, and commit messages.
 - A fixed-size wire struct has a `pub const LEN`. Read it with
   `ArrayReader`. Write it with `ArrayWriter`, or `VecWriter` for a
   variable size.
+- Give a wire struct `pub` fields when no value of it can break the
+  protocol for a caller, as with `TransactionHeader`, which the codec
+  never sends. Otherwise keep the fields private, and add a method to
+  read each one that a caller needs.
 - Convert opcodes with `Opcode::from(v)` and `u16::from(opcode)`.
 - Let the compiler infer a const generic when its use fixes the
   value, as in `HlDate::decode(r.take())`. Name it only when nothing

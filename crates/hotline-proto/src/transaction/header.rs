@@ -8,18 +8,26 @@ use crate::field::Fields;
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
 use crate::transaction::{Incoming, Transaction};
-use crate::wire::ArrayReader;
+use crate::wire::{ArrayReader, ArrayWriter};
 
 /// A transaction's raw 20-byte wire prefix, decoded before its fields are
 /// readable.
 #[derive(Debug)]
 pub struct TransactionHeader {
-    pub(super) is_reply: bool,
-    pub(super) r#type: u16,
-    pub(super) id: u32,
-    pub(super) error: u32,
-    total_size: u32,
-    data_size: u32,
+    /// `true` if this part is a reply.
+    pub is_reply: bool,
+    /// The opcode of a request. A reply sends 0, and its reader ignores it.
+    pub r#type: u16,
+    /// The transaction ID. Parts of one split transaction share it and
+    /// `is_reply`.
+    pub id: u32,
+    /// Bit 0 is the error flag; the rest is reserved on the wire.
+    pub error: u32,
+    /// The size of the whole body: the 2-byte field count plus the field
+    /// bytes. Equals `data_size` unless the sender split the transaction.
+    pub total_size: u32,
+    /// The size of the body bytes in this part.
+    pub data_size: u32,
 }
 
 impl TransactionHeader {
@@ -50,30 +58,18 @@ impl TransactionHeader {
         }
     }
 
-    /// Bytes to read after [`TransactionHeader::decode`], before
-    /// [`TransactionHeader::finish_decode`] can run: `data_size`, i.e. the
-    /// 2-byte field count plus every field's bytes.
-    pub const fn data_size(&self) -> u32 {
-        self.data_size
-    }
-
-    /// `total_size`: this transaction's total size across every part of a split
-    /// transaction. Equals [`TransactionHeader::data_size`] unless the
-    /// sender split this transaction across multiple parts.
-    pub const fn total_size(&self) -> u32 {
-        self.total_size
-    }
-
-    /// The transaction ID this part belongs to; parts of one split
-    /// transaction share both this and
-    /// [`TransactionHeader::is_reply`].
-    pub const fn id(&self) -> u32 {
-        self.id
-    }
-
-    /// `true` if this part is a reply.
-    pub const fn is_reply(&self) -> bool {
-        self.is_reply
+    /// The 20 bytes of this header on the wire, with the flag byte 0.
+    pub fn encode(&self) -> [u8; Self::LEN] {
+        let flag = 0;
+        ArrayWriter::new()
+            .u8(flag)
+            .u8(self.is_reply.into())
+            .u16(self.r#type)
+            .u32(self.id)
+            .u32(self.error)
+            .u32(self.total_size)
+            .u32(self.data_size)
+            .finish()
     }
 
     /// Finish decoding into an [`Incoming`]: `body` is the field count

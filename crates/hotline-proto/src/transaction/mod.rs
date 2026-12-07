@@ -53,7 +53,7 @@ use crate::field::{Built, Field, Fields, Received};
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
 use crate::types::{FileNameWithInfo, HlPath, UserFlags, UserNameWithInfo};
-use crate::wire::{ArrayWriter, Placeholder};
+use crate::wire::Placeholder;
 
 /// A complete transaction: fixed fields plus its field list. `fields.len()`
 /// *is* the wire's `count`; there is no separate count to keep in sync.
@@ -134,18 +134,15 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
                 len,
             }
         })?;
-        let flag = 0;
-        let is_reply = <K::Type as WireType>::IS_REPLY;
-        let header = ArrayWriter::<{ TransactionHeader::LEN }>::new()
-            .u8(flag)
-            .u8(is_reply.into())
-            .u16(self.r#type.to_wire())
-            .u32(self.id)
-            .u32(self.error)
-            .u32(len)
-            .u32(len)
-            .finish();
-        prefix.fill(out, header);
+        let header = TransactionHeader {
+            is_reply: <K::Type as WireType>::IS_REPLY,
+            r#type: self.r#type.to_wire(),
+            id: self.id,
+            error: self.error,
+            total_size: len,
+            data_size: len,
+        };
+        prefix.fill(out, header.encode());
         Ok(())
     }
 
@@ -482,6 +479,12 @@ mod tests {
     }
 
     #[test]
+    fn header_encode_writes_what_decode_reads() {
+        let prefix = [0, 1, 0, 7, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0, 6];
+        assert_eq!(TransactionHeader::decode(&prefix).encode(), prefix);
+    }
+
+    #[test]
     fn prefix_is_20_bytes_full_frame_is_more() {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(Opcode::KeepConnectionAlive, vec![]);
@@ -525,8 +528,8 @@ mod tests {
         let header = TransactionHeader::decode(&prefix);
         assert_eq!(
             bytes.len(),
-            TransactionHeader::LEN + header.data_size() as usize,
-            "data_size() must equal count(2) + all field bytes"
+            TransactionHeader::LEN + header.data_size as usize,
+            "data_size must equal count(2) + all field bytes"
         );
 
         let decoded = decoded(&bytes).into_request().expect("not a request");
@@ -555,7 +558,7 @@ mod tests {
             bytes[..TransactionHeader::LEN].try_into().unwrap();
         let header = TransactionHeader::decode(&prefix);
         let body =
-            &bytes[TransactionHeader::LEN..TransactionHeader::LEN + header.data_size() as usize];
+            &bytes[TransactionHeader::LEN..TransactionHeader::LEN + header.data_size as usize];
         let streamed = header.finish_decode(body, encoding).unwrap();
 
         assert_eq!(streamed, decoded(&bytes));
@@ -647,7 +650,7 @@ mod tests {
             bytes[..TransactionHeader::LEN].try_into().unwrap();
         let header = TransactionHeader::decode(&prefix);
         let field_bytes = 4 + 2; // one field header + "hi"
-        assert_eq!(header.data_size(), field_bytes + 2);
+        assert_eq!(header.data_size, field_bytes + 2);
     }
 
     #[test]

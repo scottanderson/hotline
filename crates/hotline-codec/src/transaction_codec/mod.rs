@@ -119,7 +119,7 @@ impl<R: Role> Decoder for TransactionCodec<R> {
                     };
                     src.advance(TransactionHeader::LEN);
                     let header = TransactionHeader::decode(&prefix);
-                    let sizes = [header.total_size(), header.data_size()];
+                    let sizes = [header.total_size, header.data_size];
                     if sizes.contains(&0) {
                         return Err(CodecError::ZeroLength);
                     }
@@ -131,24 +131,22 @@ impl<R: Role> Decoder for TransactionCodec<R> {
                     // loop: the body may already be in this segment too
                 }
                 DecodeState::Body(header) => {
-                    let need = header.data_size() as usize;
+                    let need = header.data_size as usize;
                     if src.len() < need {
                         self.state = DecodeState::Body(header);
                         return Ok(None);
                     }
                     let part_body = src.split_to(need);
 
-                    let key = (header.is_reply(), header.id());
+                    let key = (header.is_reply, header.id);
 
                     // Common case: whole in one part, with no part pending under this id.
-                    if header.total_size() == header.data_size()
-                        && !self.partials.contains_key(&key)
-                    {
+                    if header.total_size == header.data_size && !self.partials.contains_key(&key) {
                         return Ok(Some(header.finish_decode(&part_body, self.encoding())?));
                     }
 
                     // Split transaction: accumulate the parts under one id.
-                    let total_size = header.total_size() as usize;
+                    let total_size = header.total_size as usize;
 
                     let pending = self.partials.len();
                     let partial = match self.partials.entry(key) {
@@ -438,16 +436,16 @@ mod tests {
         total_size: u32,
         part_body: &[u8],
     ) -> BytesMut {
-        let flag = 0;
-        let is_reply = 0;
+        let header = TransactionHeader {
+            is_reply: false,
+            r#type: u16::from(tx.opcode()),
+            id: tx.id(),
+            error: u32::from(tx.is_error()),
+            total_size,
+            data_size: u32::try_from(part_body.len()).unwrap(),
+        };
         let part = VecWriter::with_capacity(TransactionHeader::LEN + part_body.len())
-            .u8(flag)
-            .u8(is_reply)
-            .u16(u16::from(tx.opcode()))
-            .u32(tx.id())
-            .u32(tx.is_error().into())
-            .u32(total_size)
-            .u32(part_body.len().try_into().unwrap())
+            .bytes(&header.encode())
             .bytes(part_body)
             .finish();
         BytesMut::from(Bytes::from(part))
@@ -484,21 +482,15 @@ mod tests {
     /// A bodyless 20-byte prefix with `total_size` and `data_size` set literally, for
     /// the decoder's size guard.
     fn encode_prefix_with_sizes(total_size: u32, data_size: u32) -> BytesMut {
-        let flag = 0;
-        let is_reply = 0;
-        let r#type = u16::from(Opcode::Login);
-        let id = 1;
-        let error = 0;
-        let prefix = VecWriter::with_capacity(TransactionHeader::LEN)
-            .u8(flag)
-            .u8(is_reply)
-            .u16(r#type)
-            .u32(id)
-            .u32(error)
-            .u32(total_size)
-            .u32(data_size)
-            .finish();
-        BytesMut::from(Bytes::from(prefix))
+        let header = TransactionHeader {
+            is_reply: false,
+            r#type: u16::from(Opcode::Login),
+            id: 1,
+            error: 0,
+            total_size,
+            data_size,
+        };
+        BytesMut::from(&header.encode()[..])
     }
 
     #[test]
