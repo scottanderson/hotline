@@ -357,6 +357,7 @@ impl Session {
             send_unless_ended(writer, reply, rx).await?;
         }
         if matches!(self.state, SessionState::LoginFailed) {
+            let now = tokio::time::Instant::now();
             login_sleep.as_mut().reset(deadline(now, LOGIN_FAILED_WAIT));
         }
         Ok(ControlFlow::Continue(()))
