@@ -239,7 +239,6 @@ mod tests {
         let mut buf = BytesMut::new();
         let tx = Transaction::request(
             Opcode::ChatSend,
-            1,
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
         server.encode(tx, &mut buf).unwrap();
@@ -254,7 +253,6 @@ mod tests {
         let mut buf = BytesMut::new();
         let tx = Transaction::request(
             Opcode::ChatSend,
-            2,
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
         server.encode(tx, &mut buf).unwrap();
@@ -269,9 +267,9 @@ mod tests {
     fn round_trips_a_whole_transaction_in_one_go() {
         let tx = Transaction::request(
             Opcode::ChatSend,
-            1,
             vec![Field::string(FieldId::Data, "hello")],
-        );
+        )
+        .with_id(1);
 
         let mut buf = BytesMut::new();
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
@@ -310,7 +308,6 @@ mod tests {
     fn decodes_correctly_when_bytes_arrive_one_at_a_time() {
         let tx = Transaction::request(
             Opcode::Login,
-            7,
             vec![
                 Field::string(FieldId::UserName, "RustHL"),
                 Field::string(
@@ -333,12 +330,12 @@ mod tests {
 
     #[test]
     fn decodes_two_back_to_back_transactions_from_one_buffer() {
-        let first = Transaction::request(Opcode::KeepConnectionAlive, 1, vec![]);
+        let first = Transaction::request(Opcode::KeepConnectionAlive, vec![]).with_id(1);
         let second = Transaction::request(
             Opcode::ChatSend,
-            2,
             vec![Field::string(FieldId::Data, "second frame")],
-        );
+        )
+        .with_id(2);
 
         let mut buf = BytesMut::new();
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
@@ -428,7 +425,6 @@ mod tests {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
-            7,
             vec![
                 Field::string(FieldId::UserName, "RustHL"),
                 Field::string(FieldId::Data, "a body long enough to split in two"),
@@ -468,9 +464,9 @@ mod tests {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
-            9,
             vec![Field::string(FieldId::Data, "split vs whole")],
-        );
+        )
+        .with_id(1);
         let whole_body_len = tx.encode(encoding).unwrap().len() - TransactionHeader::LEN;
 
         let mut whole_buf = BytesMut::new();
@@ -564,7 +560,6 @@ mod tests {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
-            7,
             vec![Field::string(FieldId::Data, "a body long enough to split")],
         );
         let whole = tx.encode(encoding).unwrap();
@@ -600,7 +595,7 @@ mod tests {
 
         let max = max_pending_partials(SERVER_MAX_TRANSACTION_LEN);
         for id in 0..max as u32 {
-            let tx = Transaction::request(Opcode::Login, id, vec![]);
+            let tx = Transaction::request(Opcode::Login, vec![]).with_id(id);
             let body_len = tx
                 .encode(hotline_proto::text_encoding::DEFAULT)
                 .unwrap()
@@ -616,7 +611,7 @@ mod tests {
         }
 
         // One more distinct id, past the cap, must be rejected outright.
-        let tx = Transaction::request(Opcode::Login, max as u32, vec![]);
+        let tx = Transaction::request(Opcode::Login, vec![]).with_id(max as u32);
         let body_len = tx
             .encode(hotline_proto::text_encoding::DEFAULT)
             .unwrap()

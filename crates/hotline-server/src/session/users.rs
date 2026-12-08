@@ -1054,7 +1054,6 @@ mod tests {
 
         let request = Transaction::request(
             Opcode::SendInstantMsg,
-            1,
             vec![
                 Field::u16(FieldId::UserID, 42),
                 Field::string(FieldId::Data, "hi"),
@@ -1334,7 +1333,6 @@ mod tests {
 
         let request = Transaction::request(
             Opcode::UserBroadcast,
-            1,
             vec![Field::string(FieldId::Data, konnichiwa)],
         )
         .received(utf8);

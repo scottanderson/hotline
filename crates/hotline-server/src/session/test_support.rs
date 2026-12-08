@@ -40,7 +40,9 @@ pub(super) fn test_session(name: &str, access: Access) -> Session {
 
 /// A request as the server reads it in the default encoding.
 pub(super) fn request(opcode: Opcode, id: u32, fields: Vec<Field>) -> Transaction<Received> {
-    Transaction::request(opcode, id, fields).received(text_encoding::DEFAULT)
+    Transaction::request(opcode, fields)
+        .with_id(id)
+        .received(text_encoding::DEFAULT)
 }
 
 /// The error text of `reply`.

@@ -207,7 +207,7 @@ mod tests {
     use hotline_proto::text_encoding;
 
     fn reply(fields: Vec<Field>) -> Transaction<Received> {
-        Transaction::request(Opcode::GetNewsCatNameList, 1, vec![])
+        Transaction::request(Opcode::GetNewsCatNameList, vec![])
             .received(text_encoding::DEFAULT)
             .reply(fields)
             .received(text_encoding::DEFAULT)

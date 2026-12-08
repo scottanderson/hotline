@@ -26,7 +26,6 @@ let mut server = TransactionCodec::for_server(Default::default());
 let mut buf = BytesMut::new();
 let request = Transaction::request(
     Opcode::ChatSend,
-    1,
     vec![Field::string(FieldId::Data, "Hello")],
 );
 client.encode(request, &mut buf).unwrap();

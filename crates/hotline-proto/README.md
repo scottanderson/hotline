@@ -17,7 +17,6 @@ use hotline_proto::{text_encoding, Field, FieldId, Opcode, Transaction};
 let encoding = text_encoding::DEFAULT;
 let request = Transaction::request(
     Opcode::ChatSend,
-    1,
     vec![Field::string(FieldId::Data, "Hello")],
 );
 let bytes = request.encode(encoding).unwrap();

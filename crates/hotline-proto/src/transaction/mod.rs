@@ -58,8 +58,9 @@ use crate::wire::{ArrayWriter, Placeholder};
 pub struct Transaction<S = Built<'static>> {
     /// The decoded wire `type` value. See the [module docs](self) for details.
     r#type: TransactionType,
-    /// Transaction ID: client-assigned on a request, echoed on the reply,
-    /// `0` on a push until [`Transaction::with_push_id`] assigns it.
+    /// Transaction ID: set by the sender on a request, echoed on the reply.
+    /// On a built transaction that is not a reply, `0` means not set, until
+    /// [`Transaction::with_push_id`] sets it.
     id: u32,
     /// Bit 0 is the error flag; the rest is reserved on the wire.
     error: u32,
@@ -69,13 +70,8 @@ pub struct Transaction<S = Built<'static>> {
 
 impl<'a> Transaction<Built<'a>> {
     /// Build a request transaction from a set of fields.
-    pub const fn request(opcode: Opcode, id: u32, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self {
-            r#type: TransactionType::Request(opcode),
-            id,
-            error: 0,
-            fields: FieldList::new(fields),
-        }
+    pub const fn request(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
+        Self::push(opcode, fields)
     }
 
     /// Build a server-initiated transaction.
@@ -86,6 +82,12 @@ impl<'a> Transaction<Built<'a>> {
             error: 0,
             fields: FieldList::new(fields),
         }
+    }
+
+    /// This transaction with `id`.
+    pub const fn with_id(mut self, id: u32) -> Self {
+        self.id = id;
+        self
     }
 
     /// Assign this push's per-connection `id` sequence number.
@@ -484,7 +486,7 @@ mod tests {
     #[test]
     fn prefix_is_20_bytes_full_frame_is_more() {
         let encoding = text_encoding::DEFAULT;
-        let tx = Transaction::request(Opcode::KeepConnectionAlive, 1, vec![]);
+        let tx = Transaction::request(Opcode::KeepConnectionAlive, vec![]);
         assert_eq!(TransactionHeader::LEN, 20);
         // Full wire output is prefix(20) + count(2) + fields(0 here).
         assert_eq!(
@@ -500,7 +502,7 @@ mod tests {
             let fields = (0..n)
                 .map(|i| Field::string(FieldId::Data, format!("msg{i}")))
                 .collect::<Vec<_>>();
-            let tx = Transaction::request(Opcode::ChatSend, 1, fields);
+            let tx = Transaction::request(Opcode::ChatSend, fields);
             let decoded = Transaction::decode(&tx.encode(encoding).unwrap(), encoding).unwrap();
             assert_eq!(decoded.fields.len(), n);
         }
@@ -511,7 +513,6 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
-            1,
             vec![
                 Field::obfuscated_string(FieldId::UserLogin, "guest"),
                 Field::obfuscated_string(FieldId::UserPassword, ""),
@@ -546,7 +547,6 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::ChatSend,
-            7,
             vec![Field::string(FieldId::Data, "hello")],
         );
         let bytes = tx.encode(encoding).unwrap();
@@ -563,7 +563,8 @@ mod tests {
 
     #[test]
     fn reply_carries_task_reply_sentinel_not_zero() {
-        let request = Transaction::request(Opcode::KeepConnectionAlive, 42, vec![])
+        let request = Transaction::request(Opcode::KeepConnectionAlive, vec![])
+            .with_id(42)
             .received(text_encoding::DEFAULT);
         let tx = request.reply(vec![]);
         assert_eq!(tx.r#type(), TransactionType::Reply);
@@ -573,8 +574,9 @@ mod tests {
     #[test]
     fn error_reply_shape() {
         let encoding = text_encoding::DEFAULT;
-        let request =
-            Transaction::request(Opcode::KeepConnectionAlive, 42, vec![]).received(encoding);
+        let request = Transaction::request(Opcode::KeepConnectionAlive, vec![])
+            .with_id(42)
+            .received(encoding);
         let tx = request.reply_error("nope");
         assert_eq!(tx.id, 42);
         assert!(tx.is_error());
@@ -622,11 +624,7 @@ mod tests {
     #[test]
     fn len2_includes_the_count_field_itself() {
         let encoding = text_encoding::DEFAULT;
-        let tx = Transaction::request(
-            Opcode::ChatSend,
-            1,
-            vec![Field::string(FieldId::Data, "hi")],
-        );
+        let tx = Transaction::request(Opcode::ChatSend, vec![Field::string(FieldId::Data, "hi")]);
         let bytes = tx.encode(encoding).unwrap();
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
@@ -639,7 +637,6 @@ mod tests {
     fn transaction_debug_shows_known_field_names_regardless_of_direction() {
         let request = Transaction::request(
             Opcode::SetFileInfo,
-            1,
             vec![Field::string(FieldId::FileNewName, "new.txt")],
         );
         let request_debug = format!("{request:?}");

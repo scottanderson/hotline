@@ -2172,7 +2172,7 @@ mod tests {
         session.encoding.set(utf8);
         let sent = "a\u{202e}b\u{200b}c\u{2028}d\u{2029}e\u{378}f\u{f8ff}";
         let fields = vec![Field::string(FieldId::UserName, sent)];
-        let agreed = Transaction::request(Opcode::Agreed, 1, fields).received(utf8);
+        let agreed = Transaction::request(Opcode::Agreed, fields).received(utf8);
         session.on_agreed(&agreed, &state).await.unwrap();
 
         assert_eq!(&*session.name, "a*b*c*d*e*f\u{f8ff}");
@@ -2568,7 +2568,7 @@ mod tests {
         let mut reply = [0u8; ServerHandshake::LEN];
         client.read_exact(&mut reply).await.unwrap();
         let fields = vec![Field::u16(FieldId::Vers, 190)];
-        let login = Transaction::request(Opcode::Login, 1, fields)
+        let login = Transaction::request(Opcode::Login, fields)
             .encode(text_encoding::DEFAULT)
             .unwrap();
         for _ in 0..3 {
@@ -2626,7 +2626,7 @@ mod tests {
     /// [`myTran_Login`]: hotline_proto::Opcode::Login
     fn unknown_login() -> Transaction {
         let fields = vec![Field::obfuscated_string(FieldId::UserLogin, "nobody")];
-        Transaction::request(Opcode::Login, 1, fields)
+        Transaction::request(Opcode::Login, fields).with_id(1)
     }
 
     #[tokio::test(start_paused = true)]

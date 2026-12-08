@@ -167,7 +167,7 @@ impl HotlineClient {
         fields: Vec<Field<Built<'_>>>,
     ) -> Result<Transaction<Received>> {
         let id = self.writer.trans_counter.next().get();
-        let tx = Transaction::request(opcode, id, fields);
+        let tx = Transaction::request(opcode, fields).with_id(id);
 
         let (reply_tx, reply_rx) = oneshot::channel();
         {
@@ -364,7 +364,7 @@ impl HotlineClient {
         fields: Vec<Field<Built<'_>>>,
     ) -> Result<()> {
         let id = self.writer.trans_counter.next().get();
-        let tx = Transaction::request(opcode, id, fields);
+        let tx = Transaction::request(opcode, fields).with_id(id);
         self.send(tx).await
     }
 
@@ -786,7 +786,7 @@ mod tests {
             server,
             TransactionCodec::for_server(EncodingHandle::default()),
         );
-        let request = Transaction::request(Opcode::Login, 9, vec![]);
+        let request = Transaction::request(Opcode::Login, vec![]).with_id(9);
         let request = request.received(hotline_proto::text_encoding::DEFAULT);
         server.send(request.reply(vec![])).await.unwrap();
         server
