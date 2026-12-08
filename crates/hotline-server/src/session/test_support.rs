@@ -6,6 +6,7 @@ use std::time::Instant;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::{Opcode, TransactionType};
 use hotline_proto::text_encoding::{self, EncodingHandle};
+use hotline_proto::transaction::Request;
 use hotline_proto::{Field, Received, Transaction};
 
 use crate::account::AccessExtra;
@@ -39,7 +40,11 @@ pub(super) fn test_session(name: &str, access: Access) -> Session {
 }
 
 /// A request as the server reads it in the default encoding.
-pub(super) fn request(opcode: Opcode, id: u32, fields: Vec<Field>) -> Transaction<Received> {
+pub(super) fn request(
+    opcode: Opcode,
+    id: u32,
+    fields: Vec<Field>,
+) -> Transaction<Received, Request> {
     Transaction::request(opcode, fields)
         .with_id(id)
         .received(text_encoding::DEFAULT)

@@ -4,6 +4,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
 use hotline_proto::text_encoding;
+use hotline_proto::transaction::Request;
 use hotline_proto::types::HlPath;
 use hotline_proto::{Field, Received, Transaction};
 
@@ -25,7 +26,7 @@ impl Session {
     /// [`myTran_GetMsgs`]: hotline_proto::Opcode::GetMsgs
     pub(super) async fn on_get_msgs(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_READ_ART) {
@@ -45,7 +46,7 @@ impl Session {
     /// [`myTran_OldPostNews`]: hotline_proto::Opcode::OldPostNews
     pub(super) async fn on_old_post_news(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::POST_NEWS_ART) {
@@ -76,7 +77,7 @@ impl Session {
     /// [`myField_NewsPath`]: hotline_proto::FieldId::NewsPath
     pub(super) fn news_path(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
     ) -> std::result::Result<HlPath, &'static str> {
         match tx.news_path() {
             Some(Ok(path)) => Ok(path),
@@ -91,7 +92,7 @@ impl Session {
     /// [`myTran_GetNewsCatNameList`]: hotline_proto::Opcode::GetNewsCatNameList
     pub(super) async fn on_get_news_cat_name_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         let path = match self.news_path(tx) {
@@ -127,7 +128,7 @@ impl Session {
     /// [`myTran_GetNewsArtNameList`]: hotline_proto::Opcode::GetNewsArtNameList
     pub(super) async fn on_get_news_art_name_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         let path = match self.news_path(tx) {
@@ -156,7 +157,7 @@ impl Session {
     /// [`myTran_DelNewsItem`]: hotline_proto::Opcode::DelNewsItem
     pub(super) async fn on_del_news_item(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         let path = match self.news_path(tx) {
@@ -174,7 +175,7 @@ impl Session {
     /// [`myTran_NewNewsFldr`]: hotline_proto::Opcode::NewNewsFldr
     pub(super) async fn on_new_news_fldr(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_CREATE_FLDR) {
@@ -197,7 +198,7 @@ impl Session {
     /// [`myTran_NewNewsCat`]: hotline_proto::Opcode::NewNewsCat
     pub(super) async fn on_new_news_cat(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_CREATE_CAT) {
@@ -220,7 +221,7 @@ impl Session {
     /// [`myTran_GetNewsArtData`]: hotline_proto::Opcode::GetNewsArtData
     pub(super) async fn on_get_news_art_data(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_READ_ART) {
@@ -270,7 +271,7 @@ impl Session {
     /// [`myTran_PostNewsArt`]: hotline_proto::Opcode::PostNewsArt
     pub(super) async fn on_post_news_art(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::POST_NEWS_ART) {
@@ -316,7 +317,7 @@ impl Session {
     /// [`myTran_DelNewsArt`]: hotline_proto::Opcode::DelNewsArt
     pub(super) async fn on_del_news_art(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_DELETE_ART) {

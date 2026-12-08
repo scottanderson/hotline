@@ -12,7 +12,8 @@ use tokio::net::{TcpStream, ToSocketAddrs};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
-use hotline_codec::TransactionCodec;
+use hotline_codec::{Client, TransactionCodec};
+use hotline_proto::transaction::Request;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
     Built, ClientHandshake, Field, FieldId, HtxfHeader, Opcode, Received, ServerHandshake,
@@ -65,7 +66,7 @@ struct Shared {
 /// The write half of the connection, used only by the clones of
 /// [`HotlineClient`]. Its codec gives each request its ID.
 struct Writer {
-    sink: Mutex<FramedWrite<OwnedWriteHalf, TransactionCodec>>,
+    sink: Mutex<FramedWrite<OwnedWriteHalf, TransactionCodec<Client>>>,
 }
 
 /// A connected, logged-in-or-not Hotline client session. Cloning is
@@ -351,7 +352,7 @@ impl HotlineClient {
     }
 
     /// Write `tx` and note the traffic.
-    async fn send(&self, tx: Transaction<Built<'_>>) -> Result<()> {
+    async fn send(&self, tx: Transaction<Built<'_>, Request>) -> Result<()> {
         self.writer.sink.lock().await.send(tx).await?;
         self.shared.touch();
         Ok(())
@@ -700,7 +701,7 @@ impl Shared {
 
 /// Forwards each push the server sends until the connection ends.
 async fn read_loop(
-    mut reader: FramedRead<OwnedReadHalf, TransactionCodec>,
+    mut reader: FramedRead<OwnedReadHalf, TransactionCodec<Client>>,
     shared: Arc<Shared>,
     events: mpsc::UnboundedSender<Transaction<Received>>,
 ) {

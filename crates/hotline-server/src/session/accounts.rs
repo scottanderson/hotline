@@ -3,6 +3,7 @@
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
+use hotline_proto::transaction::Request;
 use hotline_proto::{Field, FieldList, Received, Transaction};
 
 use crate::account::{AccessExtra, Account};
@@ -18,7 +19,7 @@ impl Session {
     /// [`myTran_NewUser`]: hotline_proto::Opcode::NewUser
     pub(super) async fn on_new_user(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::CREATE_USER) {
@@ -58,7 +59,7 @@ impl Session {
     /// [`myTran_DeleteUser`]: hotline_proto::Opcode::DeleteUser
     pub(super) async fn on_delete_user(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::DELETE_USER) {
@@ -105,7 +106,7 @@ impl Session {
     /// [`myTran_GetUser`]: hotline_proto::Opcode::GetUser
     pub(super) async fn on_get_user(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::OPEN_USER) {
@@ -131,7 +132,7 @@ impl Session {
     /// [`myTran_SetUser`]: hotline_proto::Opcode::SetUser
     pub(super) async fn on_set_user(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::MODIFY_USER) {
@@ -212,7 +213,7 @@ impl Session {
     /// [`myField_UserAccess`]: hotline_proto::FieldId::UserAccess
     pub(super) async fn on_get_user_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::OPEN_USER) {
@@ -251,7 +252,7 @@ impl Session {
     /// [`myTran_GetUserList`]: hotline_proto::Opcode::GetUserList
     pub(super) async fn on_set_user_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         match self.save_user_list(tx, state).await {
@@ -264,7 +265,7 @@ impl Session {
     /// the next records. A missing privilege stops the request.
     async fn save_user_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Result<(), &'static str> {
         let account_access = Access::CREATE_USER | Access::MODIFY_USER | Access::DELETE_USER;

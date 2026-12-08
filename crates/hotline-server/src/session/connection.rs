@@ -17,11 +17,12 @@ use tokio::net::TcpStream;
 use tokio::time::Sleep;
 use tokio_util::codec::Framed;
 
-use hotline_codec::{CodecError, TransactionCodec};
+use hotline_codec::{CodecError, Server, TransactionCodec};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::{Opcode, TransactionType};
 use hotline_proto::text_encoding::{self, Encoding, EncodingHandle};
+use hotline_proto::transaction::Request;
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
 use hotline_proto::{ClientHandshake, Field, Received, ServerHandshake, Transaction};
 
@@ -155,10 +156,10 @@ pub(super) enum SessionState {
 }
 
 /// The write half of a session's framed connection.
-type SessionWriter = SplitSink<Framed<TcpStream, TransactionCodec>, Transaction>;
+type SessionWriter = SplitSink<Framed<TcpStream, TransactionCodec<Server>>, Transaction>;
 
 /// The read half of a session's framed connection.
-type SessionReader = SplitStream<Framed<TcpStream, TransactionCodec>>;
+type SessionReader = SplitStream<Framed<TcpStream, TransactionCodec<Server>>>;
 
 /// How a session's dispatch loop ended.
 enum SessionEnd {
@@ -346,9 +347,9 @@ impl Session {
         let Some(tx) = frame.transpose()? else {
             return Ok(ControlFlow::Break(SessionEnd::Closed));
         };
-        if tx.is_reply() {
+        let Ok(tx) = Transaction::<Received, Request>::try_from(tx) else {
             return Ok(ControlFlow::Continue(()));
-        }
+        };
         if matches!(self.state, SessionState::LoginFailed) {
             return Ok(ControlFlow::Continue(()));
         }
@@ -523,7 +524,7 @@ impl Session {
     /// A request that the flood policy allows marks the user active.
     pub(super) async fn handle(
         &mut self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
         config: &ServerConfig,
     ) -> Vec<Transaction> {
@@ -534,14 +535,9 @@ impl Session {
         if self.is_away {
             self.set_away(false, state).await;
         }
-        let TransactionType::Request(opcode) = tx.r#type() else {
-            tracing::debug!(opcode = ?tx.r#type(), "not a recognized client request");
-            return vec![tx.reply_error(UNKNOWN_TRANSACTION)];
-        };
-
         match self.state {
-            SessionState::Agreement => self.handle_agreement(opcode, tx, state, config).await,
-            SessionState::Joined => self.handle_joined(opcode, tx, state, config).await,
+            SessionState::Agreement => self.handle_agreement(tx, state, config).await,
+            SessionState::Joined => self.handle_joined(tx, state, config).await,
             SessionState::LoginFailed => Ok(vec![]),
         }
         .unwrap_or_else(|reason| vec![tx.reply_error(reason)])
@@ -566,7 +562,7 @@ impl Session {
     /// `tx`'s [`myField_Data`] (101) bytes, empty if absent.
     ///
     /// [`myField_Data`]: hotline_proto::FieldId::Data
-    pub(super) fn data_bytes<'a>(&self, tx: &'a Transaction<Received>) -> &'a [u8] {
+    pub(super) fn data_bytes<'a>(&self, tx: &'a Transaction<Received, Request>) -> &'a [u8] {
         tx.field(FieldId::Data)
             .map(Field::as_bytes)
             .unwrap_or_default()
@@ -576,12 +572,11 @@ impl Session {
     /// the client.
     async fn handle_agreement(
         &mut self,
-        opcode: Opcode,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
         config: &ServerConfig,
     ) -> Reply {
-        match opcode {
+        match tx.opcode() {
             /* 107 */ Opcode::Login => self.on_login(tx, state, config).await,
             /* 121 */ Opcode::Agreed => self.on_agreed(tx, state).await,
             other => {
@@ -595,12 +590,11 @@ impl Session {
     /// Opcodes valid once a session has joined.
     async fn handle_joined(
         &mut self,
-        opcode: Opcode,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
         config: &ServerConfig,
     ) -> Reply {
-        match opcode {
+        match tx.opcode() {
             /* 101 */ Opcode::GetMsgs => self.on_get_msgs(tx, state).await,
             /* 103 */ Opcode::OldPostNews => self.on_old_post_news(tx, state).await,
             /* 105 */ Opcode::ChatSend => self.on_chat_send(tx, state, config).await,
@@ -662,7 +656,7 @@ impl Session {
 
     async fn on_login(
         &mut self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
         config: &ServerConfig,
     ) -> Reply {
@@ -749,7 +743,11 @@ impl Session {
     /// account gets an error reply, and the login then fails.
     ///
     /// [`myTran_Agreed`]: hotline_proto::Opcode::Agreed
-    async fn on_agreed(&mut self, tx: &Transaction<Received>, state: &SharedState) -> Reply {
+    async fn on_agreed(
+        &mut self,
+        tx: &Transaction<Received, Request>,
+        state: &SharedState,
+    ) -> Reply {
         let account = match state.require_account(&self.login).await {
             Ok(account) => account,
             Err(reason) => {
@@ -840,7 +838,7 @@ impl Session {
 
     async fn on_set_client_user_info(
         &mut self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if self.flood_banned(FloodEvent::NameChange, state).await {
@@ -887,7 +885,7 @@ impl Session {
     /// [`myField_Options`]: hotline_proto::FieldId::Options
     /// [`myField_AutomaticResponse`]: hotline_proto::FieldId::AutomaticResponse
     /// [`TextLimits::automatic_response`]: crate::TextLimits::automatic_response
-    fn take_options(&mut self, tx: &Transaction<Received>, state: &SharedState) {
+    fn take_options(&mut self, tx: &Transaction<Received, Request>, state: &SharedState) {
         let options = UserChangeOptions::from_bits_truncate(
             tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0),
         );
@@ -1094,6 +1092,8 @@ mod tests {
     use crate::account::Account;
 
     use crate::session::test_support::*;
+    use hotline_codec::Client;
+    use hotline_proto::Built;
     use hotline_proto::text_encoding;
 
     #[test]
@@ -2105,7 +2105,7 @@ mod tests {
         assert_eq!(entry.icon, 42);
     }
 
-    fn agreed_as(name: &str, options: UserChangeOptions) -> Transaction<Received> {
+    fn agreed_as(name: &str, options: UserChangeOptions) -> Transaction<Received, Request> {
         request(
             Opcode::Agreed,
             1,
@@ -2587,7 +2587,7 @@ mod tests {
         state: Arc<SharedState>,
     ) -> (
         tokio::task::JoinHandle<Result<()>>,
-        Framed<TcpStream, TransactionCodec>,
+        Framed<TcpStream, TransactionCodec<Client>>,
     ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -2624,7 +2624,7 @@ mod tests {
     /// A [`myTran_Login`] (107) with a login that has no account.
     ///
     /// [`myTran_Login`]: hotline_proto::Opcode::Login
-    fn unknown_login() -> Transaction {
+    fn unknown_login() -> Transaction<Built<'static>, Request> {
         let fields = vec![Field::obfuscated_string(FieldId::UserLogin, "nobody")];
         Transaction::request(Opcode::Login, fields)
     }

@@ -1,7 +1,7 @@
 //! The codec returns an error, and does not panic, on any byte stream.
 
 use bytes::BytesMut;
-use hotline_codec::TransactionCodec;
+use hotline_codec::{Role, TransactionCodec};
 use hotline_proto::text_encoding::EncodingHandle;
 use tokio_util::codec::Decoder;
 
@@ -45,7 +45,7 @@ impl Rng {
     }
 }
 
-fn feed(new_codec: fn(EncodingHandle) -> TransactionCodec) {
+fn feed<R: Role>(new_codec: fn(EncodingHandle) -> TransactionCodec<R>) {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let mut codec = new_codec(EncodingHandle::default());
     let mut src = BytesMut::new();

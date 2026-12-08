@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::{self, ResumedFork};
+use hotline_proto::transaction::Request;
 use hotline_proto::types::{self, HlPath};
 use hotline_proto::{Field, ForkHeader, Received, Transaction};
 
@@ -25,7 +26,7 @@ impl Session {
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
     pub(super) async fn on_get_file_name_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::FILE_LIST) {
@@ -64,7 +65,7 @@ impl Session {
     /// [`myField_FileNewPath`]: hotline_proto::FieldId::FileNewPath
     pub(super) fn path_field(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         id: FieldId,
     ) -> std::result::Result<HlPath, &'static str> {
         let encoding = self.encoding();
@@ -86,7 +87,7 @@ impl Session {
     /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
     pub(super) fn file_name_and_dir(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
     ) -> std::result::Result<(String, HlPath), &'static str> {
         let path = self.path_field(tx, FieldId::FilePath)?;
         if let Some(name) = tx.string(FieldId::FileName).filter(|name| !name.is_empty()) {
@@ -103,7 +104,7 @@ impl Session {
     /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
     fn upload_name_and_dir(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
     ) -> std::result::Result<(String, HlPath), &'static str> {
         let name = tx.string(FieldId::FileName).unwrap_or_default();
         Ok((name, self.path_field(tx, FieldId::FilePath)?))
@@ -123,7 +124,7 @@ impl Session {
     /// [`myField_FileResumeData`]: hotline_proto::FieldId::FileResumeData
     pub(super) async fn on_download_file(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::DOWNLOAD_FILE) {
@@ -252,7 +253,7 @@ impl Session {
     /// [`myTran_DownloadFile`]: hotline_proto::Opcode::DownloadFile
     pub(super) async fn on_download_banner(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::BANNER_GET) {
@@ -280,7 +281,7 @@ impl Session {
     /// [`myField_FileResumeData`]: hotline_proto::FieldId::FileResumeData
     pub(super) async fn on_upload_file(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::UPLOAD_FILE) {
@@ -376,7 +377,7 @@ impl Session {
     /// [`myTran_DownloadFldr`]: hotline_proto::Opcode::DownloadFldr
     pub(super) async fn on_download_fldr(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::DOWNLOAD_FOLDER) {
@@ -439,7 +440,7 @@ impl Session {
     /// [`myField_FldrItemCount`]: hotline_proto::FieldId::FldrItemCount
     pub(super) async fn on_upload_fldr(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::UPLOAD_FOLDER) {
@@ -522,7 +523,7 @@ impl Session {
     /// [`myTran_KillDownload`]: hotline_proto::Opcode::KillDownload
     pub(super) async fn on_kill_download(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if let Some(reference) = tx
@@ -541,7 +542,7 @@ impl Session {
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
     pub(super) async fn on_delete_file(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         let (name, dir) = match self.file_name_and_dir(tx) {
@@ -560,7 +561,7 @@ impl Session {
     /// [`myTran_NewFolder`]: hotline_proto::Opcode::NewFolder
     pub(super) async fn on_new_folder(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::CREATE_FOLDER) {
@@ -598,7 +599,7 @@ impl Session {
     /// [`TextLimits::file_comment`]: crate::TextLimits::file_comment
     pub(super) async fn on_get_file_info(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::FILE_GETINFO) {
@@ -666,7 +667,7 @@ impl Session {
     /// [`TextLimits::file_comment`]: crate::TextLimits::file_comment
     pub(super) async fn on_set_file_info(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         let (name, dir) = match self.file_name_and_dir(tx) {
@@ -722,7 +723,7 @@ impl Session {
     /// [`myTran_MoveFile`]: hotline_proto::Opcode::MoveFile
     pub(super) async fn on_move_file(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         let (name, dir) = match self.file_name_and_dir(tx) {
@@ -748,7 +749,7 @@ impl Session {
     /// [`myTran_MakeFileAlias`]: hotline_proto::Opcode::MakeFileAlias
     pub(super) async fn on_make_file_alias(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::MAKE_ALIAS) {
@@ -1640,7 +1641,7 @@ mod tests {
         dir: &[&str],
         name: &str,
         extra: Vec<Field>,
-    ) -> Transaction<Received> {
+    ) -> Transaction<Received, Request> {
         let encoding = text_encoding::DEFAULT;
         let mut fields = vec![
             Field::string(FieldId::FileName, name.to_owned()),
@@ -2010,7 +2011,7 @@ mod tests {
         let session = test_session("Alice", Access::all());
         let resume = || vec![Field::u16(FieldId::FileXferOptions, 1)];
         let put = |name, extra| folder_request(Opcode::UploadFldr, &[], name, extra);
-        let is_error = |tx: Transaction<Received>| {
+        let is_error = |tx: Transaction<Received, Request>| {
             let session = &session;
             let state = &state;
             async move { session.on_upload_fldr(&tx, state).await.is_err() }
@@ -2118,7 +2119,7 @@ mod tests {
             }
             folder_request(Opcode::UploadFldr, &[], name, fields)
         };
-        let is_error = |tx: Transaction<Received>| {
+        let is_error = |tx: Transaction<Received, Request>| {
             let session = &session;
             let state = &state;
             async move { session.on_upload_fldr(&tx, state).await.is_err() }

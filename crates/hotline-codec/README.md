@@ -41,6 +41,10 @@ A codec gives each transaction that it sends, other than a reply, the
 next ID of its connection. The IDs start at 1 and skip 0. A reply
 keeps the ID of its request.
 
+A codec has a role. A client codec, from `TransactionCodec::for_client`,
+encodes only a request. A server codec, from
+`TransactionCodec::for_server`, encodes pushes and replies.
+
 ## The other crates
 
 This crate is part of [hotline-rs]. [`hotline-client`] and

@@ -1,18 +1,22 @@
 mod decode_state;
 mod error;
 mod partial;
+mod role;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::marker::PhantomData;
 
 use bytes::{Buf, BytesMut};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
+use hotline_proto::transaction::{Kind, Request};
 use hotline_proto::{Built, Received, TransCounter, Transaction, TransactionHeader};
 use tokio_util::codec::{Decoder, Encoder};
 
 use decode_state::DecodeState;
 pub use error::CodecError;
 use partial::Partial;
+pub use role::{Client, Role, Server};
 
 /// Cap on a transaction's declared total size (`total_size`) and on each part's
 /// declared size (`data_size`), on a server's connection.
@@ -40,7 +44,7 @@ const fn max_pending_partials(max_transaction_len: u32) -> usize {
 /// A [`tokio_util::codec::Decoder`]/[`tokio_util::codec::Encoder`] for [`Transaction`].
 /// See [`TransactionCodec::for_client`]/[`for_server`](TransactionCodec::for_server).
 #[derive(Debug)]
-pub struct TransactionCodec {
+pub struct TransactionCodec<R: Role> {
     state: DecodeState,
     /// Gives the `id` of each outgoing transaction that is not a reply.
     next_id: TransCounter,
@@ -57,9 +61,10 @@ pub struct TransactionCodec {
     scratch: Vec<u8>,
     /// Cap on `partials`' size, derived from `max_transaction_len`.
     max_pending_partials: usize,
+    role: PhantomData<R>,
 }
 
-impl TransactionCodec {
+impl TransactionCodec<Client> {
     /// A codec for a client's connection: incoming bytes were sent by
     /// the server it's connected to (replies to this client's own
     /// requests, or unsolicited pushes).
@@ -73,9 +78,12 @@ impl TransactionCodec {
             scratch: Vec::new(),
             max_transaction_len: CLIENT_MAX_TRANSACTION_LEN,
             max_pending_partials: max_pending_partials(CLIENT_MAX_TRANSACTION_LEN),
+            role: PhantomData,
         }
     }
+}
 
+impl TransactionCodec<Server> {
     /// A codec for a server's connection: incoming bytes were sent by
     /// the client on the other end (requests).
     pub fn for_server(encoding: EncodingHandle) -> Self {
@@ -88,9 +96,12 @@ impl TransactionCodec {
             scratch: Vec::new(),
             max_transaction_len: SERVER_MAX_TRANSACTION_LEN,
             max_pending_partials: max_pending_partials(SERVER_MAX_TRANSACTION_LEN),
+            role: PhantomData,
         }
     }
+}
 
+impl<R: Role> TransactionCodec<R> {
     /// The `id` of the last transaction that this codec encoded.
     pub const fn last_id(&self) -> u32 {
         self.last_id
@@ -102,7 +113,7 @@ impl TransactionCodec {
     }
 }
 
-impl Decoder for TransactionCodec {
+impl<R: Role> Decoder for TransactionCodec<R> {
     type Item = Transaction<Received>;
     type Error = CodecError;
 
@@ -176,7 +187,36 @@ impl Decoder for TransactionCodec {
     }
 }
 
-impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
+impl<R: Role> TransactionCodec<R> {
+    /// Encode `item` into `dst`, or leave `dst` as it is on an error.
+    fn encode_frame<K: Kind>(
+        &mut self,
+        item: &Transaction<Built<'_>, K>,
+        dst: &mut BytesMut,
+    ) -> Result<(), CodecError> {
+        self.scratch.clear();
+        item.encode_into(self.encoding(), &mut self.scratch)?;
+        dst.extend_from_slice(&self.scratch);
+        self.scratch.shrink_to(SCRATCH_KEEP);
+        Ok(())
+    }
+}
+
+impl Encoder<Transaction<Built<'_>, Request>> for TransactionCodec<Client> {
+    type Error = CodecError;
+
+    fn encode(
+        &mut self,
+        item: Transaction<Built<'_>, Request>,
+        dst: &mut BytesMut,
+    ) -> Result<(), Self::Error> {
+        let item = item.with_next_id(&mut self.next_id);
+        self.last_id = item.id();
+        self.encode_frame(&item, dst)
+    }
+}
+
+impl Encoder<Transaction<Built<'_>>> for TransactionCodec<Server> {
     type Error = CodecError;
 
     fn encode(
@@ -186,11 +226,7 @@ impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
     ) -> Result<(), Self::Error> {
         let item = item.with_next_id(&mut self.next_id);
         self.last_id = item.id();
-        self.scratch.clear();
-        item.encode_into(self.encoding(), &mut self.scratch)?;
-        dst.extend_from_slice(&self.scratch);
-        self.scratch.shrink_to(SCRATCH_KEEP);
-        Ok(())
+        self.encode_frame(&item, dst)
     }
 }
 
@@ -202,6 +238,7 @@ mod tests {
     use hotline_proto::FieldId;
     use hotline_proto::VecWriter;
     use hotline_proto::opcode::{Opcode, TransactionType};
+    use hotline_proto::transaction::Request;
 
     #[test]
     fn server_codec_stamps_each_push_with_an_increasing_trans() {
@@ -259,6 +296,7 @@ mod tests {
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"
 
         let handle = EncodingHandle::default();
+        let mut client = TransactionCodec::for_client(handle.clone());
         let mut server = TransactionCodec::for_server(handle.clone());
 
         // Encoded and decoded as Mac OS Roman by default: lossy.
@@ -267,21 +305,21 @@ mod tests {
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
-        server.encode(tx, &mut buf).unwrap();
+        client.encode(tx, &mut buf).unwrap();
         let decoded = server.decode(&mut buf).unwrap().unwrap();
         assert_ne!(
             decoded.field(FieldId::Data).unwrap().as_string(),
             konnichiwa
         );
 
-        // Affects both directions on this codec from the next call on.
+        // Affects both directions from the next call on.
         handle.set(sjis);
         let mut buf = BytesMut::new();
         let tx = Transaction::request(
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
-        server.encode(tx, &mut buf).unwrap();
+        client.encode(tx, &mut buf).unwrap();
         let decoded = server.decode(&mut buf).unwrap().unwrap();
         assert_eq!(
             decoded.field(FieldId::Data).unwrap().as_string(),
@@ -298,7 +336,7 @@ mod tests {
         .with_id(1);
 
         let mut buf = BytesMut::new();
-        let mut codec = TransactionCodec::for_server(EncodingHandle::default());
+        let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         codec.encode(tx.clone(), &mut buf).unwrap();
 
         let decoded = codec.decode(&mut buf).unwrap().unwrap();
@@ -310,7 +348,7 @@ mod tests {
 
     /// Feeds bytes one at a time to verify `decode` correctly reports
     /// "not enough yet" until the full frame is buffered.
-    fn feed_byte_by_byte(tx: &Transaction) -> Transaction<Received> {
+    fn feed_byte_by_byte(tx: &Transaction<Built<'_>, Request>) -> Transaction<Received> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let encoded = tx.encode(encoding).unwrap();
         let mut buf = BytesMut::new();
@@ -364,7 +402,7 @@ mod tests {
         .with_id(2);
 
         let mut buf = BytesMut::new();
-        let mut codec = TransactionCodec::for_server(EncodingHandle::default());
+        let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         codec.encode(first.clone(), &mut buf).unwrap();
         codec.encode(second.clone(), &mut buf).unwrap();
 
@@ -382,7 +420,11 @@ mod tests {
 
     /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
     /// `total_size` and `data_size` set to `part_body`'s size, then those bytes.
-    fn encode_one_part(tx: &Transaction, total_size: u32, part_body: &[u8]) -> BytesMut {
+    fn encode_one_part(
+        tx: &Transaction<Built<'_>, Request>,
+        total_size: u32,
+        part_body: &[u8],
+    ) -> BytesMut {
         let flag = 0;
         let (is_reply, r#type) = match tx.r#type() {
             TransactionType::Reply => (1, 0),
@@ -405,7 +447,7 @@ mod tests {
     /// its own 20-byte prefix), `total_size` set to the whole body's size and
     /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
-    fn encode_as_parts(tx: &Transaction, chunk_sizes: &[usize]) -> BytesMut {
+    fn encode_as_parts(tx: &Transaction<Built<'_>, Request>, chunk_sizes: &[usize]) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let whole = tx.encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];

@@ -4,6 +4,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
 use hotline_proto::text_encoding;
+use hotline_proto::transaction::Request;
 use hotline_proto::types::UserNameWithInfo;
 use hotline_proto::{Field, Received, Transaction};
 
@@ -25,7 +26,7 @@ impl Session {
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     pub(super) async fn on_chat_send(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
         config: &ServerConfig,
     ) -> Reply {
@@ -146,7 +147,7 @@ impl Session {
     /// [`myTran_InviteNewChat`]: hotline_proto::Opcode::InviteNewChat
     pub(super) async fn on_invite_new_chat(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if self.flood_banned(FloodEvent::Message, state).await {
@@ -203,7 +204,7 @@ impl Session {
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
     pub(super) async fn on_invite_to_chat(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         chat_request_replies(self.try_invite_to_chat(tx, state).await, state)
@@ -211,7 +212,11 @@ impl Session {
 
     /// The work of [`Self::on_invite_to_chat`]. `Ok` has the refusal
     /// bounces. `Err` only when no user is invited.
-    async fn try_invite_to_chat(&self, tx: &Transaction<Received>, state: &SharedState) -> Reply {
+    async fn try_invite_to_chat(
+        &self,
+        tx: &Transaction<Received, Request>,
+        state: &SharedState,
+    ) -> Reply {
         if self.flood_banned(FloodEvent::Message, state).await {
             return Ok(vec![]);
         }
@@ -277,7 +282,7 @@ impl Session {
     /// [`myTran_JoinChat`]: hotline_proto::Opcode::JoinChat
     pub(super) async fn on_join_chat(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -342,7 +347,7 @@ impl Session {
     /// [`myTran_LeaveChat`]: hotline_proto::Opcode::LeaveChat
     pub(super) async fn on_leave_chat(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -375,7 +380,7 @@ impl Session {
     /// [`myTran_RejectChatInvite`]: hotline_proto::Opcode::RejectChatInvite
     pub(super) async fn on_reject_chat_invite(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -411,14 +416,18 @@ impl Session {
     /// [`TextLimits::chat_subject`]: crate::TextLimits::chat_subject
     pub(super) async fn on_set_chat_subject(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         chat_request_replies(self.try_set_chat_subject(tx, state).await, state)
     }
 
     /// The work of [`Self::on_set_chat_subject`].
-    async fn try_set_chat_subject(&self, tx: &Transaction<Received>, state: &SharedState) -> Reply {
+    async fn try_set_chat_subject(
+        &self,
+        tx: &Transaction<Received, Request>,
+        state: &SharedState,
+    ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             Err("You are not allowed to open or create a private chat.")?;
         }

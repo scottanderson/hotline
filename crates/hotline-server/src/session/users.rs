@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
+use hotline_proto::transaction::Request;
 use hotline_proto::types::UserNameWithInfo;
 use hotline_proto::{Field, Received, Transaction};
 
@@ -23,7 +24,7 @@ impl Session {
     /// [`myTran_GetUserNameList`]: hotline_proto::Opcode::GetUserNameList
     pub(super) async fn on_get_user_name_list(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::USER_GETLIST) {
@@ -53,7 +54,7 @@ impl Session {
     /// [`myTran_GetClientInfoText`]: hotline_proto::Opcode::GetClientInfoText
     pub(super) async fn on_get_client_info_text(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::GET_CLIENT_INFO) {
@@ -88,7 +89,7 @@ impl Session {
     /// [`TextLimits::ban_note`]: crate::TextLimits::ban_note
     pub(super) async fn on_disconnect_user(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::DISCON_USER) {
@@ -134,7 +135,7 @@ impl Session {
     ///
     /// [`myField_Data`]: hotline_proto::FieldId::Data
     fn message_data(
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Result<String, Cow<'static, str>> {
         match tx.string(FieldId::Data) {
@@ -147,7 +148,11 @@ impl Session {
     }
 
     /// The repeat and message count checks for a private message or broadcast.
-    async fn message_flood_banned(&self, tx: &Transaction<Received>, state: &SharedState) -> bool {
+    async fn message_flood_banned(
+        &self,
+        tx: &Transaction<Received, Request>,
+        state: &SharedState,
+    ) -> bool {
         self.flood_banned(FloodEvent::Text(self.data_bytes(tx)), state)
             .await
             || self.flood_banned(FloodEvent::Message, state).await
@@ -162,7 +167,7 @@ impl Session {
     /// [`TextLimits::message`]: crate::TextLimits::message
     pub(super) async fn on_send_instant_msg(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if self.message_flood_banned(tx, state).await {
@@ -269,7 +274,7 @@ impl Session {
     /// [`TextLimits::message`]: crate::TextLimits::message
     pub(super) async fn on_user_broadcast(
         &self,
-        tx: &Transaction<Received>,
+        tx: &Transaction<Received, Request>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::BROADCAST) {

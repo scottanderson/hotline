@@ -26,14 +26,18 @@
 //! producing the real `Transaction`.
 //!
 //! The wire's `type` value is resolved into a [`TransactionType`] once,
-//! at decode time, and stored under `r#type`.
+//! at decode time, and stored under `r#type`. A transaction's [`Kind`]
+//! tells what it stores there: a [`Request`] stores its [`Opcode`], and a
+//! [`Reply`] stores nothing.
 
 use std::borrow::Cow;
-use std::{debug_assert_matches, fmt};
+use std::fmt;
 
 mod header;
+mod kind;
 mod trans_counter;
 pub use header::TransactionHeader;
+pub use kind::{AnyKind, Kind, Reply, Request};
 pub use trans_counter::TransCounter;
 
 use crate::Access;
@@ -54,10 +58,13 @@ use crate::wire::{ArrayWriter, Placeholder};
 /// read off the wire. A built transaction gets its encoding at
 /// [`Transaction::encode`]. A received one keeps the encoding it was read
 /// with.
+///
+/// `K` is what the transaction is known to be. Only a received [`Request`]
+/// has a [`Transaction::reply`].
 #[derive(Clone, PartialEq, Eq)]
-pub struct Transaction<S = Built<'static>> {
+pub struct Transaction<S = Built<'static>, K: Kind = AnyKind> {
     /// The decoded wire `type` value. See the [module docs](self) for details.
-    r#type: TransactionType,
+    r#type: K::Type,
     /// Transaction ID: set by the sender on a request, echoed on the reply.
     /// On a built transaction that is not a reply, `0` means not set, until
     /// [`Transaction::with_next_id`] sets it.
@@ -68,16 +75,11 @@ pub struct Transaction<S = Built<'static>> {
     pub fields: FieldList<S>,
 }
 
-impl<'a> Transaction<Built<'a>> {
+impl<'a> Transaction<Built<'a>, Request> {
     /// Build a request transaction from a set of fields.
     pub const fn request(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self::push(opcode, fields)
-    }
-
-    /// Build a server-initiated transaction.
-    pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
         Self {
-            r#type: TransactionType::Request(opcode),
+            r#type: opcode,
             id: 0,
             error: 0,
             fields: FieldList::new(fields),
@@ -92,6 +94,24 @@ impl<'a> Transaction<Built<'a>> {
         self
     }
 
+    /// This request with the next `id` of `counter`.
+    pub const fn with_next_id(mut self, counter: &mut TransCounter) -> Self {
+        self.id = counter.next_trans();
+        self
+    }
+}
+
+impl<'a> Transaction<Built<'a>> {
+    /// Build a server-initiated transaction.
+    pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
+        Self {
+            r#type: TransactionType::Request(opcode),
+            id: 0,
+            error: 0,
+            fields: FieldList::new(fields),
+        }
+    }
+
     /// Give this transaction the next `id` of `counter`, unless it is a
     /// reply.
     pub const fn with_next_id(mut self, counter: &mut TransCounter) -> Self {
@@ -100,7 +120,9 @@ impl<'a> Transaction<Built<'a>> {
         }
         self
     }
+}
 
+impl<'a, K: Kind> Transaction<Built<'a>, K> {
     /// Append the full transaction to `out`: 20-byte fixed prefix, then
     /// [`FieldList::encode`]'s output as the body.
     ///
@@ -124,7 +146,7 @@ impl<'a> Transaction<Built<'a>> {
             });
         };
         let flag = 0;
-        let (is_reply, r#type) = match self.r#type {
+        let (is_reply, r#type) = match self.r#type() {
             TransactionType::Reply => (true, 0),
             TransactionType::Request(opcode) => (false, u16::from(opcode)),
         };
@@ -150,7 +172,7 @@ impl<'a> Transaction<Built<'a>> {
 
     /// This transaction as a peer reads it after [`Transaction::encode`]
     /// with `encoding`.
-    pub fn received(&self, encoding: &'static Encoding) -> Transaction<Received> {
+    pub fn received(&self, encoding: &'static Encoding) -> Transaction<Received, K> {
         Transaction {
             r#type: self.r#type,
             id: self.id,
@@ -160,15 +182,15 @@ impl<'a> Transaction<Built<'a>> {
     }
 }
 
-impl<S> Transaction<S> {
+impl<S, K: Kind> Transaction<S, K> {
     /// This transaction's type.
-    pub const fn r#type(&self) -> TransactionType {
-        self.r#type
+    pub fn r#type(&self) -> TransactionType {
+        K::transaction_type(self.r#type)
     }
 
     /// `true` if this transaction is a reply.
-    pub const fn is_reply(&self) -> bool {
-        matches!(self.r#type, TransactionType::Reply)
+    pub fn is_reply(&self) -> bool {
+        matches!(self.r#type(), TransactionType::Reply)
     }
 
     /// `true` if bit 0 of `error` is set.
@@ -193,10 +215,44 @@ impl<S> Transaction<S> {
     }
 }
 
-impl Transaction<Received> {
+impl<S> Transaction<S, Request> {
+    /// This request's opcode.
+    pub const fn opcode(&self) -> Opcode {
+        self.r#type
+    }
+}
+
+impl<S> TryFrom<Transaction<S>> for Transaction<S, Request> {
+    /// The transaction, a reply.
+    type Error = Transaction<S, Reply>;
+
+    fn try_from(tx: Transaction<S>) -> std::result::Result<Self, Self::Error> {
+        let Transaction {
+            r#type,
+            id,
+            error,
+            fields,
+        } = tx;
+        match r#type {
+            TransactionType::Request(opcode) => Ok(Transaction {
+                r#type: opcode,
+                id,
+                error,
+                fields,
+            }),
+            TransactionType::Reply => Err(Transaction {
+                r#type: (),
+                id,
+                error,
+                fields,
+            }),
+        }
+    }
+}
+
+impl Transaction<Received, Request> {
     /// Build a reply to this request transaction, carrying `fields`.
-    pub fn reply(&self, fields: Vec<Field>) -> Transaction {
-        debug_assert_matches!(self.r#type, TransactionType::Request(_));
+    pub const fn reply(&self, fields: Vec<Field>) -> Transaction {
         Transaction {
             r#type: TransactionType::Reply,
             id: self.id,
@@ -219,7 +275,9 @@ impl Transaction<Received> {
             fields: FieldList::new(vec![Field::string(FieldId::ErrorText, message)]),
         }
     }
+}
 
+impl<K: Kind> Transaction<Received, K> {
     /// `id`'s field as text, if present.
     pub fn string(&self, id: FieldId) -> Option<String> {
         self.fields.string(id)
@@ -397,7 +455,9 @@ impl Transaction<Received> {
     pub fn client_version(&self) -> Option<u16> {
         self.field(FieldId::Vers).map(Field::as_u16)
     }
+}
 
+impl Transaction<Received> {
     /// Decode a complete, single-part transaction (prefix + body) from
     /// one contiguous buffer.
     pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
@@ -421,7 +481,7 @@ impl Transaction<Received> {
     }
 }
 
-impl<S: fmt::Debug> fmt::Debug for Transaction<S> {
+impl<S: fmt::Debug, K: Kind> fmt::Debug for Transaction<S, K> {
     /// Looks each field's name up via [`crate::field::FieldId`].
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("Transaction");
@@ -562,6 +622,35 @@ mod tests {
         let streamed = header.finish_decode(body, encoding).unwrap();
 
         assert_eq!(streamed, Transaction::decode(&bytes, encoding).unwrap());
+    }
+
+    /// `bytes` decoded in the default encoding.
+    fn decoded(bytes: &[u8]) -> Transaction<Received> {
+        Transaction::decode(bytes, text_encoding::DEFAULT).unwrap()
+    }
+
+    #[test]
+    fn try_from_gives_a_request_its_opcode() {
+        let bytes = Transaction::request(Opcode::Login, vec![])
+            .with_id(42)
+            .encode(text_encoding::DEFAULT)
+            .unwrap();
+        let request = Transaction::<Received, Request>::try_from(decoded(&bytes)).unwrap();
+        assert_eq!(request.opcode(), Opcode::Login);
+        assert_eq!(request.id(), 42);
+    }
+
+    #[test]
+    fn try_from_gives_back_a_reply() {
+        let bytes = Transaction::request(Opcode::Login, vec![])
+            .with_id(42)
+            .received(text_encoding::DEFAULT)
+            .reply(vec![])
+            .encode(text_encoding::DEFAULT)
+            .unwrap();
+        let reply = Transaction::<Received, Request>::try_from(decoded(&bytes)).unwrap_err();
+        assert_eq!(reply.r#type(), TransactionType::Reply);
+        assert_eq!(reply.id(), 42);
     }
 
     #[test]

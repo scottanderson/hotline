@@ -12,7 +12,7 @@
 
 mod transaction_codec;
 
-pub use transaction_codec::{CodecError, TransactionCodec};
+pub use transaction_codec::{Client, CodecError, Role, Server, TransactionCodec};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
