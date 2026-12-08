@@ -330,7 +330,8 @@ impl Session {
     }
 
     /// Handles a frame from the client. The end of the stream closes the
-    /// session, and a session after a failed login reads no request.
+    /// session. A reply from the client answers nothing, and a session
+    /// after a failed login reads no request.
     #[allow(clippy::too_many_arguments)]
     async fn handle_frame(
         &mut self,
@@ -345,6 +346,9 @@ impl Session {
         let Some(tx) = frame.transpose()? else {
             return Ok(ControlFlow::Break(SessionEnd::Closed));
         };
+        if tx.is_reply() {
+            return Ok(ControlFlow::Continue(()));
+        }
         if matches!(self.state, SessionState::LoginFailed) {
             return Ok(ControlFlow::Continue(()));
         }
@@ -2636,6 +2640,20 @@ mod tests {
         let finished = tokio::time::timeout(2 * LOGIN_FAILED_WAIT, server).await;
         assert!(finished.unwrap().unwrap().is_ok());
         assert!(client.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn run_answers_no_reply_from_the_client() {
+        let (_server, mut client) = run_session(Arc::<SharedState>::default()).await;
+
+        let reply = request(Opcode::Login, 9, vec![]).reply(vec![]);
+        let bytes = reply.encode(text_encoding::DEFAULT).unwrap();
+        client.get_mut().write_all(&bytes).await.unwrap();
+        client.send(unknown_login()).await.unwrap();
+
+        let reply = client.next().await.unwrap().unwrap();
+        assert!(reply.is_error());
+        assert_eq!(reply.id(), 1);
     }
 
     #[tokio::test]
