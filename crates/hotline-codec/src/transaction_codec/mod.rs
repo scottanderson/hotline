@@ -555,13 +555,7 @@ mod tests {
         split_buf.extend_from_slice(&both_parts[first_part_len..]);
         let from_split = server.decode(&mut split_buf).unwrap().unwrap();
 
-        // `Transaction` has no `Debug` impl, so compare field by field.
-        assert_eq!(from_whole.id(), from_split.id());
-        assert_eq!(from_whole.is_error(), from_split.is_error());
-        assert_eq!(
-            from_whole.field(FieldId::Data).unwrap().as_string(),
-            from_split.field(FieldId::Data).unwrap().as_string()
-        );
+        assert_eq!(from_whole, from_split);
     }
 
     #[test]
