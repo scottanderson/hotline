@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::num::NonZero;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use futures::{SinkExt, StreamExt};
@@ -63,32 +62,10 @@ struct Shared {
     last_traffic: AtomicU64,
 }
 
-/// The write half of the connection and the next transaction ID, used
-/// only by the clones of [`HotlineClient`].
+/// The write half of the connection, used only by the clones of
+/// [`HotlineClient`]. Its codec gives each request its ID.
 struct Writer {
     sink: Mutex<FramedWrite<OwnedWriteHalf, TransactionCodec>>,
-    trans_counter: AtomicTransCounter,
-}
-
-/// Gives out the transaction ID of each request: 1 up to `u32::MAX`, then
-/// 1 again, and never 0.
-struct AtomicTransCounter(AtomicU32);
-
-impl AtomicTransCounter {
-    /// A counter whose first ID is 1.
-    const fn new() -> Self {
-        Self(AtomicU32::new(1))
-    }
-
-    /// The next transaction ID. A 0 from the counter goes to the next one.
-    fn next(&self) -> NonZero<u32> {
-        loop {
-            let id = self.0.fetch_add(1, Ordering::Relaxed);
-            if let Some(id) = NonZero::new(id) {
-                return id;
-            }
-        }
-    }
 }
 
 /// A connected, logged-in-or-not Hotline client session. Cloning is
@@ -141,7 +118,6 @@ impl HotlineClient {
             Self {
                 writer: Arc::new(Writer {
                     sink: Mutex::new(writer),
-                    trans_counter: AtomicTransCounter::new(),
                 }),
                 shared,
                 encoding,
@@ -166,10 +142,14 @@ impl HotlineClient {
         opcode: Opcode,
         fields: Vec<Field<Built<'_>>>,
     ) -> Result<Transaction<Received>> {
-        let id = self.writer.trans_counter.next().get();
-        let tx = Transaction::request(opcode, fields).with_id(id);
+        let tx = Transaction::request(opcode, fields);
 
         let (reply_tx, reply_rx) = oneshot::channel();
+        let mut sink = self.writer.sink.lock().await;
+        // `feed` only buffers the request, so it leaves at `flush`, after its reply is pending.
+        sink.feed(tx).await?;
+        let id = sink.encoder().last_id();
+
         {
             let mut pending = self.shared.pending.lock().await;
             match &mut *pending {
@@ -180,12 +160,15 @@ impl HotlineClient {
             }
         }
 
-        if let Err(e) = self.send(tx).await {
+        let flushed = sink.flush().await;
+        drop(sink);
+        if let Err(e) = flushed {
             if let PendingState::Open(map) = &mut *self.shared.pending.lock().await {
                 map.remove(&id);
             }
-            return Err(e);
+            Err(e)?;
         }
+        self.shared.touch();
 
         let reply = match tokio::time::timeout(REQUEST_TIMEOUT, reply_rx).await {
             Ok(reply) => reply.map_err(|_| ClientError::ConnectionClosed)?,
@@ -363,8 +346,7 @@ impl HotlineClient {
         opcode: Opcode,
         fields: Vec<Field<Built<'_>>>,
     ) -> Result<()> {
-        let id = self.writer.trans_counter.next().get();
-        let tx = Transaction::request(opcode, fields).with_id(id);
+        let tx = Transaction::request(opcode, fields);
         self.send(tx).await
     }
 
@@ -746,21 +728,6 @@ async fn read_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn next_counts_up_from_1() {
-        let counter = AtomicTransCounter::new();
-        assert_eq!(counter.next().get(), 1);
-        assert_eq!(counter.next().get(), 2);
-    }
-
-    #[test]
-    fn next_skips_0_at_the_wrap() {
-        let counter = AtomicTransCounter(AtomicU32::new(u32::MAX));
-        assert_eq!(counter.next().get(), u32::MAX);
-        assert_eq!(counter.next().get(), 1);
-        assert_eq!(counter.next().get(), 2);
-    }
 
     #[tokio::test]
     async fn read_loop_drops_a_reply_that_no_request_waits_for() {

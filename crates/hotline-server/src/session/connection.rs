@@ -2626,7 +2626,7 @@ mod tests {
     /// [`myTran_Login`]: hotline_proto::Opcode::Login
     fn unknown_login() -> Transaction {
         let fields = vec![Field::obfuscated_string(FieldId::UserLogin, "nobody")];
-        Transaction::request(Opcode::Login, fields).with_id(1)
+        Transaction::request(Opcode::Login, fields)
     }
 
     #[tokio::test(start_paused = true)]

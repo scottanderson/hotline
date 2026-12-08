@@ -30,6 +30,7 @@ chrono = { workspace = true }
 unicode-general-category = { workspace = true }
 
 [dev-dependencies]
+hotline-proto = { workspace = true, features = ["test-util"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 

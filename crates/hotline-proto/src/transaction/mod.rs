@@ -60,7 +60,7 @@ pub struct Transaction<S = Built<'static>> {
     r#type: TransactionType,
     /// Transaction ID: set by the sender on a request, echoed on the reply.
     /// On a built transaction that is not a reply, `0` means not set, until
-    /// [`Transaction::with_push_id`] sets it.
+    /// [`Transaction::with_next_id`] sets it.
     id: u32,
     /// Bit 0 is the error flag; the rest is reserved on the wire.
     error: u32,
@@ -84,15 +84,18 @@ impl<'a> Transaction<Built<'a>> {
         }
     }
 
-    /// This transaction with `id`.
+    /// This transaction with `id`. A codec gives a transaction that is not
+    /// a reply its own ID when it encodes it.
+    #[cfg(any(test, feature = "test-util"))]
     pub const fn with_id(mut self, id: u32) -> Self {
         self.id = id;
         self
     }
 
-    /// Assign this push's per-connection `id` sequence number.
-    pub const fn with_push_id(mut self, counter: Option<&mut TransCounter>) -> Self {
-        if let (TransactionType::Request(_), Some(counter)) = (self.r#type, counter) {
+    /// Give this transaction the next `id` of `counter`, unless it is a
+    /// reply.
+    pub const fn with_next_id(mut self, counter: &mut TransCounter) -> Self {
+        if let TransactionType::Request(_) = self.r#type {
             self.id = counter.next_trans();
         }
         self

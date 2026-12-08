@@ -37,6 +37,10 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 Each codec reads its text encoding from an `EncodingHandle`. A
 change to the handle applies to the next transaction.
 
+A codec gives each transaction that it sends, other than a reply, the
+next ID of its connection. The IDs start at 1 and skip 0. A reply
+keeps the ID of its request.
+
 ## The other crates
 
 This crate is part of [hotline-rs]. [`hotline-client`] and

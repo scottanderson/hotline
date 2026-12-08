@@ -42,8 +42,10 @@ const fn max_pending_partials(max_transaction_len: u32) -> usize {
 #[derive(Debug)]
 pub struct TransactionCodec {
     state: DecodeState,
-    /// Gives the `id` of each outgoing push. `None` on a client codec.
-    next_push_id: Option<TransCounter>,
+    /// Gives the `id` of each outgoing transaction that is not a reply.
+    next_id: TransCounter,
+    /// The `id` of the last transaction that this codec encoded.
+    last_id: u32,
     /// This connection's active text encoding, owned by whoever sets up the connection.
     encoding: EncodingHandle,
     /// Split transactions awaiting their remaining parts, keyed by
@@ -64,7 +66,8 @@ impl TransactionCodec {
     pub fn for_client(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
-            next_push_id: None,
+            next_id: TransCounter::new(),
+            last_id: 0,
             encoding,
             partials: HashMap::new(),
             scratch: Vec::new(),
@@ -78,13 +81,19 @@ impl TransactionCodec {
     pub fn for_server(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
-            next_push_id: Some(TransCounter::new()),
+            next_id: TransCounter::new(),
+            last_id: 0,
             encoding,
             partials: HashMap::new(),
             scratch: Vec::new(),
             max_transaction_len: SERVER_MAX_TRANSACTION_LEN,
             max_pending_partials: max_pending_partials(SERVER_MAX_TRANSACTION_LEN),
         }
+    }
+
+    /// The `id` of the last transaction that this codec encoded.
+    pub const fn last_id(&self) -> u32 {
+        self.last_id
     }
 
     /// This codec's active text encoding.
@@ -175,9 +184,8 @@ impl Encoder<Transaction<Built<'_>>> for TransactionCodec {
         item: Transaction<Built<'_>>,
         dst: &mut BytesMut,
     ) -> Result<(), Self::Error> {
-        let next = self.next_push_id.as_mut();
-        // No-op for a reply or on a client codec; stamps a push's id.
-        let item = item.with_push_id(next);
+        let item = item.with_next_id(&mut self.next_id);
+        self.last_id = item.id();
         self.scratch.clear();
         item.encode_into(self.encoding(), &mut self.scratch)?;
         dst.extend_from_slice(&self.scratch);
@@ -207,6 +215,24 @@ mod tests {
         let mut client = TransactionCodec::for_client(EncodingHandle::default());
         let first = client.decode(&mut buf).unwrap().unwrap();
         let second = client.decode(&mut buf).unwrap().unwrap();
+        assert_eq!(first.id(), 1);
+        assert_eq!(second.id(), 2);
+    }
+
+    #[test]
+    fn client_codec_stamps_each_request_with_its_next_id() {
+        let request = Transaction::request(Opcode::ChatSend, vec![]);
+
+        let mut buf = BytesMut::new();
+        let mut client = TransactionCodec::for_client(EncodingHandle::default());
+        client.encode(request.clone(), &mut buf).unwrap();
+        assert_eq!(client.last_id(), 1);
+        client.encode(request, &mut buf).unwrap();
+        assert_eq!(client.last_id(), 2);
+
+        let mut server = TransactionCodec::for_server(EncodingHandle::default());
+        let first = server.decode(&mut buf).unwrap().unwrap();
+        let second = server.decode(&mut buf).unwrap().unwrap();
         assert_eq!(first.id(), 1);
         assert_eq!(second.id(), 2);
     }

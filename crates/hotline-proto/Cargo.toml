@@ -21,6 +21,8 @@ chrono = { workspace = true, optional = true, features = ["unstable-locales"] }
 [features]
 ## `HlDate` conversion to chrono, and dates shown in a locale.
 chrono = ["dep:chrono"]
+## `Transaction::with_id`, for tests in other crates.
+test-util = []
 
 [lints]
 workspace = true

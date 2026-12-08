@@ -19,6 +19,7 @@ futures = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+hotline-proto = { workspace = true, features = ["test-util"] }
 hotline-server = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 

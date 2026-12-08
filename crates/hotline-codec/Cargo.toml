@@ -16,5 +16,8 @@ tokio-util = { workspace = true }
 bytes = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+hotline-proto = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true
