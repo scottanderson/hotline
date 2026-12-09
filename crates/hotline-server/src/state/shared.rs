@@ -16,11 +16,12 @@ use hotline_proto::consts::Access;
 use hotline_proto::htxf::{FlatFileInfo, HtxfType};
 use hotline_proto::opcode::Opcode;
 use hotline_proto::text_encoding::Encoding;
+use hotline_proto::transaction::Request;
 use hotline_proto::types::{
     FileNameWithInfo, HlDate, HlPath, NewsArticleListData, NewsArticleSummary,
     NewsCategoryListEntry, NewsFlavor,
 };
-use hotline_proto::{Field, FieldId, Transaction};
+use hotline_proto::{Built, Field, FieldId, Transaction};
 
 use crate::account::{AccessExtra, Account, AccountProvider, AccountStores};
 use crate::activity::{ActivityEntry, ActivityLog};
@@ -362,7 +363,7 @@ impl SharedState {
     /// Send a transaction to every session, such as a chat line or a user
     /// list change. A slow or closed session misses it. Each recipient
     /// filters it with `Session::may_receive_broadcast`.
-    pub async fn publish(&self, tx: Transaction) {
+    pub async fn publish(&self, tx: Transaction<Built<'static>, Request>) {
         for recipient in self.recipients.read().await.values() {
             recipient.try_send(RecipientMessage::Broadcast(tx.clone()));
         }
@@ -370,7 +371,7 @@ impl SharedState {
 
     /// Send a transaction to exactly one connected user, unfiltered. A
     /// no-op if that user isn't connected.
-    pub async fn send_to(&self, target_user_id: u16, tx: Transaction) {
+    pub async fn send_to(&self, target_user_id: u16, tx: Transaction<Built<'static>, Request>) {
         if let Some(recipient) = self.recipients.read().await.get(&target_user_id) {
             recipient.try_send(RecipientMessage::Push(tx));
         }
@@ -397,7 +398,7 @@ impl SharedState {
     }
 
     /// Like [`Self::publish`], except `exclude_user_id` never receives it.
-    pub async fn announce(&self, exclude_user_id: u16, tx: Transaction) {
+    pub async fn announce(&self, exclude_user_id: u16, tx: Transaction<Built<'static>, Request>) {
         for (&user_id, recipient) in self.recipients.read().await.iter() {
             if user_id != exclude_user_id {
                 recipient.try_send(RecipientMessage::Broadcast(tx.clone()));

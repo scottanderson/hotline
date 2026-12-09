@@ -38,8 +38,8 @@ use connect::{Connection, Target, parse_address, short_address};
 use file_edit::FileEdit;
 use futures::future::{BoxFuture, OptionFuture};
 use hotline_client::HotlineClient;
-use hotline_proto::opcode::TransactionType;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
+use hotline_proto::transaction::Request;
 use hotline_proto::types::HlPath;
 use hotline_proto::{Received, Transaction};
 use session::{
@@ -170,7 +170,7 @@ async fn run(
     let (lines_tx, mut lines_rx) = mpsc::unbounded_channel();
     // The connection that logged in, and its pushes.
     let mut client: Option<HotlineClient> = None;
-    let mut events: Option<mpsc::UnboundedReceiver<Transaction<Received>>> = None;
+    let mut events: Option<mpsc::UnboundedReceiver<Transaction<Received, Request>>> = None;
     let mut tasks = Tasks::default();
     // A new connection and its login, while they run.
     let mut connecting: Option<BoxFuture<'static, anyhow::Result<Connection>>> = None;
@@ -235,9 +235,7 @@ async fn run(
             }
             Wake::Push(None) => ended = Some(session.disconnect(Disconnect::Closed)),
             Wake::Push(Some(tx)) => {
-                if let TransactionType::Request(opcode) = tx.r#type() {
-                    happened = Bell::for_push(opcode);
-                }
+                happened = Bell::for_push(tx.opcode());
                 if let Some(tab) = ui::push_tab(session, &tx) {
                     happened |= Bell::for_tab(tab, view.tab, focused);
                 }
@@ -393,7 +391,7 @@ enum Wake {
     Connected(anyhow::Result<Connection>),
     /// Server-initiated traffic, such as chat and user list changes. `None`
     /// when the server closes the connection.
-    Push(Option<Transaction<Received>>),
+    Push(Option<Transaction<Received, Request>>),
     /// Terminal input. `None` or an error when the input ends.
     Terminal(Option<std::io::Result<Event>>),
 }

@@ -13,7 +13,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use hotline_codec::{Client, TransactionCodec};
-use hotline_proto::transaction::Request;
+use hotline_proto::transaction::{Reply, Request};
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
     Built, ClientHandshake, Field, FieldId, HtxfHeader, Opcode, Received, ServerHandshake,
@@ -50,7 +50,7 @@ const RESUME: u16 = 1;
 /// permanently closed because the connection ended. See [`read_loop`]'s
 /// shutdown handling.
 enum PendingState {
-    Open(HashMap<u32, oneshot::Sender<Transaction<Received>>>),
+    Open(HashMap<u32, oneshot::Sender<Transaction<Received, Reply>>>),
     Closed,
 }
 
@@ -89,7 +89,10 @@ impl HotlineClient {
     /// list changes, news posts, disconnect notices, etc).
     pub async fn connect<A: ToSocketAddrs>(
         addr: A,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Transaction<Received>>)> {
+    ) -> Result<(
+        Self,
+        mpsc::UnboundedReceiver<Transaction<Received, Request>>,
+    )> {
         let mut stream = TcpStream::connect(addr).await?;
         let peer = stream.peer_addr()?;
 
@@ -142,7 +145,7 @@ impl HotlineClient {
         &self,
         opcode: Opcode,
         fields: Vec<Field<Built<'_>>>,
-    ) -> Result<Transaction<Received>> {
+    ) -> Result<Transaction<Received, Reply>> {
         let tx = Transaction::request(opcode, fields);
 
         let (reply_tx, reply_rx) = oneshot::channel();
@@ -674,7 +677,7 @@ pub(crate) async fn open_transfer(addr: SocketAddr, header: HtxfHeader) -> Resul
 /// A chat reply's [`myField_ChatID`] (114).
 ///
 /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
-fn chat_id(reply: &Transaction<Received>) -> Result<u32> {
+fn chat_id(reply: &Transaction<Received, Reply>) -> Result<u32> {
     reply
         .field(FieldId::ChatID)
         .map(Field::as_u32)
@@ -684,7 +687,7 @@ fn chat_id(reply: &Transaction<Received>) -> Result<u32> {
 /// A transfer reply's [`myField_RefNum`] (107).
 ///
 /// [`myField_RefNum`]: hotline_proto::FieldId::RefNum
-fn reference(reply: &Transaction<Received>) -> Result<u32> {
+fn reference(reply: &Transaction<Received, Reply>) -> Result<u32> {
     reply
         .field(FieldId::RefNum)
         .map(Field::as_u32)
@@ -703,21 +706,24 @@ impl Shared {
 async fn read_loop(
     mut reader: FramedRead<OwnedReadHalf, TransactionCodec<Client>>,
     shared: Arc<Shared>,
-    events: mpsc::UnboundedSender<Transaction<Received>>,
+    events: mpsc::UnboundedSender<Transaction<Received, Request>>,
 ) {
     while let Some(Ok(tx)) = reader.next().await {
         shared.touch();
-        if tx.is_reply() {
-            let sender = match &mut *shared.pending.lock().await {
-                PendingState::Open(map) => map.remove(&tx.id()),
-                PendingState::Closed => None,
-            };
-            if let Some(sender) = sender {
-                let _ = sender.send(tx);
+        match Transaction::<Received, Request>::try_from(tx) {
+            Ok(push) => {
+                let _ = events.send(push);
             }
-            continue;
+            Err(reply) => {
+                let sender = match &mut *shared.pending.lock().await {
+                    PendingState::Open(map) => map.remove(&reply.id()),
+                    PendingState::Closed => None,
+                };
+                if let Some(sender) = sender {
+                    let _ = sender.send(reply);
+                }
+            }
         }
-        let _ = events.send(tx);
     }
 
     // Swapping in Closed under the same lock request() checks is what

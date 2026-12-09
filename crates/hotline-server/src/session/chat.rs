@@ -37,13 +37,13 @@ impl Session {
         if !self.access.contains(Access::SEND_CHAT) {
             let reason = "You are not allowed to participate in chat.";
             // Sent only to the denied client; `myTran_ChatSend` (105) gets no reply.
-            return Ok(vec![Transaction::push(
+            return Ok(vec![Transaction::from(Transaction::push(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::ChatOptions, 1),
                     Field::string(FieldId::Data, reason),
                 ],
-            )]);
+            ))]);
         }
 
         let message = tx.string(FieldId::Data).unwrap_or_default();
@@ -128,16 +128,16 @@ impl Session {
                 if let Some(chat_id) = chat_id {
                     fields.push(Field::u32(FieldId::ChatID, chat_id));
                 }
-                vec![Transaction::push(Opcode::ChatMsg, fields)]
+                vec![Transaction::push(Opcode::ChatMsg, fields).into()]
             }
-            ConsoleReply::Message(text) => vec![Transaction::push(
+            ConsoleReply::Message(text) => vec![Transaction::from(Transaction::push(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::UserID, self.user_id),
                     Field::string(FieldId::Data, text),
                     Field::string(FieldId::UserName, config.server_name.to_string()),
                 ],
-            )],
+            ))],
         }
     }
 

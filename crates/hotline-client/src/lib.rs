@@ -5,8 +5,8 @@
 //! transactions: replies are routed back to the matching `request()` call
 //! by transaction ID, and server-initiated transactions (chat, user
 //! join/leave, news posts, ...) are delivered through the
-//! `mpsc::UnboundedReceiver<Transaction>` [`HotlineClient::connect`] returns
-//! alongside the client.
+//! `mpsc::UnboundedReceiver<Transaction<Received, Request>>` that
+//! [`HotlineClient::connect`] returns alongside the client.
 //!
 //! ```no_run
 //! use hotline_client::{ClientUserInfo, HotlineClient};

@@ -20,7 +20,7 @@ use tokio_util::codec::Framed;
 use hotline_codec::{CodecError, Server, TransactionCodec};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::opcode::{Opcode, TransactionType};
+use hotline_proto::opcode::Opcode;
 use hotline_proto::text_encoding::{self, Encoding, EncodingHandle};
 use hotline_proto::transaction::Request;
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
@@ -112,10 +112,14 @@ async fn drain_with_timeout<S: Stream + Unpin>(mut stream: S, timeout: Duration)
 
 /// Writes `tx` to the client. Drops it when the server ends the session
 /// while the write waits.
-async fn send_unless_ended(writer: &mut SessionWriter, tx: Transaction, rx: &Inbox) -> Result<()> {
+async fn send_unless_ended(
+    writer: &mut SessionWriter,
+    tx: impl Into<Transaction>,
+    rx: &Inbox,
+) -> Result<()> {
     tokio::select! {
         biased;
-        sent = writer.send(tx) => Ok(sent?),
+        sent = writer.send(tx.into()) => Ok(sent?),
         () = rx.ended() => Ok(()),
     }
 }
@@ -410,12 +414,12 @@ impl Session {
     ) -> Result<ControlFlow<SessionEnd>> {
         match msg {
             Some(RecipientMessage::Push(tx)) => {
-                if self.may_receive(tx.r#type()) {
+                if self.may_receive(tx.opcode()) {
                     send_unless_ended(writer, tx, rx).await?;
                 }
             }
             Some(RecipientMessage::Broadcast(tx)) => {
-                if self.may_receive_broadcast(tx.r#type()) {
+                if self.may_receive_broadcast(tx.opcode()) {
                     send_unless_ended(writer, tx, rx).await?;
                 }
             }
@@ -441,13 +445,13 @@ impl Session {
         let mut messages = std::iter::from_fn(|| rx.try_recv().ok()).take(QUEUE_LEN);
         while kick.is_none() {
             match messages.next() {
-                Some(RecipientMessage::Push(tx)) if self.may_receive(tx.r#type()) => {
-                    queued.push(tx)
+                Some(RecipientMessage::Push(tx)) if self.may_receive(tx.opcode()) => {
+                    queued.push(tx.into())
                 }
                 Some(RecipientMessage::Broadcast(tx))
-                    if self.may_receive_broadcast(tx.r#type()) =>
+                    if self.may_receive_broadcast(tx.opcode()) =>
                 {
-                    queued.push(tx);
+                    queued.push(tx.into());
                 }
                 Some(RecipientMessage::Kick(reason)) => kick = Some(reason),
                 Some(_) => {}
@@ -458,7 +462,7 @@ impl Session {
             return SessionEnd::Closed;
         };
         let data = vec![Field::string(FieldId::Data, reason.into_string())];
-        queued.push(Transaction::push(Opcode::ServerMsg, data));
+        queued.push(Transaction::push(Opcode::ServerMsg, data).into());
         SessionEnd::Kicked(queued)
     }
 
@@ -502,21 +506,20 @@ impl Session {
 
     /// Whether this session should receive a broadcast/announce push, based
     /// on its own privileges. Pushes not listed here are unfiltered.
-    const fn may_receive(&self, opcode: TransactionType) -> bool {
+    const fn may_receive(&self, opcode: Opcode) -> bool {
         match opcode {
-            TransactionType::Request(Opcode::NotifyChangeUser)
-            | TransactionType::Request(Opcode::NotifyDeleteUser) => {
+            Opcode::NotifyChangeUser | Opcode::NotifyDeleteUser => {
                 self.access_extra.contains(AccessExtra::USER_GETLIST)
             }
-            TransactionType::Request(Opcode::ChatMsg) => self.access.contains(Access::READ_CHAT),
-            TransactionType::Request(Opcode::NewMsg) => self.access.contains(Access::NEWS_READ_ART),
+            Opcode::ChatMsg => self.access.contains(Access::READ_CHAT),
+            Opcode::NewMsg => self.access.contains(Access::NEWS_READ_ART),
             _ => true,
         }
     }
 
     /// Whether this session should receive a push sent to every session:
     /// only after login, and then as [`Self::may_receive`] says.
-    const fn may_receive_broadcast(&self, opcode: TransactionType) -> bool {
+    const fn may_receive_broadcast(&self, opcode: Opcode) -> bool {
         matches!(self.state, SessionState::Joined) && self.may_receive(opcode)
     }
 
@@ -727,7 +730,7 @@ impl Session {
         } else {
             vec![Field::string(FieldId::Data, config.agreement.to_string())]
         };
-        replies.push(Transaction::push(Opcode::ShowAgreement, fields));
+        replies.push(Transaction::push(Opcode::ShowAgreement, fields).into());
 
         Ok(replies)
     }
@@ -793,7 +796,7 @@ impl Session {
         if let BannerKind::Url(url) = kind {
             fields.push(Field::string(FieldId::ServerBannerUrl, url));
         }
-        Some(Transaction::push(Opcode::ServerBanner, fields))
+        Some(Transaction::push(Opcode::ServerBanner, fields).into())
     }
 
     /// Register name/icon, broadcast the join excluding self, mark this
@@ -822,6 +825,7 @@ impl Session {
                 ),
             ],
         )
+        .into()
     }
 
     /// Report `activity` by this session to the activity log.
@@ -1094,6 +1098,7 @@ mod tests {
     use crate::session::test_support::*;
     use hotline_codec::Client;
     use hotline_proto::Built;
+    use hotline_proto::opcode::TransactionType;
     use hotline_proto::text_encoding;
 
     #[test]
@@ -1101,45 +1106,45 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::USER_GETLIST);
 
-        assert!(!session.may_receive(TransactionType::Request(Opcode::NotifyChangeUser)));
-        assert!(!session.may_receive(TransactionType::Request(Opcode::NotifyDeleteUser)));
-        assert!(session.may_receive(TransactionType::Request(Opcode::ChatMsg)));
+        assert!(!session.may_receive(Opcode::NotifyChangeUser));
+        assert!(!session.may_receive(Opcode::NotifyDeleteUser));
+        assert!(session.may_receive(Opcode::ChatMsg));
 
         session.access_extra.insert(AccessExtra::USER_GETLIST);
-        assert!(session.may_receive(TransactionType::Request(Opcode::NotifyChangeUser)));
-        assert!(session.may_receive(TransactionType::Request(Opcode::NotifyDeleteUser)));
+        assert!(session.may_receive(Opcode::NotifyChangeUser));
+        assert!(session.may_receive(Opcode::NotifyDeleteUser));
     }
 
     #[test]
     fn may_receive_gates_chat_on_read_chat() {
         let mut session = test_session("Alice", Access::all());
         session.access.remove(Access::READ_CHAT);
-        assert!(!session.may_receive(TransactionType::Request(Opcode::ChatMsg)));
+        assert!(!session.may_receive(Opcode::ChatMsg));
 
         session.access.insert(Access::READ_CHAT);
-        assert!(session.may_receive(TransactionType::Request(Opcode::ChatMsg)));
+        assert!(session.may_receive(Opcode::ChatMsg));
     }
 
     #[test]
     fn may_receive_gates_newsfile_post_on_read_news() {
         let mut session = test_session("Alice", Access::all());
         session.access.remove(Access::NEWS_READ_ART);
-        assert!(!session.may_receive(TransactionType::Request(Opcode::NewMsg)));
+        assert!(!session.may_receive(Opcode::NewMsg));
 
         session.access.insert(Access::NEWS_READ_ART);
-        assert!(session.may_receive(TransactionType::Request(Opcode::NewMsg)));
+        assert!(session.may_receive(Opcode::NewMsg));
     }
 
     #[test]
     fn may_receive_broadcast_waits_for_login() {
         let mut session = test_session("Alice", Access::all());
         session.state = SessionState::Agreement;
-        assert!(!session.may_receive_broadcast(TransactionType::Request(Opcode::ChatMsg)));
+        assert!(!session.may_receive_broadcast(Opcode::ChatMsg));
 
         session.state = SessionState::Joined;
-        assert!(session.may_receive_broadcast(TransactionType::Request(Opcode::ChatMsg)));
+        assert!(session.may_receive_broadcast(Opcode::ChatMsg));
         session.access.remove(Access::READ_CHAT);
-        assert!(!session.may_receive_broadcast(TransactionType::Request(Opcode::ChatMsg)));
+        assert!(!session.may_receive_broadcast(Opcode::ChatMsg));
     }
 
     #[tokio::test]

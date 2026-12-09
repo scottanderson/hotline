@@ -256,7 +256,7 @@ impl Session {
                 format!("{} does not accept private messages.", target.name),
             ),
         };
-        Some(Transaction::push(
+        Some(Transaction::from(Transaction::push(
             Opcode::ServerMsg,
             vec![
                 Field::u16(FieldId::UserID, target_id),
@@ -264,7 +264,7 @@ impl Session {
                 Field::u16(FieldId::Options, option.into()),
                 Field::string(FieldId::Data, text),
             ],
-        ))
+        )))
     }
 
     /// [`myTran_UserBroadcast`] (355): a message broadcast to every connected
@@ -1356,7 +1356,7 @@ mod tests {
         let sjis_data = to_sjis.received(sjis);
         let utf8_data = to_utf8.received(utf8);
         let bytes =
-            |tx: &Transaction<Received>| tx.field(FieldId::Data).unwrap().as_bytes().to_vec();
+            |tx: &Transaction<Received, _>| tx.field(FieldId::Data).unwrap().as_bytes().to_vec();
         assert_ne!(bytes(&sjis_data), bytes(&utf8_data));
         assert_eq!(sjis_data.string(FieldId::Data).as_deref(), Some(konnichiwa));
         assert_eq!(utf8_data.string(FieldId::Data).as_deref(), Some(konnichiwa));

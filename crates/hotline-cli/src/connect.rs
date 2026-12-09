@@ -2,6 +2,7 @@
 
 use hotline_client::{HotlineClient, LoginResult};
 use hotline_proto::text_encoding::Encoding;
+use hotline_proto::transaction::Request;
 use hotline_proto::{Received, Transaction};
 use tokio::sync::mpsc;
 
@@ -62,7 +63,7 @@ pub fn short_address(host: &str, port: u16) -> String {
 pub struct Connection {
     pub client: HotlineClient,
     /// The pushes of the server.
-    pub events: mpsc::UnboundedReceiver<Transaction<Received>>,
+    pub events: mpsc::UnboundedReceiver<Transaction<Received, Request>>,
     pub login: LoginResult,
 }
 

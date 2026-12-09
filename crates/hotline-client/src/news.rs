@@ -1,5 +1,6 @@
 //! Threaded news requests.
 
+use hotline_proto::transaction::Reply;
 use hotline_proto::types::{
     HlDate, HlPath, NewsArticleListData, NewsArticleSummary, NewsCategoryListEntry,
 };
@@ -16,7 +17,7 @@ use crate::error::Result;
 /// [`myField_NewsCatListData15`]: hotline_proto::FieldId::NewsCatListData15
 /// [`myField_NewsCatListData`]: hotline_proto::FieldId::NewsCatListData
 fn category_entries(
-    reply: &Transaction<Received>,
+    reply: &Transaction<Received, Reply>,
 ) -> hotline_proto::Result<Vec<NewsCategoryListEntry>> {
     if reply
         .fields
@@ -205,12 +206,14 @@ impl HotlineClient {
 mod tests {
     use super::*;
     use hotline_proto::text_encoding;
+    use hotline_proto::transaction::Request;
 
-    fn reply(fields: Vec<Field>) -> Transaction<Received> {
-        Transaction::request(Opcode::GetNewsCatNameList, vec![])
+    fn reply(fields: Vec<Field>) -> Transaction<Received, Reply> {
+        let reply = Transaction::request(Opcode::GetNewsCatNameList, vec![])
             .received(text_encoding::DEFAULT)
             .reply(fields)
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT);
+        Transaction::<Received, Request>::try_from(reply).expect_err("a reply")
     }
 
     #[test]

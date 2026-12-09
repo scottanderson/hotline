@@ -216,14 +216,11 @@ impl Encoder<Transaction<Built<'_>, Request>> for TransactionCodec<Client> {
     }
 }
 
-impl Encoder<Transaction<Built<'_>>> for TransactionCodec<Server> {
+impl<'a, T: Into<Transaction<Built<'a>>>> Encoder<T> for TransactionCodec<Server> {
     type Error = CodecError;
 
-    fn encode(
-        &mut self,
-        item: Transaction<Built<'_>>,
-        dst: &mut BytesMut,
-    ) -> Result<(), Self::Error> {
+    fn encode(&mut self, item: T, dst: &mut BytesMut) -> Result<(), Self::Error> {
+        let item = item.into();
         let item = item.with_next_id(&mut self.next_id);
         self.last_id = item.id();
         self.encode_frame(&item, dst)

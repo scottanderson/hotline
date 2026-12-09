@@ -2,6 +2,7 @@
 
 use hotline_client::{HotlineClient, JoinedChat};
 use hotline_proto::text_encoding;
+use hotline_proto::transaction::Request;
 use hotline_proto::{Field, FieldId, Received, Transaction};
 
 use super::{ChatInvite, ChatRoom, ClientSession, Pending, display_text};
@@ -23,7 +24,7 @@ impl ClientSession {
     /// A push's [`myField_ChatID`] (114), if it names a room this client is in.
     ///
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
-    fn push_room(&mut self, tx: &Transaction<Received>) -> Option<&mut ChatRoom> {
+    fn push_room(&mut self, tx: &Transaction<Received, Request>) -> Option<&mut ChatRoom> {
         let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32)?;
         self.room_mut(chat_id)
     }
@@ -33,7 +34,7 @@ impl ClientSession {
     ///
     /// [`myTran_ChatMsg`]: hotline_proto::Opcode::ChatMsg
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
-    pub(super) fn room_chat_msg(&mut self, tx: &Transaction<Received>) -> bool {
+    pub(super) fn room_chat_msg(&mut self, tx: &Transaction<Received, Request>) -> bool {
         let text = tx.string(FieldId::Data).unwrap_or_default();
         let Some(room) = self.push_room(tx) else {
             return false;
@@ -48,7 +49,7 @@ impl ClientSession {
     /// second invitation to a waiting room, and any past [`MAX_INVITES`].
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
-    pub(super) fn apply_invite_to_chat(&mut self, tx: &Transaction<Received>) {
+    pub(super) fn apply_invite_to_chat(&mut self, tx: &Transaction<Received, Request>) {
         let Some(chat_id) = tx.field(FieldId::ChatID).map(Field::as_u32) else {
             return;
         };
@@ -73,7 +74,7 @@ impl ClientSession {
     /// [`myTran_NotifyChatChangeUser`] (117): a user joined a room or changed.
     ///
     /// [`myTran_NotifyChatChangeUser`]: hotline_proto::Opcode::NotifyChatChangeUser
-    pub(super) fn apply_notify_chat_change_user(&mut self, tx: &Transaction<Received>) {
+    pub(super) fn apply_notify_chat_change_user(&mut self, tx: &Transaction<Received, Request>) {
         let Some(user) = tx.user_entry() else {
             return;
         };
@@ -92,7 +93,7 @@ impl ClientSession {
     /// [`myTran_NotifyChatDeleteUser`] (118): a user left a room.
     ///
     /// [`myTran_NotifyChatDeleteUser`]: hotline_proto::Opcode::NotifyChatDeleteUser
-    pub(super) fn apply_notify_chat_delete_user(&mut self, tx: &Transaction<Received>) {
+    pub(super) fn apply_notify_chat_delete_user(&mut self, tx: &Transaction<Received, Request>) {
         let Some(user_id) = tx.field(FieldId::UserID).map(Field::as_u16) else {
             return;
         };
@@ -108,7 +109,7 @@ impl ClientSession {
     /// [`myTran_NotifyChatSubject`] (119): a room's new subject.
     ///
     /// [`myTran_NotifyChatSubject`]: hotline_proto::Opcode::NotifyChatSubject
-    pub(super) fn apply_notify_chat_subject(&mut self, tx: &Transaction<Received>) {
+    pub(super) fn apply_notify_chat_subject(&mut self, tx: &Transaction<Received, Request>) {
         let Some(subject) = tx.string(FieldId::ChatSubject) else {
             return;
         };
@@ -236,7 +237,11 @@ mod tests {
         session
     }
 
-    fn room_push(opcode: Opcode, chat_id: u32, mut fields: Vec<Field>) -> Transaction<Received> {
+    fn room_push(
+        opcode: Opcode,
+        chat_id: u32,
+        mut fields: Vec<Field>,
+    ) -> Transaction<Received, Request> {
         fields.push(Field::u32(FieldId::ChatID, chat_id));
         test_support::push(opcode, fields)
     }
@@ -280,7 +285,7 @@ mod tests {
     /// A [`myTran_NotifyChatChangeUser`] (117) that adds Alice to room 7.
     ///
     /// [`myTran_NotifyChatChangeUser`]: hotline_proto::Opcode::NotifyChatChangeUser
-    fn alice_joins() -> Transaction<Received> {
+    fn alice_joins() -> Transaction<Received, Request> {
         room_push(
             Opcode::NotifyChatChangeUser,
             7,

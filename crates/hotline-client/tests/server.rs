@@ -15,6 +15,7 @@ use hotline_client::{
 };
 use hotline_proto::htxf::FolderItemHeader;
 use hotline_proto::opcode::TransactionType;
+use hotline_proto::transaction::Request;
 use hotline_proto::types::{HlPath, UserChangeOptions};
 use hotline_proto::{Access, FieldId, Opcode, Received, Transaction};
 use hotline_server::{InMemoryFileProvider, Providers, Server, ServerConfig};
@@ -58,9 +59,9 @@ async fn start_server_config(config: ServerConfig, providers: Providers) -> Sock
 
 /// The next push with `opcode`, skipping every other push.
 async fn next_push(
-    events: &mut UnboundedReceiver<Transaction<Received>>,
+    events: &mut UnboundedReceiver<Transaction<Received, Request>>,
     opcode: Opcode,
-) -> Transaction<Received> {
+) -> Transaction<Received, Request> {
     timeout(WAIT, async {
         loop {
             let tx = events.recv().await.expect("connection open");
@@ -79,7 +80,10 @@ async fn join_as(
     login: &str,
     password: &str,
     nick: &str,
-) -> (HotlineClient, UnboundedReceiver<Transaction<Received>>) {
+) -> (
+    HotlineClient,
+    UnboundedReceiver<Transaction<Received, Request>>,
+) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login(login, password).await.unwrap();
     next_push(&mut events, Opcode::ShowAgreement).await;
@@ -97,7 +101,10 @@ async fn join_as(
 async fn join(
     addr: SocketAddr,
     nick: &str,
-) -> (HotlineClient, UnboundedReceiver<Transaction<Received>>) {
+) -> (
+    HotlineClient,
+    UnboundedReceiver<Transaction<Received, Request>>,
+) {
     join_as(addr, "guest", "", nick).await
 }
 

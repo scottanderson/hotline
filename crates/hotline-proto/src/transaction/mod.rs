@@ -86,6 +86,11 @@ impl<'a> Transaction<Built<'a>, Request> {
         }
     }
 
+    /// Build a server-initiated transaction.
+    pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
+        Self::request(opcode, fields)
+    }
+
     /// This transaction with `id`. A codec gives a transaction that is not
     /// a reply its own ID when it encodes it.
     #[cfg(any(test, feature = "test-util"))]
@@ -102,16 +107,6 @@ impl<'a> Transaction<Built<'a>, Request> {
 }
 
 impl<'a> Transaction<Built<'a>> {
-    /// Build a server-initiated transaction.
-    pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self {
-            r#type: TransactionType::Request(opcode),
-            id: 0,
-            error: 0,
-            fields: FieldList::new(fields),
-        }
-    }
-
     /// Give this transaction the next `id` of `counter`, unless it is a
     /// reply.
     pub const fn with_next_id(mut self, counter: &mut TransCounter) -> Self {
@@ -219,6 +214,17 @@ impl<S> Transaction<S, Request> {
     /// This request's opcode.
     pub const fn opcode(&self) -> Opcode {
         self.r#type
+    }
+}
+
+impl<S> From<Transaction<S, Request>> for Transaction<S> {
+    fn from(tx: Transaction<S, Request>) -> Self {
+        Self {
+            r#type: TransactionType::Request(tx.r#type),
+            id: tx.id,
+            error: tx.error,
+            fields: tx.fields,
+        }
     }
 }
 

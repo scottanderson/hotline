@@ -1,4 +1,5 @@
-use hotline_proto::Transaction;
+use hotline_proto::transaction::Request;
+use hotline_proto::{Built, Transaction};
 use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
@@ -11,9 +12,9 @@ pub(crate) const QUEUE_LEN: usize = 256;
 #[derive(Debug, Clone)]
 pub enum RecipientMessage {
     /// A wire transaction to forward as-is.
-    Push(Transaction),
+    Push(Transaction<Built<'static>, Request>),
     /// A wire transaction sent to every session, forwarded only after login.
-    Broadcast(Transaction),
+    Broadcast(Transaction<Built<'static>, Request>),
     /// A live privilege change for this session's login to apply.
     AccessUpdate(AccessUpdate),
     /// A console-command-driven change for this exact session to apply.
@@ -24,7 +25,7 @@ pub enum RecipientMessage {
 
 impl RecipientMessage {
     #[cfg(test)]
-    pub(crate) fn into_push(self) -> Option<Transaction> {
+    pub(crate) fn into_push(self) -> Option<Transaction<Built<'static>, Request>> {
         match self {
             Self::Push(transaction) | Self::Broadcast(transaction) => Some(transaction),
             _ => None,

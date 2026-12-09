@@ -1,8 +1,8 @@
 //! Rendering, and the screen areas that mouse clicks hit.
 
 use hotline_client::FileInfo;
-use hotline_proto::opcode::TransactionType;
 use hotline_proto::text_encoding;
+use hotline_proto::transaction::Request;
 use hotline_proto::types::{FileNameWithInfo, UserFlags, UserNameWithInfo};
 use hotline_proto::{Access, Field, FieldId, Opcode, Received, Transaction};
 use ratatui::Frame;
@@ -230,15 +230,15 @@ pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Ta
 }
 
 /// The tab that gets a chat line or a news post from the push `tx`.
-pub fn push_tab(session: &ClientSession, tx: &Transaction<Received>) -> Option<Tab> {
-    match tx.r#type() {
-        TransactionType::Request(Opcode::ChatMsg) => Some(
+pub fn push_tab(session: &ClientSession, tx: &Transaction<Received, Request>) -> Option<Tab> {
+    match tx.opcode() {
+        Opcode::ChatMsg => Some(
             tx.field(FieldId::ChatID)
                 .map(Field::as_u32)
                 .filter(|&id| session.room(id).is_some())
                 .map_or(Tab::Chat, Tab::Room),
         ),
-        TransactionType::Request(Opcode::NewMsg) => Some(Tab::News),
+        Opcode::NewMsg => Some(Tab::News),
         _ => None,
     }
 }
