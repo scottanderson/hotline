@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn server_codec_stamps_each_push_with_an_increasing_trans() {
-        let push = Transaction::push(Opcode::ChatMsg, vec![]);
+        let push = Transaction::request(Opcode::ChatMsg, vec![]);
 
         let mut buf = BytesMut::new();
         let mut server = TransactionCodec::for_server(EncodingHandle::default());
@@ -273,8 +273,8 @@ mod tests {
 
     #[test]
     fn encode_leaves_the_frame_buffer_on_an_error() {
-        let ok = Transaction::push(Opcode::ChatMsg, vec![]);
-        let too_long = Transaction::push(
+        let ok = Transaction::request(Opcode::ChatMsg, vec![]);
+        let too_long = Transaction::request(
             Opcode::ChatMsg,
             vec![Field::bytes(FieldId::Data, vec![0; 65536])],
         );

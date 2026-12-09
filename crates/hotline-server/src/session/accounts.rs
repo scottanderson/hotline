@@ -466,7 +466,10 @@ impl Session {
             Field::u16(FieldId::ChatOptions, 1),
         ];
         state
-            .send_to(self.user_id, Transaction::push(Opcode::ServerMsg, fields))
+            .send_to(
+                self.user_id,
+                Transaction::request(Opcode::ServerMsg, fields),
+            )
             .await;
     }
 }

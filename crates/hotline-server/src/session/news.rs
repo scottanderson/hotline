@@ -63,7 +63,7 @@ impl Session {
             .await
         {
             state
-                .publish(Transaction::push(
+                .publish(Transaction::request(
                     Opcode::NewMsg,
                     vec![Field::string(FieldId::Data, entry)],
                 ))

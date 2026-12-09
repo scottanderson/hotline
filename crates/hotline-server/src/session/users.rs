@@ -219,7 +219,7 @@ impl Session {
                 fields.push(Field::string(FieldId::QuotingMsg, quote.to_owned()));
             }
             state
-                .send_to(target_id, Transaction::push(Opcode::ServerMsg, fields))
+                .send_to(target_id, Transaction::request(Opcode::ServerMsg, fields))
                 .await;
         }
         replies.push(tx.reply(vec![]));
@@ -256,7 +256,7 @@ impl Session {
                 format!("{} does not accept private messages.", target.name),
             ),
         };
-        Some(Transaction::from(Transaction::push(
+        Some(Transaction::from(Transaction::request(
             Opcode::ServerMsg,
             vec![
                 Field::u16(FieldId::UserID, target_id),
@@ -296,7 +296,7 @@ impl Session {
         state
             .announce(
                 self.user_id,
-                Transaction::push(
+                Transaction::request(
                     Opcode::UserBroadcast,
                     vec![
                         Field::u16(FieldId::UserID, self.user_id),

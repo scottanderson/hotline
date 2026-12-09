@@ -43,7 +43,7 @@ pub async fn start_server_config(config: ServerConfig, providers: Providers) -> 
 
 /// A push as the client reads it in the default encoding.
 pub fn push(opcode: Opcode, fields: Vec<Field>) -> Transaction<Received, Request> {
-    Transaction::push(opcode, fields).received(text_encoding::DEFAULT)
+    Transaction::request(opcode, fields).received(text_encoding::DEFAULT)
 }
 
 /// The next push with `opcode`, skipping every other push.

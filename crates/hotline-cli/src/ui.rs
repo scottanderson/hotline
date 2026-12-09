@@ -1677,7 +1677,7 @@ mod tests {
             .into(),
         );
         let push =
-            |opcode, fields| Transaction::push(opcode, fields).received(text_encoding::DEFAULT);
+            |opcode, fields| Transaction::request(opcode, fields).received(text_encoding::DEFAULT);
         let chat = |chat_id| push(Opcode::ChatMsg, vec![Field::u32(FieldId::ChatID, chat_id)]);
         assert_eq!(push_tab(&session, &chat(7)), Some(Tab::Room(7)));
         assert_eq!(push_tab(&session, &chat(8)), Some(Tab::Chat));

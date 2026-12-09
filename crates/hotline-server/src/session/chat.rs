@@ -37,7 +37,7 @@ impl Session {
         if !self.access.contains(Access::SEND_CHAT) {
             let reason = "You are not allowed to participate in chat.";
             // Sent only to the denied client; `myTran_ChatSend` (105) gets no reply.
-            return Ok(vec![Transaction::from(Transaction::push(
+            return Ok(vec![Transaction::from(Transaction::request(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::ChatOptions, 1),
@@ -81,7 +81,7 @@ impl Session {
         if let Some(chat_id) = chat_id {
             fields.push(Field::u32(FieldId::ChatID, chat_id));
         }
-        let relay = Transaction::push(Opcode::ChatMsg, fields);
+        let relay = Transaction::request(Opcode::ChatMsg, fields);
 
         match chat_id {
             // Room chat: only members should see it.
@@ -128,9 +128,9 @@ impl Session {
                 if let Some(chat_id) = chat_id {
                     fields.push(Field::u32(FieldId::ChatID, chat_id));
                 }
-                vec![Transaction::push(Opcode::ChatMsg, fields).into()]
+                vec![Transaction::request(Opcode::ChatMsg, fields).into()]
             }
-            ConsoleReply::Message(text) => vec![Transaction::from(Transaction::push(
+            ConsoleReply::Message(text) => vec![Transaction::from(Transaction::request(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::UserID, self.user_id),
@@ -177,7 +177,7 @@ impl Session {
             state
                 .send_to(
                     target_id,
-                    Transaction::push(
+                    Transaction::request(
                         Opcode::InviteToChat,
                         vec![
                             Field::u32(FieldId::ChatID, chat_id),
@@ -254,7 +254,7 @@ impl Session {
                 state
                     .send_to(
                         target_id,
-                        Transaction::push(
+                        Transaction::request(
                             Opcode::InviteToChat,
                             vec![
                                 Field::u32(FieldId::ChatID, chat_id),
@@ -298,7 +298,7 @@ impl Session {
         };
         let icon = state.user(self.user_id).await.map_or(0, |u| u.icon);
 
-        let notify = Transaction::push(
+        let notify = Transaction::request(
             Opcode::NotifyChatChangeUser,
             vec![
                 Field::u32(FieldId::ChatID, chat_id),
@@ -362,7 +362,7 @@ impl Session {
             return Ok(vec![]);
         };
 
-        let notify = Transaction::push(
+        let notify = Transaction::request(
             Opcode::NotifyChatDeleteUser,
             vec![
                 Field::u32(FieldId::ChatID, chat_id),
@@ -390,7 +390,7 @@ impl Session {
         if let Some(chat_id) = tx.field(FieldId::ChatID).map(Field::as_u32) {
             state.invite_declined(chat_id, self.user_id).await;
             if let Some(members) = state.chat_room_members(chat_id).await {
-                let notify = Transaction::push(
+                let notify = Transaction::request(
                     Opcode::ChatMsg,
                     vec![
                         Field::string(
@@ -487,7 +487,7 @@ impl Session {
         is_global: bool,
         field: Field,
     ) {
-        let notify = Transaction::push(
+        let notify = Transaction::request(
             Opcode::NotifyChatSubject,
             vec![Field::u32(FieldId::ChatID, chat_id), field],
         );

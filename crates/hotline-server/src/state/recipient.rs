@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn end_reaches_the_inbox_when_the_queue_is_full() {
         let (recipient, inbox) = channel();
-        let chat = Transaction::push(hotline_proto::Opcode::ChatMsg, Vec::new());
+        let chat = Transaction::request(hotline_proto::Opcode::ChatMsg, Vec::new());
         for _ in 0..QUEUE_LEN + 1 {
             recipient.try_send(RecipientMessage::Push(chat.clone()));
         }

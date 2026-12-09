@@ -462,7 +462,7 @@ impl Session {
             return SessionEnd::Closed;
         };
         let data = vec![Field::string(FieldId::Data, reason.into_string())];
-        queued.push(Transaction::push(Opcode::ServerMsg, data).into());
+        queued.push(Transaction::request(Opcode::ServerMsg, data).into());
         SessionEnd::Kicked(queued)
     }
 
@@ -472,7 +472,7 @@ impl Session {
         state.remove_user(session.user_id).await;
         state.reset_flood(session.user_id).await;
         for (chat_id, remaining) in state.leave_all_chat_rooms(session.user_id).await {
-            let notify = Transaction::push(
+            let notify = Transaction::request(
                 Opcode::NotifyChatDeleteUser,
                 vec![
                     Field::u32(FieldId::ChatID, chat_id),
@@ -483,7 +483,7 @@ impl Session {
                 state.send_to(member, notify.clone()).await;
             }
         }
-        let leave = Transaction::push(
+        let leave = Transaction::request(
             Opcode::NotifyDeleteUser,
             vec![Field::u16(FieldId::UserID, session.user_id)],
         );
@@ -730,7 +730,7 @@ impl Session {
         } else {
             vec![Field::string(FieldId::Data, config.agreement.to_string())]
         };
-        replies.push(Transaction::push(Opcode::ShowAgreement, fields).into());
+        replies.push(Transaction::request(Opcode::ShowAgreement, fields).into());
 
         Ok(replies)
     }
@@ -796,7 +796,7 @@ impl Session {
         if let BannerKind::Url(url) = kind {
             fields.push(Field::string(FieldId::ServerBannerUrl, url));
         }
-        Some(Transaction::push(Opcode::ServerBanner, fields).into())
+        Some(Transaction::request(Opcode::ServerBanner, fields).into())
     }
 
     /// Register name/icon, broadcast the join excluding self, mark this
@@ -815,7 +815,7 @@ impl Session {
             name: self.name.clone(),
         };
 
-        Transaction::push(
+        Transaction::request(
             Opcode::UserAccess,
             vec![
                 Field::u64(FieldId::UserAccess, self.access.bits()),
@@ -932,7 +932,7 @@ impl Session {
             })
             .await;
 
-        let notify = Transaction::push(
+        let notify = Transaction::request(
             Opcode::NotifyChangeUser,
             vec![
                 Field::u16(FieldId::UserID, self.user_id),
@@ -965,7 +965,7 @@ impl Session {
             state
                 .send_to(
                     self.user_id,
-                    Transaction::push(
+                    Transaction::request(
                         Opcode::UserAccess,
                         vec![Field::u64(FieldId::UserAccess, self.access.bits())],
                     ),
@@ -1026,7 +1026,7 @@ impl Session {
             return;
         };
         state
-            .publish(Transaction::push(
+            .publish(Transaction::request(
                 Opcode::NotifyChangeUser,
                 vec![
                     Field::u16(FieldId::UserID, self.user_id),
@@ -2685,7 +2685,7 @@ mod tests {
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "first")];
         state
-            .send_to(1, Transaction::push(Opcode::ServerMsg, data))
+            .send_to(1, Transaction::request(Opcode::ServerMsg, data))
             .await;
 
         state.kick(1, "Go away.").await;
@@ -2706,7 +2706,7 @@ mod tests {
         let (server, mut client) = run_session(state.clone()).await;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "a".repeat(60_000))];
-        let push = Transaction::push(Opcode::ServerMsg, data);
+        let push = Transaction::request(Opcode::ServerMsg, data);
         // More than the socket buffers hold, and less than the queue, so the notice waits.
         for _ in 0..250 {
             state.send_to(1, push.clone()).await;
@@ -2759,7 +2759,7 @@ mod tests {
         let (server, mut client) = run_session(state.clone()).await;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "a".repeat(60_000))];
-        let push = Transaction::push(Opcode::ServerMsg, data);
+        let push = Transaction::request(Opcode::ServerMsg, data);
         // Far more than the socket buffers and the queue hold, so a write blocks.
         for _ in 0..1_000 {
             state.send_to(1, push.clone()).await;

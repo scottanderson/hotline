@@ -764,7 +764,7 @@ mod tests {
         let request = request.received(hotline_proto::text_encoding::DEFAULT);
         server.send(request.reply(vec![])).await.unwrap();
         server
-            .send(Transaction::push(Opcode::ServerMsg, vec![]))
+            .send(Transaction::request(Opcode::ServerMsg, vec![]))
             .await
             .unwrap();
 

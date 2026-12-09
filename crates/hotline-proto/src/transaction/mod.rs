@@ -86,11 +86,6 @@ impl<'a> Transaction<Built<'a>, Request> {
         }
     }
 
-    /// Build a server-initiated transaction.
-    pub const fn push(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
-        Self::request(opcode, fields)
-    }
-
     /// This transaction with `id`. A codec gives a transaction that is not
     /// a reply its own ID when it encodes it.
     #[cfg(any(test, feature = "test-util"))]
@@ -695,7 +690,7 @@ mod tests {
         let relay = format!("{long_nick}: {long_message}");
         assert!(relay.len() > u16::MAX as usize);
 
-        let tx = Transaction::push(Opcode::ChatMsg, vec![Field::string(FieldId::Data, relay)]);
+        let tx = Transaction::request(Opcode::ChatMsg, vec![Field::string(FieldId::Data, relay)]);
         assert!(matches!(
             tx.encode(encoding),
             Err(ProtoError::TooLong {
@@ -707,7 +702,7 @@ mod tests {
 
     #[test]
     fn encode_into_keeps_out_when_a_later_field_fails() {
-        let tx = Transaction::push(
+        let tx = Transaction::request(
             Opcode::ChatMsg,
             vec![
                 Field::string(FieldId::UserName, "Alice"),

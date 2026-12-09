@@ -340,7 +340,7 @@ impl SharedState {
     /// [`myTran_DisconnectMsg`]: hotline_proto::Opcode::DisconnectMsg
     pub async fn announce_quit(&self, message: impl Into<Cow<'static, str>>) {
         let data = vec![Field::string(FieldId::Data, message)];
-        self.publish(Transaction::push(Opcode::DisconnectMsg, data))
+        self.publish(Transaction::request(Opcode::DisconnectMsg, data))
             .await;
     }
 
@@ -1254,7 +1254,7 @@ impl SharedState {
             if waiting_count == 0 {
                 self.spawn_download_idle_timeout(reference);
             }
-            let tx = Transaction::push(
+            let tx = Transaction::request(
                 Opcode::DownloadInfo,
                 vec![
                     Field::u32(FieldId::RefNum, reference.0),
