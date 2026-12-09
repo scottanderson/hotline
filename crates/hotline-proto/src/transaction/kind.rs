@@ -3,8 +3,8 @@
 
 use crate::opcode::{Opcode, TransactionType};
 
-/// What a transaction is known to be: [`AnyKind`], [`Request`] or
-/// [`Reply`].
+/// What a transaction is known to be: [`AnyKind`], [`Request`],
+/// [`Stamped`] or [`Reply`].
 pub trait Kind: sealed::Sealed {
     /// What the transaction stores for its wire `type`.
     type Type: Copy + Eq;
@@ -20,6 +20,10 @@ pub enum AnyKind {}
 /// A request, with its opcode.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Request {}
+
+/// A request with its `id`, ready to send.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Stamped {}
 
 /// A reply to a request.
 #[derive(Clone, PartialEq, Eq)]
@@ -41,6 +45,14 @@ impl Kind for Request {
     }
 }
 
+impl Kind for Stamped {
+    type Type = Opcode;
+
+    fn transaction_type(stored: Self::Type) -> TransactionType {
+        TransactionType::Request(stored)
+    }
+}
+
 impl Kind for Reply {
     type Type = ();
 
@@ -53,5 +65,6 @@ mod sealed {
     pub trait Sealed {}
     impl Sealed for super::AnyKind {}
     impl Sealed for super::Request {}
+    impl Sealed for super::Stamped {}
     impl Sealed for super::Reply {}
 }

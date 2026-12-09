@@ -12,7 +12,7 @@ use tokio::net::{TcpStream, ToSocketAddrs};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
-use hotline_codec::{Client, TransactionCodec};
+use hotline_codec::{Client, RequestSink, TransactionCodec};
 use hotline_proto::transaction::{Reply, Request};
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
@@ -150,9 +150,8 @@ impl HotlineClient {
 
         let (reply_tx, reply_rx) = oneshot::channel();
         let mut sink = self.writer.sink.lock().await;
-        // `feed` only buffers the request, so it leaves at `flush`, after its reply is pending.
-        sink.feed(tx).await?;
-        let id = sink.encoder().last_id();
+        // `feed_request` only buffers the request, so it leaves at `flush`, after its reply is pending.
+        let id = sink.feed_request(tx).await?;
 
         {
             let mut pending = self.shared.pending.lock().await;
@@ -356,7 +355,7 @@ impl HotlineClient {
 
     /// Write `tx` and note the traffic.
     async fn send(&self, tx: Transaction<Built<'_>, Request>) -> Result<()> {
-        self.writer.sink.lock().await.send(tx).await?;
+        self.writer.sink.lock().await.send_request(tx).await?;
         self.shared.touch();
         Ok(())
     }

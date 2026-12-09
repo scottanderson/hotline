@@ -1096,7 +1096,7 @@ mod tests {
     use crate::account::Account;
 
     use crate::session::test_support::*;
-    use hotline_codec::Client;
+    use hotline_codec::{Client, RequestSink};
     use hotline_proto::Built;
     use hotline_proto::opcode::TransactionType;
     use hotline_proto::text_encoding;
@@ -2638,9 +2638,9 @@ mod tests {
     async fn login_failed_reads_no_request_and_closes_after_the_wait() {
         let (server, mut client) = run_session(Arc::<SharedState>::default()).await;
 
-        client.send(unknown_login()).await.unwrap();
+        client.send_request(unknown_login()).await.unwrap();
         assert!(client.next().await.unwrap().unwrap().is_error());
-        client.send(unknown_login()).await.unwrap();
+        client.send_request(unknown_login()).await.unwrap();
 
         let finished = tokio::time::timeout(2 * LOGIN_FAILED_WAIT, server).await;
         assert!(finished.unwrap().unwrap().is_ok());
@@ -2654,7 +2654,7 @@ mod tests {
         let reply = request(Opcode::Login, 9, vec![]).reply(vec![]);
         let bytes = reply.encode(text_encoding::DEFAULT).unwrap();
         client.get_mut().write_all(&bytes).await.unwrap();
-        client.send(unknown_login()).await.unwrap();
+        client.send_request(unknown_login()).await.unwrap();
 
         let reply = client.next().await.unwrap().unwrap();
         assert!(reply.is_error());

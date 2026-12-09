@@ -1,6 +1,7 @@
 mod decode_state;
 mod error;
 mod partial;
+mod request_sink;
 mod role;
 
 use std::collections::HashMap;
@@ -9,13 +10,14 @@ use std::marker::PhantomData;
 
 use bytes::{Buf, BytesMut};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::transaction::{Kind, Request};
+use hotline_proto::transaction::{Kind, Stamped};
 use hotline_proto::{Built, Received, TransCounter, Transaction, TransactionHeader};
 use tokio_util::codec::{Decoder, Encoder};
 
 use decode_state::DecodeState;
 pub use error::CodecError;
 use partial::Partial;
+pub use request_sink::RequestSink;
 pub use role::{Client, Role, Server};
 
 /// Cap on a transaction's declared total size (`total_size`) and on each part's
@@ -48,8 +50,6 @@ pub struct TransactionCodec<R: Role> {
     state: DecodeState,
     /// Gives the `id` of each outgoing transaction that is not a reply.
     next_id: TransCounter,
-    /// The `id` of the last transaction that this codec encoded.
-    last_id: u32,
     /// This connection's active text encoding, owned by whoever sets up the connection.
     encoding: EncodingHandle,
     /// Split transactions awaiting their remaining parts, keyed by
@@ -72,7 +72,6 @@ impl TransactionCodec<Client> {
         Self {
             state: DecodeState::default(),
             next_id: TransCounter::new(),
-            last_id: 0,
             encoding,
             partials: HashMap::new(),
             scratch: Vec::new(),
@@ -90,7 +89,6 @@ impl TransactionCodec<Server> {
         Self {
             state: DecodeState::default(),
             next_id: TransCounter::new(),
-            last_id: 0,
             encoding,
             partials: HashMap::new(),
             scratch: Vec::new(),
@@ -102,11 +100,6 @@ impl TransactionCodec<Server> {
 }
 
 impl<R: Role> TransactionCodec<R> {
-    /// The `id` of the last transaction that this codec encoded.
-    pub const fn last_id(&self) -> u32 {
-        self.last_id
-    }
-
     /// This codec's active text encoding.
     fn encoding(&self) -> &'static Encoding {
         self.encoding.get()
@@ -202,16 +195,15 @@ impl<R: Role> TransactionCodec<R> {
     }
 }
 
-impl Encoder<Transaction<Built<'_>, Request>> for TransactionCodec<Client> {
+/// Encodes a request with its `id`.
+impl Encoder<Transaction<Built<'_>, Stamped>> for TransactionCodec<Client> {
     type Error = CodecError;
 
     fn encode(
         &mut self,
-        item: Transaction<Built<'_>, Request>,
+        item: Transaction<Built<'_>, Stamped>,
         dst: &mut BytesMut,
     ) -> Result<(), Self::Error> {
-        let item = item.with_next_id(&mut self.next_id);
-        self.last_id = item.id();
         self.encode_frame(&item, dst)
     }
 }
@@ -222,7 +214,6 @@ impl<'a, T: Into<Transaction<Built<'a>>>> Encoder<T> for TransactionCodec<Server
     fn encode(&mut self, item: T, dst: &mut BytesMut) -> Result<(), Self::Error> {
         let item = item.into();
         let item = item.with_next_id(&mut self.next_id);
-        self.last_id = item.id();
         self.encode_frame(&item, dst)
     }
 }
@@ -254,17 +245,18 @@ mod tests {
     }
 
     #[test]
-    fn client_codec_stamps_each_request_with_its_next_id() {
+    fn client_codec_encodes_each_request_with_its_id() {
         let request = Transaction::request(Opcode::ChatSend, vec![]);
+        let handle = EncodingHandle::default();
+        let mut client = TransactionCodec::for_client(handle.clone());
+        let mut server = TransactionCodec::for_server(handle);
 
         let mut buf = BytesMut::new();
-        let mut client = TransactionCodec::for_client(EncodingHandle::default());
-        client.encode(request.clone(), &mut buf).unwrap();
-        assert_eq!(client.last_id(), 1);
-        client.encode(request, &mut buf).unwrap();
-        assert_eq!(client.last_id(), 2);
+        let first = request.clone().with_next_id(&mut client.next_id);
+        let second = request.with_next_id(&mut client.next_id);
+        client.encode(first, &mut buf).unwrap();
+        client.encode(second, &mut buf).unwrap();
 
-        let mut server = TransactionCodec::for_server(EncodingHandle::default());
         let first = server.decode(&mut buf).unwrap().unwrap();
         let second = server.decode(&mut buf).unwrap().unwrap();
         assert_eq!(first.id(), 1);
@@ -302,6 +294,7 @@ mod tests {
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
+        let tx = tx.with_next_id(&mut client.next_id);
         client.encode(tx, &mut buf).unwrap();
         let decoded = server.decode(&mut buf).unwrap().unwrap();
         assert_ne!(
@@ -316,6 +309,7 @@ mod tests {
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
+        let tx = tx.with_next_id(&mut client.next_id);
         client.encode(tx, &mut buf).unwrap();
         let decoded = server.decode(&mut buf).unwrap().unwrap();
         assert_eq!(
@@ -326,14 +320,14 @@ mod tests {
 
     #[test]
     fn round_trips_a_whole_transaction_in_one_go() {
+        let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         let tx = Transaction::request(
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, "hello")],
         )
-        .with_id(1);
+        .with_next_id(&mut codec.next_id);
 
         let mut buf = BytesMut::new();
-        let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         codec.encode(tx.clone(), &mut buf).unwrap();
 
         let decoded = codec.decode(&mut buf).unwrap().unwrap();
@@ -391,15 +385,16 @@ mod tests {
 
     #[test]
     fn decodes_two_back_to_back_transactions_from_one_buffer() {
-        let first = Transaction::request(Opcode::KeepConnectionAlive, vec![]).with_id(1);
+        let mut codec = TransactionCodec::for_client(EncodingHandle::default());
+        let first = Transaction::request(Opcode::KeepConnectionAlive, vec![])
+            .with_next_id(&mut codec.next_id);
         let second = Transaction::request(
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, "second frame")],
         )
-        .with_id(2);
+        .with_next_id(&mut codec.next_id);
 
         let mut buf = BytesMut::new();
-        let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         codec.encode(first.clone(), &mut buf).unwrap();
         codec.encode(second.clone(), &mut buf).unwrap();
 
@@ -417,8 +412,8 @@ mod tests {
 
     /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
     /// `total_size` and `data_size` set to `part_body`'s size, then those bytes.
-    fn encode_one_part(
-        tx: &Transaction<Built<'_>, Request>,
+    fn encode_one_part<K: Kind>(
+        tx: &Transaction<Built<'_>, K>,
         total_size: u32,
         part_body: &[u8],
     ) -> BytesMut {
@@ -444,7 +439,7 @@ mod tests {
     /// its own 20-byte prefix), `total_size` set to the whole body's size and
     /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
-    fn encode_as_parts(tx: &Transaction<Built<'_>, Request>, chunk_sizes: &[usize]) -> BytesMut {
+    fn encode_as_parts<K: Kind>(tx: &Transaction<Built<'_>, K>, chunk_sizes: &[usize]) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let whole = tx.encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];
@@ -527,29 +522,25 @@ mod tests {
     #[test]
     fn reassembled_transaction_decodes_identically_to_the_same_transaction_sent_whole() {
         let encoding = hotline_proto::text_encoding::DEFAULT;
+        let mut client = TransactionCodec::for_client(encoding.into());
         let tx = Transaction::request(
             Opcode::Login,
             vec![Field::string(FieldId::Data, "split vs whole")],
         )
-        .with_id(1);
+        .with_next_id(&mut client.next_id);
         let whole_body_len = tx.encode(encoding).unwrap().len() - TransactionHeader::LEN;
+        let mut server = TransactionCodec::for_server(encoding.into());
 
         let mut whole_buf = BytesMut::new();
-        TransactionCodec::for_client(EncodingHandle::default())
-            .encode(tx.clone(), &mut whole_buf)
-            .unwrap();
-        let from_whole = TransactionCodec::for_server(EncodingHandle::default())
-            .decode(&mut whole_buf)
-            .unwrap()
-            .unwrap();
+        client.encode(tx.clone(), &mut whole_buf).unwrap();
+        let from_whole = server.decode(&mut whole_buf).unwrap().unwrap();
 
         let both_parts = encode_as_parts(&tx, &[1, whole_body_len - 1]);
         let first_part_len = TransactionHeader::LEN + 1;
-        let mut codec = TransactionCodec::for_server(EncodingHandle::default());
         let mut split_buf = BytesMut::from(&both_parts[..first_part_len]);
-        assert!(codec.decode(&mut split_buf).unwrap().is_none());
+        assert!(server.decode(&mut split_buf).unwrap().is_none());
         split_buf.extend_from_slice(&both_parts[first_part_len..]);
-        let from_split = codec.decode(&mut split_buf).unwrap().unwrap();
+        let from_split = server.decode(&mut split_buf).unwrap().unwrap();
 
         // `Transaction` has no `Debug` impl, so compare field by field.
         assert_eq!(from_whole.id(), from_split.id());

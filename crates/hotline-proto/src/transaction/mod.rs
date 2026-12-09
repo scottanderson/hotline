@@ -37,7 +37,7 @@ mod header;
 mod kind;
 mod trans_counter;
 pub use header::TransactionHeader;
-pub use kind::{AnyKind, Kind, Reply, Request};
+pub use kind::{AnyKind, Kind, Reply, Request, Stamped};
 pub use trans_counter::TransCounter;
 
 use crate::Access;
@@ -86,8 +86,7 @@ impl<'a> Transaction<Built<'a>, Request> {
         }
     }
 
-    /// This transaction with `id`. A codec gives a transaction that is not
-    /// a reply its own ID when it encodes it.
+    /// This request with `id`.
     #[cfg(any(test, feature = "test-util"))]
     pub const fn with_id(mut self, id: u32) -> Self {
         self.id = id;
@@ -95,9 +94,13 @@ impl<'a> Transaction<Built<'a>, Request> {
     }
 
     /// This request with the next `id` of `counter`.
-    pub const fn with_next_id(mut self, counter: &mut TransCounter) -> Self {
-        self.id = counter.next_trans();
-        self
+    pub fn with_next_id(self, counter: &mut TransCounter) -> Transaction<Built<'a>, Stamped> {
+        Transaction {
+            r#type: self.r#type,
+            id: counter.next_trans(),
+            error: self.error,
+            fields: self.fields,
+        }
     }
 }
 

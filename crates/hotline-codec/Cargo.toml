@@ -13,6 +13,8 @@ categories = ["network-programming", "asynchronous"]
 [dependencies]
 hotline-proto = { workspace = true }
 tokio-util = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
 bytes = { workspace = true }
 thiserror = { workspace = true }
 

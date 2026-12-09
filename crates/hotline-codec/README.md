@@ -16,20 +16,22 @@ This crate is unstable. Each 0.x minor release can break its API.
 
 ```rust
 use bytes::BytesMut;
-use hotline_codec::TransactionCodec;
+use hotline_codec::{RequestSink, TransactionCodec};
 use hotline_proto::{Field, FieldId, Opcode, Transaction};
-use tokio_util::codec::{Decoder, Encoder};
+use tokio_util::codec::{Decoder, FramedWrite};
 
-let mut client = TransactionCodec::for_client(Default::default());
+let client = TransactionCodec::for_client(Default::default());
 let mut server = TransactionCodec::for_server(Default::default());
 
-let mut buf = BytesMut::new();
+let mut sink = FramedWrite::new(Vec::new(), client);
 let request = Transaction::request(
     Opcode::ChatSend,
     vec![Field::string(FieldId::Data, "Hello")],
 );
-client.encode(request, &mut buf).unwrap();
+let id = futures::executor::block_on(sink.send_request(request)).unwrap();
+assert_eq!(id, 1);
 
+let mut buf = BytesMut::from(&sink.get_ref()[..]);
 let received = server.decode(&mut buf).unwrap().unwrap();
 assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 ```
@@ -37,13 +39,14 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 Each codec reads its text encoding from an `EncodingHandle`. A
 change to the handle applies to the next transaction.
 
-A codec gives each transaction that it sends, other than a reply, the
-next ID of its connection. The IDs start at 1 and skip 0. A reply
-keeps the ID of its request.
+Each request, from either end, gets the next ID of its connection. The
+IDs start at 1 and skip 0. A reply keeps the ID of its request.
 
 A codec has a role. A client codec, from `TransactionCodec::for_client`,
-encodes only a request. A server codec, from
-`TransactionCodec::for_server`, encodes pushes and replies.
+encodes only a request with its ID. `RequestSink::feed_request` and
+`send_request` give a request its ID on a client codec's sink and return
+the ID. A server codec, from `TransactionCodec::for_server`, encodes
+requests and replies. It gives each request its ID when it encodes it.
 
 ## The other crates
 
