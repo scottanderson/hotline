@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use tokio::task::{AbortHandle, JoinSet};
 
-use crate::session::{ClientSession, Next, Request};
+use crate::session::{ClientSession, Next, Pending};
 use crate::view::View;
 
 /// How long the finished tasks stay in the task list after the last one
@@ -175,7 +175,7 @@ impl Tasks {
     pub fn start<T: Send + 'static>(
         &mut self,
         task: Task,
-        request: Request<T>,
+        request: Pending<T>,
         then: impl FnOnce(T, &mut ClientSession, &mut View, &mut Self) + Send + 'static,
     ) {
         self.last_id = self.last_id.wrapping_add(1);
@@ -189,7 +189,7 @@ impl Tasks {
         id: u64,
         started: Instant,
         task: Task,
-        request: Request<T>,
+        request: Pending<T>,
         then: impl FnOnce(T, &mut ClientSession, &mut View, &mut Self) + Send + 'static,
         failed: bool,
     ) {
@@ -225,7 +225,7 @@ impl Tasks {
     }
 
     /// Run `request` as `task`.
-    pub fn run(&mut self, task: Task, request: Request<()>) {
+    pub fn run(&mut self, task: Task, request: Pending<()>) {
         self.start(task, request, |(), _, _, _| {});
     }
 

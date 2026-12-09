@@ -4,7 +4,7 @@ use hotline_client::{HotlineClient, JoinedChat};
 use hotline_proto::text_encoding;
 use hotline_proto::{Field, FieldId, Received, Transaction};
 
-use super::{ChatInvite, ChatRoom, ClientSession, Request, display_text};
+use super::{ChatInvite, ChatRoom, ClientSession, Pending, display_text};
 use crate::line::LineKind;
 
 /// The most invitations that wait for an answer.
@@ -125,9 +125,9 @@ impl ClientSession {
     /// Returns the room's ID.
     ///
     /// [`myTran_InviteNewChat`]: hotline_proto::Opcode::InviteNewChat
-    pub fn invite_new_chat(client: &HotlineClient, user_id: u16) -> Request<Option<u32>> {
+    pub fn invite_new_chat(client: &HotlineClient, user_id: u16) -> Pending<Option<u32>> {
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move { client.invite_new_chat(user_id).await },
             "failed to open a chat",
             |session: &mut Self, joined| Some(session.add_room(joined)),
@@ -151,9 +151,9 @@ impl ClientSession {
     /// Join the room `chat_id`, [`myTran_JoinChat`] (115). Returns the room's ID.
     ///
     /// [`myTran_JoinChat`]: hotline_proto::Opcode::JoinChat
-    pub fn join_chat(client: &HotlineClient, chat_id: u32) -> Request<Option<u32>> {
+    pub fn join_chat(client: &HotlineClient, chat_id: u32) -> Pending<Option<u32>> {
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move { client.join_chat(chat_id).await },
             "failed to join the chat",
             |session: &mut Self, joined| Some(session.add_room(joined)),

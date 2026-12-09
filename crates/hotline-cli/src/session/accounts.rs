@@ -14,7 +14,7 @@
 use hotline_client::{AccountChange, HotlineClient, UserAccount};
 use hotline_proto::Access;
 
-use super::{ClientSession, Request};
+use super::{ClientSession, Pending};
 use crate::line::LineKind;
 
 /// The lowest server version that lists and saves accounts in bulk.
@@ -28,10 +28,10 @@ impl ClientSession {
 
     /// List every account, or keep the accounts opened so far on an older
     /// server. Without the open user privilege, it lists none.
-    pub fn list_accounts(&mut self, client: &HotlineClient) -> Request<()> {
+    pub fn list_accounts(&mut self, client: &HotlineClient) -> Pending<()> {
         if !self.granted().contains(Access::OPEN_USER) {
             self.accounts.get_or_insert_default();
-            return Request::ready(());
+            return Pending::ready(());
         }
         if !self.bulk_accounts() {
             if self.accounts.is_none() {
@@ -41,10 +41,10 @@ impl ClientSession {
                     LineKind::System,
                 );
             }
-            return Request::ready(());
+            return Pending::ready(());
         }
         let client = client.clone();
-        Request::new(async move {
+        Pending::new(async move {
             let accounts = client.get_user_list().await;
             move |session: &mut Self| match accounts {
                 Ok(mut accounts) => {
@@ -60,11 +60,11 @@ impl ClientSession {
     }
 
     /// Read the account `login` and add it to the list.
-    pub fn open_account(client: &HotlineClient, login: &str) -> Request<Option<UserAccount>> {
+    pub fn open_account(client: &HotlineClient, login: &str) -> Pending<Option<UserAccount>> {
         let client = client.clone();
         let login = login.to_string();
         let failed = format!("failed to open {login}");
-        Request::report(
+        Pending::report(
             async move { client.get_user(&login).await },
             failed,
             |session: &mut Self, account| {
@@ -80,15 +80,15 @@ impl ClientSession {
         client: &HotlineClient,
         old_login: Option<Box<str>>,
         account: UserAccount,
-    ) -> Request<()> {
+    ) -> Pending<()> {
         let bulk = self.bulk_accounts();
         if !bulk && old_login.as_ref().is_some_and(|old| *old != account.login) {
             self.push("this server cannot rename an account", LineKind::Error);
-            return Request::ready(());
+            return Pending::ready(());
         }
         let client = client.clone();
         let login = account.login.clone();
-        Request::wait({
+        Pending::wait({
             let client = client.clone();
             async move {
                 if bulk {
@@ -106,18 +106,18 @@ impl ClientSession {
             Ok(()) => Self::open_account(&client, &login).map(|_, _| ()),
             Err(e) => {
                 session.push(format!("failed to save {login}: {e}"), LineKind::Error);
-                Request::ready(())
+                Pending::ready(())
             }
         })
     }
 
     /// Delete the account `login`.
-    pub fn delete_account(&self, client: &HotlineClient, login: &str) -> Request<()> {
+    pub fn delete_account(&self, client: &HotlineClient, login: &str) -> Pending<()> {
         let bulk = self.bulk_accounts();
         let client = client.clone();
         let login = login.to_string();
         let failed = format!("failed to delete {login}");
-        Request::report(
+        Pending::report(
             async move {
                 let deleted = if bulk {
                     let change = AccountChange::Delete(login.as_str().into());

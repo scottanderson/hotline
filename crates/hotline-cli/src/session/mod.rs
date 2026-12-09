@@ -31,7 +31,7 @@ pub use chat_room::{ChatInvite, ChatRoom};
 pub use event_outcome::{Disconnect, EventOutcome};
 pub use keep_alive::KEEP_ALIVE;
 pub use mode::Mode;
-pub use request::{Next, Request};
+pub use request::{Next, Pending};
 use running::RunningTransfer;
 pub use threaded_news::{ArticleText, NewsFolder, NewsFolderNode, NewsTarget, NewsThread};
 pub use transfers::TransferLine;
@@ -154,11 +154,11 @@ impl ClientSession {
     /// Accept the agreement, [`myTran_Agreed`] (121), and switch to chat.
     ///
     /// [`myTran_Agreed`]: hotline_proto::Opcode::Agreed
-    pub fn accept_agreement(&mut self, client: &HotlineClient) -> Request<()> {
+    pub fn accept_agreement(&mut self, client: &HotlineClient) -> Pending<()> {
         self.mode = Mode::Chat;
         let client = client.clone();
         let info = self.user_info();
-        Request::new(async move {
+        Pending::new(async move {
             let agreed = client.agree(&info).await;
             let users = client.get_user_name_list().await;
             move |session: &mut Self| {
@@ -443,10 +443,10 @@ impl ClientSession {
     /// [`myTran_UserBroadcast`] (355), showing an error line if it fails.
     ///
     /// [`myTran_UserBroadcast`]: hotline_proto::Opcode::UserBroadcast
-    pub fn user_broadcast(client: &HotlineClient, text: &str) -> Request<()> {
+    pub fn user_broadcast(client: &HotlineClient, text: &str) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
-        Request::report(
+        Pending::report(
             async move { client.user_broadcast(&text).await },
             "failed to broadcast",
             |_, ()| {},
@@ -467,18 +467,18 @@ impl ClientSession {
     pub fn get_client_info_text(
         client: &HotlineClient,
         user_id: u16,
-    ) -> Request<Option<ClientInfoText>> {
+    ) -> Pending<Option<ClientInfoText>> {
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move { client.get_client_info_text(user_id).await },
             "failed to get info",
             |_, info| Some(info),
         )
     }
 
-    pub fn get_msgs(client: &HotlineClient) -> Request<()> {
+    pub fn get_msgs(client: &HotlineClient) -> Pending<()> {
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move { client.get_msgs().await },
             "failed to get news",
             |session: &mut Self, news| {
@@ -494,9 +494,9 @@ impl ClientSession {
     /// the current folder and this returns `true`.
     ///
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
-    pub fn get_file_name_list(client: &HotlineClient, path: HlPath) -> Request<bool> {
+    pub fn get_file_name_list(client: &HotlineClient, path: HlPath) -> Pending<bool> {
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move {
                 client
                     .get_file_name_list(&path)
@@ -526,10 +526,10 @@ impl ClientSession {
         Some(path)
     }
 
-    pub fn old_post_news(client: &HotlineClient, text: &str) -> Request<()> {
+    pub fn old_post_news(client: &HotlineClient, text: &str) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
-        Request::report(
+        Pending::report(
             async move { client.old_post_news(&text).await },
             "failed to post news",
             |_, ()| {},
@@ -569,11 +569,11 @@ impl ClientSession {
     /// [`myTran_DisconnectUser`] (110), showing an error line if it fails.
     ///
     /// [`myTran_DisconnectUser`]: hotline_proto::Opcode::DisconnectUser
-    pub fn disconnect_user(&self, client: &HotlineClient, user_id: u16, ban: Ban) -> Request<()> {
+    pub fn disconnect_user(&self, client: &HotlineClient, user_id: u16, ban: Ban) -> Pending<()> {
         let client = client.clone();
         let name = self.user_name(user_id);
         let failed = format!("failed to disconnect {name}");
-        Request::report(
+        Pending::report(
             async move { client.disconnect_user(user_id, &name, ban).await },
             failed,
             |_, ()| {},
@@ -588,10 +588,10 @@ impl ClientSession {
         }
     }
 
-    pub fn send_instant_msg(client: &HotlineClient, user_id: u16, text: &str) -> Request<()> {
+    pub fn send_instant_msg(client: &HotlineClient, user_id: u16, text: &str) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
-        Request::report(
+        Pending::report(
             async move { client.send_instant_msg(user_id, &text).await.map(|()| text) },
             "failed to send",
             move |session: &mut Self, text| {

@@ -15,7 +15,7 @@ use tokio::io::{AsyncSeekExt, BufReader, BufWriter};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::running::{Counted, Kind, Progress};
-use super::{ClientSession, Request};
+use super::{ClientSession, Pending};
 use crate::line::{Line, LineKind};
 use crate::transfer::{Conflict, Start};
 
@@ -51,7 +51,7 @@ impl ClientSession {
         save_as: &str,
         start: Start,
         lines: &UnboundedSender<TransferLine>,
-    ) -> Request<Option<Conflict>> {
+    ) -> Pending<Option<Conflict>> {
         let started_at = Instant::now();
         let local = self.download_dir.join(local_name(save_as));
         let partial = partial_path(&local);
@@ -59,7 +59,7 @@ impl ClientSession {
         let path = self.file_path.clone();
         let (name, save_as) = (name.to_string(), save_as.to_string());
         let lines = lines.clone();
-        Request::new(async move {
+        Pending::new(async move {
             let opened = async {
                 if start == Start::Ask {
                     let (name, save_as) = (name.as_str().into(), save_as.as_str().into());
@@ -153,14 +153,14 @@ impl ClientSession {
         name: &str,
         start: Start,
         lines: &UnboundedSender<TransferLine>,
-    ) -> Request<Option<Conflict>> {
+    ) -> Pending<Option<Conflict>> {
         let started_at = Instant::now();
         let root = self.download_dir.join(local_name(name));
         let client = client.clone();
         let path = self.file_path.clone();
         let name = name.to_string();
         let lines = lines.clone();
-        Request::new(async move {
+        Pending::new(async move {
             let created = match start {
                 Start::Ask => tokio::fs::create_dir(&root).await,
                 Start::Resume | Start::Replace => tokio::fs::create_dir_all(&root).await,
@@ -256,13 +256,13 @@ impl ClientSession {
         local: &Path,
         start: Start,
         lines: &UnboundedSender<TransferLine>,
-    ) -> Request<Option<Conflict>> {
+    ) -> Pending<Option<Conflict>> {
         let Some(name) = local.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             self.push(
                 format!("{} names no file", local.display()),
                 LineKind::Error,
             );
-            return Request::ready(None);
+            return Pending::ready(None);
         };
         let started_at = Instant::now();
         let access = self.granted();
@@ -275,7 +275,7 @@ impl ClientSession {
         let path = self.file_path.clone();
         let local = local.to_path_buf();
         let lines = lines.clone();
-        Request::new(async move {
+        Pending::new(async move {
             let conflict_local = || local.to_string_lossy().into();
             let kind = match tokio::fs::metadata(&local).await {
                 Ok(metadata) if metadata.is_dir() => {

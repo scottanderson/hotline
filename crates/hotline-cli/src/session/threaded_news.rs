@@ -5,7 +5,7 @@ use hotline_client::{HotlineClient, TEXT_PLAIN};
 use hotline_proto::types::{HlDate, HlPath, NewsArticleSummary, NewsCategoryListEntry};
 use hotline_proto::{Access, text_encoding};
 
-use super::{ClientSession, Request};
+use super::{ClientSession, Pending};
 use crate::line::LineKind;
 
 /// The kind of folder in threaded news.
@@ -156,12 +156,12 @@ fn threaded(articles: Vec<NewsArticleSummary>) -> Vec<NewsThread> {
 
 impl ClientSession {
     /// List the root of the tree, and close every bundle.
-    pub fn list_threaded_news(&mut self, client: &HotlineClient) -> Request<()> {
+    pub fn list_threaded_news(&mut self, client: &HotlineClient) -> Pending<()> {
         self.news_category = None;
         self.news_threads.clear();
         self.news_preview = None;
         let client = client.clone();
-        Request::new(async move {
+        Pending::new(async move {
             let root = HlPath::default();
             let entries = client.get_news_cat_name_list(&root).await;
             move |session: &mut Self| match entries {
@@ -182,13 +182,13 @@ impl ClientSession {
     }
 
     /// Show the threads of the category at `index`. A bundle shows none.
-    pub fn highlight_news_folder(&mut self, client: &HotlineClient, index: usize) -> Request<()> {
+    pub fn highlight_news_folder(&mut self, client: &HotlineClient, index: usize) -> Pending<()> {
         let Some(node) = self.news_folder(index) else {
-            return Request::ready(());
+            return Pending::ready(());
         };
         let category = (node.kind == NewsFolder::Category).then(|| node.path.clone());
         if category == self.news_category {
-            return Request::ready(());
+            return Pending::ready(());
         }
         self.news_category = category;
         self.news_threads.clear();
@@ -197,12 +197,12 @@ impl ClientSession {
     }
 
     /// List the threads of `news_category` again.
-    fn list_news_threads(&self, client: &HotlineClient) -> Request<()> {
+    fn list_news_threads(&self, client: &HotlineClient) -> Pending<()> {
         let Some(path) = self.news_category.clone() else {
-            return Request::ready(());
+            return Pending::ready(());
         };
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move {
                 client
                     .get_news_art_name_list(&path)
@@ -219,28 +219,28 @@ impl ClientSession {
     }
 
     /// Show the contents of the bundle at `index`, or hide them.
-    pub fn toggle_news_folder(&mut self, client: &HotlineClient, index: usize) -> Request<()> {
+    pub fn toggle_news_folder(&mut self, client: &HotlineClient, index: usize) -> Pending<()> {
         match self.news_folder(index) {
             Some(node) if node.kind == NewsFolder::Bundle && node.expanded => {
                 self.collapse_news_folder(index);
-                Request::ready(())
+                Pending::ready(())
             }
             Some(node) if node.kind == NewsFolder::Bundle => self.expand_news_folder(client, index),
-            _ => Request::ready(()),
+            _ => Pending::ready(()),
         }
     }
 
     /// Show the contents of the bundle at `index`.
-    pub fn expand_news_folder(&self, client: &HotlineClient, index: usize) -> Request<()> {
+    pub fn expand_news_folder(&self, client: &HotlineClient, index: usize) -> Pending<()> {
         let Some(node) = self.news_folder(index) else {
-            return Request::ready(());
+            return Pending::ready(());
         };
         if node.kind != NewsFolder::Bundle || node.expanded {
-            return Request::ready(());
+            return Pending::ready(());
         }
         let path = node.path.clone();
         let client = client.clone();
-        Request::report(
+        Pending::report(
             async move {
                 client
                     .get_news_cat_name_list(&path)
@@ -312,16 +312,16 @@ impl ClientSession {
     }
 
     /// Show the article at `index` of the thread list in the preview.
-    pub fn preview_article(&self, client: &HotlineClient, index: usize) -> Request<()> {
+    pub fn preview_article(&self, client: &HotlineClient, index: usize) -> Pending<()> {
         let Some(summary) = self.news_threads.get(index).map(|t| t.summary.clone()) else {
-            return Request::ready(());
+            return Pending::ready(());
         };
         if self
             .news_preview
             .as_ref()
             .is_some_and(|a| a.id == summary.id)
         {
-            return Request::ready(());
+            return Pending::ready(());
         }
         let category = self.news_category.clone();
         self.read_article(client, &summary)
@@ -337,13 +337,13 @@ impl ClientSession {
         &self,
         client: &HotlineClient,
         summary: &NewsArticleSummary,
-    ) -> Request<Option<ArticleText>> {
+    ) -> Pending<Option<ArticleText>> {
         let Some(path) = self.news_category.clone() else {
-            return Request::ready(None);
+            return Pending::ready(None);
         };
         let client = client.clone();
         let (id, date) = (summary.id, summary.date);
-        Request::report(
+        Pending::report(
             async move { client.get_news_art_data(&path, id, TEXT_PLAIN).await },
             "failed to read the article",
             move |session: &mut Self, article| {
@@ -374,13 +374,13 @@ impl ClientSession {
         parent_id: u32,
         title: &str,
         text: &str,
-    ) -> Request<()> {
+    ) -> Pending<()> {
         let Some(path) = self.news_category.clone() else {
-            return Request::ready(());
+            return Pending::ready(());
         };
         let title = title.to_string();
         let text = text_encoding::to_wire_lines(text);
-        Request::wait({
+        Pending::wait({
             let client = client.clone();
             async move { client.post_news_art(&path, parent_id, &title, &text).await }
         })
@@ -390,7 +390,7 @@ impl ClientSession {
                 Ok(()) => session.list_news_threads(&client),
                 Err(e) => {
                     session.push(format!("failed to post: {e}"), LineKind::Error);
-                    Request::ready(())
+                    Pending::ready(())
                 }
             }
         })
@@ -434,14 +434,14 @@ impl ClientSession {
 
     /// Delete the folder or the article at `target`. An article goes with
     /// its replies.
-    pub fn delete_news_item(&self, client: &HotlineClient, target: NewsTarget) -> Request<()> {
+    pub fn delete_news_item(&self, client: &HotlineClient, target: NewsTarget) -> Pending<()> {
         match target {
             NewsTarget::Folder(index) => {
                 let Some(path) = self.news_folder(index).map(|node| node.path.clone()) else {
-                    return Request::ready(());
+                    return Pending::ready(());
                 };
                 let client = client.clone();
-                Request::report(
+                Pending::report(
                     async move { client.del_news_item(&path).await.map(|()| path) },
                     "failed to delete",
                     |session: &mut Self, path| session.remove_news_folder(&path),
@@ -451,10 +451,10 @@ impl ClientSession {
                 let (Some(path), Some(thread)) =
                     (self.news_category.clone(), self.news_threads.get(index))
                 else {
-                    return Request::ready(());
+                    return Pending::ready(());
                 };
                 let id = thread.summary.id;
-                Request::wait({
+                Pending::wait({
                     let client = client.clone();
                     async move { client.del_news_art(&path, id, true).await }
                 })
@@ -463,7 +463,7 @@ impl ClientSession {
                     move |session, deleted| {
                         if let Err(e) = deleted {
                             session.push(format!("failed to delete: {e}"), LineKind::Error);
-                            return Request::ready(());
+                            return Pending::ready(());
                         }
                         if session
                             .news_preview
@@ -503,7 +503,7 @@ impl ClientSession {
         index: Option<usize>,
         name: &str,
         kind: NewsFolder,
-    ) -> Request<()> {
+    ) -> Pending<()> {
         let bundle = index.and_then(|index| {
             let node = self.news_folder(index)?;
             match node.kind {
@@ -513,7 +513,7 @@ impl ClientSession {
         });
         let path = bundle.and_then(|index| self.news_folder_path(index));
         let name = name.to_string();
-        Request::wait({
+        Pending::wait({
             let client = client.clone();
             let path = path.clone().unwrap_or_default();
             async move {
@@ -529,7 +529,7 @@ impl ClientSession {
             move |session, (created, name)| {
                 if let Err(e) = created {
                     session.push(format!("failed to create {name}: {e}"), LineKind::Error);
-                    return Request::ready(());
+                    return Pending::ready(());
                 }
                 match path.and_then(|path| session.news_folder_row(&path)) {
                     Some(index) => {

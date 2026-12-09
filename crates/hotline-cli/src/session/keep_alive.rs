@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use hotline_client::HotlineClient;
 
-use super::{ClientSession, Request};
+use super::{ClientSession, Pending};
 
 /// The time without traffic before [`ClientSession::keep_alive`] runs.
 pub const KEEP_ALIVE: Duration = Duration::from_secs(180);
@@ -20,16 +20,16 @@ impl ClientSession {
     ///
     /// [`myTran_KeepConnectionAlive`]: hotline_proto::Opcode::KeepConnectionAlive
     /// [`myTran_GetUserNameList`]: hotline_proto::Opcode::GetUserNameList
-    pub fn keep_alive(&self, client: &HotlineClient) -> Request<()> {
+    pub fn keep_alive(&self, client: &HotlineClient) -> Pending<()> {
         let client = client.clone();
         if self.server_at_least(KEEP_ALIVE_VERSION) {
-            return Request::report(
+            return Pending::report(
                 async move { client.keep_connection_alive().await },
                 "failed to keep the connection",
                 |_, ()| {},
             );
         }
-        Request::report(
+        Pending::report(
             async move { client.get_user_name_list().await },
             "failed to fetch user list",
             |session: &mut Self, users| session.users = users,

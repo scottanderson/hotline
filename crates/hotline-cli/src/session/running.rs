@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 
-use super::{ClientSession, Request};
+use super::{ClientSession, Pending};
 use crate::line::LineKind;
 use crate::tasks::{Stop, TaskId, TaskRow};
 use crate::transfer::{rate_text, size_text};
@@ -370,9 +370,9 @@ impl ClientSession {
     /// a resume. An upload closes its transfer connection.
     ///
     /// [`myTran_KillDownload`]: hotline_proto::Opcode::KillDownload
-    pub fn cancel_transfer(&mut self, client: &HotlineClient, id: u64) -> Request<()> {
+    pub fn cancel_transfer(&mut self, client: &HotlineClient, id: u64) -> Pending<()> {
         let Some(pos) = self.transfers.iter().position(|t| t.id == id) else {
-            return Request::ready(());
+            return Pending::ready(());
         };
         let transfer = self.transfers.remove(pos);
         transfer.task.abort();
@@ -380,14 +380,14 @@ impl ClientSession {
         if !transfer.kind.is_download() {
             let text = format!("cancelled the upload of {}", transfer.name);
             self.push(text, LineKind::System);
-            return Request::ready(());
+            return Pending::ready(());
         }
         let in_queue = transfer.progress.waiting.load(Ordering::Relaxed) > 0;
         let kill = in_queue && self.server_at_least(KILL_DOWNLOAD_VERSION);
         let reference = transfer.progress.reference.get().copied().filter(|_| kill);
         let client = client.clone();
         let failed = format!("failed to cancel {}", transfer.name);
-        Request::report(
+        Pending::report(
             async move {
                 match reference {
                     Some(reference) => client.kill_download(reference).await,

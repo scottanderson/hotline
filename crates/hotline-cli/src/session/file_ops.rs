@@ -3,7 +3,7 @@
 use hotline_client::{FileInfo, HotlineClient};
 use hotline_proto::types::HlPath;
 
-use super::{ClientSession, Request};
+use super::{ClientSession, Pending};
 use crate::file_edit::FileEdit;
 use crate::line::LineKind;
 
@@ -16,11 +16,11 @@ impl ClientSession {
     /// The file or folder `name` in the current folder, [`myTran_GetFileInfo`] (206).
     ///
     /// [`myTran_GetFileInfo`]: hotline_proto::Opcode::GetFileInfo
-    pub fn get_file_info(&self, client: &HotlineClient, name: &str) -> Request<Option<FileInfo>> {
+    pub fn get_file_info(&self, client: &HotlineClient, name: &str) -> Pending<Option<FileInfo>> {
         let client = client.clone();
         let path = self.file_path.clone();
         let name = name.to_string();
-        Request::report(
+        Pending::report(
             async move { client.get_file_info(&path, &name).await },
             "failed to get info",
             |_, info| Some(info),
@@ -31,10 +31,10 @@ impl ClientSession {
     /// [`myTran_DeleteFile`] (204).
     ///
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
-    pub fn delete_file(&self, client: &HotlineClient, name: &str) -> Request<()> {
+    pub fn delete_file(&self, client: &HotlineClient, name: &str) -> Pending<()> {
         let path = self.file_path.clone();
         let name = name.to_string();
-        Request::wait({
+        Pending::wait({
             let client = client.clone();
             async move {
                 let deleted = client.delete_file(&path, &name).await;
@@ -47,7 +47,7 @@ impl ClientSession {
                 Ok(()) => session.refresh_files(&client),
                 Err(e) => {
                     session.push(format!("failed to delete {name}: {e}"), LineKind::Error);
-                    Request::ready(())
+                    Pending::ready(())
                 }
             }
         })
@@ -61,11 +61,11 @@ impl ClientSession {
         edit: FileEdit,
         name: &str,
         text: &str,
-    ) -> Request<()> {
+    ) -> Pending<()> {
         let path = self.file_path.clone();
         let label = if name.is_empty() { text } else { name }.to_string();
         let (name, text) = (name.to_string(), text.to_string());
-        Request::wait({
+        Pending::wait({
             let client = client.clone();
             async move {
                 match edit {
@@ -90,14 +90,14 @@ impl ClientSession {
                         format!("failed to {} {label}: {e}", edit.verb()),
                         LineKind::Error,
                     );
-                    Request::ready(())
+                    Pending::ready(())
                 }
             }
         })
     }
 
     /// List the current folder again.
-    fn refresh_files(&self, client: &HotlineClient) -> Request<()> {
+    fn refresh_files(&self, client: &HotlineClient) -> Pending<()> {
         Self::get_file_name_list(client, self.file_path.clone()).map(|_, _| ())
     }
 }

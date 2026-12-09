@@ -14,15 +14,15 @@ type Apply<T> = Box<dyn FnOnce(&mut ClientSession) -> Next<T> + Send>;
 /// The result of a reply: a value, or the next request of a chain.
 pub enum Next<T> {
     Done(T),
-    Then(Request<T>),
+    Then(Pending<T>),
 }
 
 /// A request whose future needs no session. Its reply then changes the
 /// session and gives a `T`.
 #[must_use]
-pub struct Request<T>(BoxFuture<'static, Apply<T>>);
+pub struct Pending<T>(BoxFuture<'static, Apply<T>>);
 
-impl<T: 'static> Request<T> {
+impl<T: 'static> Pending<T> {
     /// Wait for `future`, then apply its output to the session.
     pub(super) fn new<F, A>(future: F) -> Self
     where
@@ -82,9 +82,9 @@ impl<T: 'static> Request<T> {
     /// After this reply, run the request that `next` makes from its value.
     pub fn and_then<U: 'static>(
         self,
-        next: impl FnOnce(&mut ClientSession, T) -> Request<U> + Send + 'static,
-    ) -> Request<U> {
-        Request(Box::pin(async move {
+        next: impl FnOnce(&mut ClientSession, T) -> Pending<U> + Send + 'static,
+    ) -> Pending<U> {
+        Pending(Box::pin(async move {
             let apply = self.0.await;
             Box::new(move |session: &mut ClientSession| match apply(session) {
                 Next::Done(value) => Next::Then(next(session, value)),
@@ -97,8 +97,8 @@ impl<T: 'static> Request<T> {
     pub fn map<U: 'static>(
         self,
         f: impl FnOnce(&mut ClientSession, T) -> U + Send + 'static,
-    ) -> Request<U> {
-        Request(Box::pin(async move {
+    ) -> Pending<U> {
+        Pending(Box::pin(async move {
             let apply = self.0.await;
             Box::new(move |session: &mut ClientSession| match apply(session) {
                 Next::Done(value) => Next::Done(f(session, value)),
