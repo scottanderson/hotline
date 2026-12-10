@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use hotline_proto::text_encoding::{self, Encoding};
+use hotline_proto::text_encoding::Encoding;
 
 use crate::bell::Bell;
 use crate::config::Config;
@@ -43,8 +43,8 @@ pub struct Args {
 
     /// Text encoding of the connection, as a WHATWG label such as
     /// `macintosh` or `utf-8`. It must match the server's.
-    #[arg(long, default_value = "macintosh", value_parser = text_encoding::from_label)]
-    pub encoding: &'static Encoding,
+    #[arg(long, default_value = "macintosh", value_parser = Encoding::from_label)]
+    pub encoding: Encoding,
 
     /// Ring the terminal bell on the events of the settings file.
     #[arg(long, conflicts_with = "no_bell")]

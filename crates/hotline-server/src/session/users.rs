@@ -366,7 +366,7 @@ mod tests {
     #[tokio::test]
     async fn get_user_name_list_encodes_entries_using_the_sessions_active_encoding() {
         let session = test_session("Alice", Access::all());
-        let sjis = hotline_proto::Encoding::for_label(b"shift-jis").unwrap();
+        let sjis = hotline_proto::Encoding::from_label("shift-jis").unwrap();
         session.encoding.set(sjis);
         let state = Arc::<SharedState>::default();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"
@@ -1037,8 +1037,8 @@ mod tests {
 
     #[tokio::test]
     async fn send_instant_msg_relays_the_quote_in_the_recipients_encoding() {
-        let sjis = hotline_proto::Encoding::for_label(b"shift-jis").unwrap();
-        let utf8 = hotline_proto::Encoding::for_label(b"utf-8").unwrap();
+        let sjis = hotline_proto::Encoding::from_label("shift-jis").unwrap();
+        let utf8 = hotline_proto::Encoding::from_label("utf-8").unwrap();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}";
         let session = test_session("Alice", Access::all());
         session.encoding.set(sjis);
@@ -1316,8 +1316,8 @@ mod tests {
 
     #[tokio::test]
     async fn user_broadcast_reaches_recipients_with_different_encodings() {
-        let sjis = hotline_proto::Encoding::for_label(b"shift-jis").unwrap();
-        let utf8 = hotline_proto::Encoding::for_label(b"utf-8").unwrap();
+        let sjis = hotline_proto::Encoding::from_label("shift-jis").unwrap();
+        let utf8 = hotline_proto::Encoding::from_label("utf-8").unwrap();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}";
         let session = test_session("Alice", Access::all());
         session.encoding.set(utf8);

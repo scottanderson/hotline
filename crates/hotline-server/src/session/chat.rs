@@ -3,7 +3,6 @@
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
-use hotline_proto::text_encoding;
 use hotline_proto::transaction::Request;
 use hotline_proto::types::UserNameWithInfo;
 use hotline_proto::{Field, Received, Transaction};
@@ -69,7 +68,7 @@ impl Session {
         let text = self.cut_string(limits.chat_line, text);
         let data = self.data_bytes(tx);
         let sent = data.get(..MAX_CHAT_LINE).unwrap_or(data);
-        let relayed = text_encoding::encode(encoding, &text).len();
+        let relayed = encoding.encode(&text).len();
         if self.flood_banned(FloodEvent::Text(sent), state).await
             || self
                 .flood_banned(FloodEvent::ChatBytes(relayed), state)

@@ -1,7 +1,7 @@
 //! [`FileNameWithInfo`]: the packed `myField_FileNameWithInfo` (200) record.
 
 use crate::error::Result;
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 use crate::wire::{ArrayReader, SliceReader, VecWriter};
 
 /// The type code of a file whose upload has not finished.
@@ -34,8 +34,8 @@ impl FileNameWithInfo {
     const LEN: usize = 20;
 
     /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: &'static Encoding) -> Vec<u8> {
-        let name_bytes = text_encoding::encode(encoding, &self.name);
+    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        let name_bytes = encoding.encode(&self.name);
         VecWriter::with_capacity(name_bytes.len().saturating_add(Self::LEN))
             .bytes(&self.file_type)
             .bytes(&self.creator)
@@ -48,7 +48,7 @@ impl FileNameWithInfo {
     }
 
     /// Decode from a field's raw data.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(buf);
         let mut r = ArrayReader::new(slice.array::<{ Self::LEN }>()?);
         let file_type = r.take();
@@ -58,7 +58,7 @@ impl FileNameWithInfo {
         let _name_script = r.u16();
         let name_len = r.u16();
         r.finish();
-        let name = text_encoding::decode(encoding, slice.bytes(name_len.into())?);
+        let name = encoding.decode(slice.bytes(name_len.into())?);
         Ok(Self {
             file_type,
             creator,
@@ -81,6 +81,7 @@ impl FileNameWithInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_encoding;
 
     #[test]
     fn is_partial_upload_needs_both_codes() {

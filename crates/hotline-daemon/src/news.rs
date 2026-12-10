@@ -185,10 +185,7 @@ impl ThreadedNewsProvider for FileThreadedNewsProvider {
 /// The news tree in an openline `News` folder. A folder is a bundle, and
 /// an `HLNZ` file is a category with its text in `encoding`. A hidden
 /// item, another file, or an item that does not read is skipped.
-pub fn import_openline_news(
-    dir: &Path,
-    encoding: &'static Encoding,
-) -> std::io::Result<NewsBundle> {
+pub fn import_openline_news(dir: &Path, encoding: Encoding) -> std::io::Result<NewsBundle> {
     let mut tree = NewsBundle::default();
     import_folder(dir, &mut Vec::new(), &mut tree, encoding)?;
     Ok(tree)
@@ -198,7 +195,7 @@ fn import_folder(
     dir: &Path,
     components: &mut Vec<String>,
     tree: &mut NewsBundle,
-    encoding: &'static Encoding,
+    encoding: Encoding,
 ) -> std::io::Result<()> {
     let mut entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
     entries.sort_by_key(std::fs::DirEntry::file_name);

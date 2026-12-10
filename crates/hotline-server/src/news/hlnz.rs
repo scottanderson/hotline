@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use hotline_proto::text_encoding::{self, Encoding};
+use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types::HlDate;
 use hotline_proto::wire::{ArrayReader, SliceReader};
 use uuid::Uuid;
@@ -118,7 +118,7 @@ impl ItemBlock {
 struct Reader<'a> {
     file: &'a [u8],
     block_size: u32,
-    encoding: &'static Encoding,
+    encoding: Encoding,
     remaining: u32,
     visited_blocks: HashSet<u32>,
     article_ids: HashSet<u32>,
@@ -144,7 +144,7 @@ impl Reader<'_> {
             return Box::default();
         };
         let text = text.get(..usize::from(len)).unwrap_or(text);
-        text_encoding::decode(self.encoding, text).into()
+        self.encoding.decode(text).into()
     }
 
     /// Reads the sibling list at block `offset` and its replies. Returns
@@ -236,7 +236,7 @@ impl NewsCategory {
     /// local time in `zone`, and is stored as UTC.
     pub fn from_hlnz(
         file: &[u8],
-        encoding: &'static Encoding,
+        encoding: Encoding,
         zone: &impl chrono::TimeZone,
     ) -> Result<Self, &'static str> {
         let header = Header::decode(
@@ -281,6 +281,7 @@ impl NewsCategory {
 #[cfg(test)]
 mod tests {
     use chrono::{FixedOffset, Utc};
+    use hotline_proto::text_encoding;
     use hotline_proto::wire::{ArrayWriter, VecWriter};
 
     use super::*;

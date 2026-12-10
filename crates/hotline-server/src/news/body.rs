@@ -1,7 +1,7 @@
 //! Article bodies: a text flavor is UTF-8 in storage and the connection's
 //! encoding on the wire.
 
-use hotline_proto::text_encoding::{self, Encoding};
+use hotline_proto::text_encoding::Encoding;
 
 /// Whether `mime_type` names a text flavor.
 fn is_text(mime_type: &str) -> bool {
@@ -9,18 +9,18 @@ fn is_text(mime_type: &str) -> bool {
 }
 
 /// A body from the wire, as stored.
-pub fn body_from_wire(mime_type: &str, data: Vec<u8>, encoding: &'static Encoding) -> Box<[u8]> {
+pub fn body_from_wire(mime_type: &str, data: Vec<u8>, encoding: Encoding) -> Box<[u8]> {
     if is_text(mime_type) {
-        text_encoding::decode(encoding, &data).into_bytes().into()
+        encoding.decode(&data).into_bytes().into()
     } else {
         data.into()
     }
 }
 
 /// A stored body, as sent on the wire.
-pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: &'static Encoding) -> Vec<u8> {
+pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: Encoding) -> Vec<u8> {
     if is_text(mime_type) {
-        text_encoding::encode(encoding, &String::from_utf8_lossy(data))
+        encoding.encode(&String::from_utf8_lossy(data))
     } else {
         data.to_vec()
     }
@@ -29,6 +29,7 @@ pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: &'static Encoding) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hotline_proto::text_encoding;
 
     #[test]
     fn body_from_wire_stores_text_as_utf8() {

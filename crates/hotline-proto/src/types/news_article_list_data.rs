@@ -17,7 +17,7 @@ pub struct NewsArticleListData {
 
 impl NewsArticleListData {
     /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let mut w = VecWriter::new()
             .u32(0) // category ID, unused by the client
             .u32(self.articles.len() as u32)
@@ -31,7 +31,7 @@ impl NewsArticleListData {
     }
 
     /// Decode from a field's raw data.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut r = SliceReader::new(buf).with_encoding(encoding);
         let _category_id = r.u32()?;
         let count = r.u32()?;

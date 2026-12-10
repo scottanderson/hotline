@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use crate::numbers::encode;
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 
 use super::xor_ff;
 
@@ -30,12 +30,12 @@ pub enum FieldValue<'a> {
 
 impl FieldValue<'_> {
     /// Append the wire bytes to `out`; text fields are encoded as `encoding`.
-    pub(super) fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) {
+    pub(super) fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
         match self {
-            Self::Text(s) => text_encoding::encode_into(encoding, s, out),
+            Self::Text(s) => encoding.encode_into(s, out),
             Self::ObfuscatedText(s) => {
                 let start = out.len();
-                text_encoding::encode_into(encoding, s, out);
+                encoding.encode_into(s, out);
                 if let Some(text) = out.get_mut(start..) {
                     xor_ff(text);
                 }
@@ -48,7 +48,7 @@ impl FieldValue<'_> {
     }
 
     /// The wire bytes in a new `Vec`, as [`FieldValue::encode_into`] appends them.
-    pub(super) fn encode(&self, encoding: &'static Encoding) -> Vec<u8> {
+    pub(super) fn encode(&self, encoding: Encoding) -> Vec<u8> {
         let mut out = Vec::new();
         self.encode_into(encoding, &mut out);
         out

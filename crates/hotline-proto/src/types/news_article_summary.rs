@@ -37,7 +37,7 @@ pub struct NewsFlavor {
 
 impl NewsArticleSummary {
     /// Encode to the packed wire representation.
-    pub(crate) fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub(crate) fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let flavor_count = u16::try_from(self.flavors.len())
             .map_err(|_| ProtoError::Malformed("too many flavors".to_string()))?;
         let mut w = VecWriter::new()

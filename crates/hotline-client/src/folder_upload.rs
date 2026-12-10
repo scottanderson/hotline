@@ -18,7 +18,7 @@ pub struct FolderUpload {
     pub(crate) item_count: u32,
     /// The server's `HTXF` address, one port above the transaction port.
     pub(crate) transfer_addr: SocketAddr,
-    pub(crate) encoding: &'static Encoding,
+    pub(crate) encoding: Encoding,
 }
 
 impl FolderUpload {

@@ -1272,7 +1272,7 @@ impl SharedState {
         requester: FileRequester<'_>,
         dir: &HlPath,
         name: &str,
-        encoding: &'static Encoding,
+        encoding: Encoding,
     ) -> Vec<u8> {
         let finder_info = files.finder_info(requester, dir, name).await;
         let FinderInfo {
@@ -1434,7 +1434,7 @@ impl SharedState {
         &self,
         login: &str,
         path: &HlPath,
-        encoding: &'static Encoding,
+        encoding: Encoding,
     ) -> Result<NewsArticleListData, &'static str> {
         let articles = self
             .threaded_news_for(login)

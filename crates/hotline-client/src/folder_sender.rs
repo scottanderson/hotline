@@ -19,17 +19,13 @@ use crate::flat_file::write_flat_file;
 pub struct FolderSender {
     stream: TcpStream,
     remaining: u32,
-    encoding: &'static Encoding,
+    encoding: Encoding,
     /// The server sends Next File before the next item header.
     action_due: bool,
 }
 
 impl FolderSender {
-    pub(crate) const fn new(
-        stream: TcpStream,
-        remaining: u32,
-        encoding: &'static Encoding,
-    ) -> Self {
+    pub(crate) const fn new(stream: TcpStream, remaining: u32, encoding: Encoding) -> Self {
         Self {
             stream,
             remaining,

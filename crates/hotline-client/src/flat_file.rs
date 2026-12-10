@@ -20,7 +20,7 @@ pub(crate) async fn read_flat_file<R, D, F>(
     stream: &mut R,
     data: &mut D,
     rsrc: &mut F,
-    encoding: &'static Encoding,
+    encoding: Encoding,
 ) -> Result<ReceivedFile>
 where
     R: AsyncRead + Unpin,

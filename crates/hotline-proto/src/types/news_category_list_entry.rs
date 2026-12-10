@@ -1,7 +1,7 @@
 use num_enum::{FromPrimitive, IntoPrimitive};
 
 use crate::error::{ProtoError, Result};
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 use crate::wire::{SliceReader, VecWriter};
 
 /// The item type in a [`myField_NewsCatListData15`] (323) entry.
@@ -59,7 +59,7 @@ pub enum NewsCategoryListEntry {
 
 impl NewsCategoryListEntry {
     /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         Ok(match self {
             Self::Bundle { count, name } => VecWriter::new()
                 .u16(NewsItemType::Bundle.into())
@@ -89,21 +89,18 @@ impl NewsCategoryListEntry {
     /// then the name, cut to 255 bytes.
     ///
     /// [`myField_NewsCatListData`]: crate::FieldId::NewsCatListData
-    pub fn encode_old(&self, encoding: &'static Encoding) -> Vec<u8> {
+    pub fn encode_old(&self, encoding: Encoding) -> Vec<u8> {
         let (kind, name) = match self {
             Self::Bundle { name, .. } => (OldNewsItemType::Bundle, name),
             Self::Category { name, .. } => (OldNewsItemType::Category, name),
         };
         let mut out = vec![u8::from(kind)];
-        out.extend(text_encoding::encode(
-            encoding,
-            text_encoding::cut(encoding, name, 255),
-        ));
+        out.extend(encoding.encode(encoding.cut(name, 255)));
         out
     }
 
     /// Decode from a field's raw data.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut r = SliceReader::new(buf);
         let kind = r.u16()?;
         let count = r.u16()?;
@@ -136,7 +133,7 @@ impl NewsCategoryListEntry {
     /// or a category (10).
     ///
     /// [`myField_NewsCatListData`]: crate::FieldId::NewsCatListData
-    pub fn decode_old(buf: &[u8], encoding: &'static Encoding) -> Result<Option<Self>> {
+    pub fn decode_old(buf: &[u8], encoding: Encoding) -> Result<Option<Self>> {
         let (&kind, name) = buf
             .split_first()
             .filter(|(_, name)| !name.is_empty())
@@ -144,7 +141,7 @@ impl NewsCategoryListEntry {
                 needed: 2,
                 available: buf.len(),
             })?;
-        let name = text_encoding::decode(encoding, name.get(..255).unwrap_or(name)).into();
+        let name = encoding.decode(name.get(..255).unwrap_or(name)).into();
         Ok(match OldNewsItemType::from(kind) {
             OldNewsItemType::Bundle => Some(Self::Bundle { count: 0, name }),
             OldNewsItemType::Category => Some(Self::Category {

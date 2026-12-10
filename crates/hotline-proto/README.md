@@ -33,7 +33,7 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 - `Transaction` does not store the two length fields or the field
   count. `encode` calculates them. `TransactionHeader` is the 20-byte
   prefix, which a streaming decoder reads before the body.
-- Every text conversion takes the connection's `&'static Encoding`.
+- Every text conversion takes the connection's `Encoding`.
   The default is Mac OS Roman.
 
 ## The other crates

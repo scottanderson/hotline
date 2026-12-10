@@ -352,7 +352,7 @@ impl ClientSession {
                     title: article.title,
                     poster: article.poster,
                     date: article.date.unwrap_or(date),
-                    text: text_encoding::decode(session.encoding.get(), &article.data),
+                    text: session.encoding.get().decode(&article.data),
                 })
             },
         )

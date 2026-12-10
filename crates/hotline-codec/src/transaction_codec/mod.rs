@@ -101,7 +101,7 @@ impl TransactionCodec<Server> {
 
 impl<R: Role> TransactionCodec<R> {
     /// This codec's active text encoding.
-    fn encoding(&self) -> &'static Encoding {
+    fn encoding(&self) -> Encoding {
         self.encoding.get()
     }
 }
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn changing_the_encoding_handle_affects_the_very_next_decode_and_encode() {
-        let sjis = hotline_proto::Encoding::for_label(b"shift-jis").unwrap();
+        let sjis = hotline_proto::Encoding::from_label("shift-jis").unwrap();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"
 
         let handle = EncodingHandle::default();

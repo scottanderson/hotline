@@ -48,7 +48,7 @@ impl FolderItemHeader {
 
     /// Encode the full wire form: `size(2) | is_folder(2) | path`,
     /// `size` covering everything after itself.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let path_bytes = self.path.encode(encoding)?;
         let body_len = path_bytes.len().saturating_add(Self::LEN);
         let w = VecWriter::with_capacity(body_len.saturating_add(2))
@@ -60,7 +60,7 @@ impl FolderItemHeader {
 
     /// Decode `is_folder(2) | path` from `body`, the bytes already read
     /// past the wire form's own leading `size` field.
-    pub fn decode_body(body: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode_body(body: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(body);
         let mut r = ArrayReader::new(slice.array::<{ Self::LEN }>()?);
         let is_folder = r.u16() & 1 != 0;

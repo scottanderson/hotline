@@ -81,7 +81,7 @@ impl Bookmark {
 
     /// The server and the login of the bookmark, with `encoding`. `None`
     /// when [`parse_address`] refuses the address.
-    pub fn target(&self, encoding: &'static Encoding) -> Option<Target> {
+    pub fn target(&self, encoding: Encoding) -> Option<Target> {
         let (host, port) = parse_address(&self.address)?;
         Some(Target {
             name: Some(self.name().into()),
@@ -156,7 +156,7 @@ impl Config {
     }
 
     /// The server of the first bookmark with the name in `auto_connect`.
-    pub fn auto_connect(&self, encoding: &'static Encoding) -> Option<Target> {
+    pub fn auto_connect(&self, encoding: Encoding) -> Option<Target> {
         let name = self.auto_connect.as_deref()?;
         self.bookmarks
             .iter()

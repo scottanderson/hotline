@@ -14,7 +14,7 @@ use std::borrow::Cow;
 
 use crate::error::{ProtoError, Result};
 use crate::numbers::decode as decode_number;
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 use crate::wire::{ArrayReader, ArrayWriter, Placeholder};
 
 mod field_list;
@@ -34,7 +34,7 @@ pub struct Built<'a>(FieldValue<'a>);
 #[derive(Clone, PartialEq, Eq)]
 pub struct Received {
     bytes: Vec<u8>,
-    encoding: &'static Encoding,
+    encoding: Encoding,
 }
 
 impl std::fmt::Debug for Received {
@@ -127,7 +127,7 @@ impl<'a> Field<Built<'a>> {
     /// Fails if the encoded value is longer than 65535 bytes (the length
     /// prefix is a `u16`), reachable with attacker-controlled input. On
     /// `Err`, `out` keeps its length from before the call.
-    pub fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) -> Result<()> {
+    pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
         let data_start = out.len();
@@ -149,14 +149,14 @@ impl<'a> Field<Built<'a>> {
     }
 
     /// The bytes that [`Field::encode_into`] appends, in a new `Vec`.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         self.encode_into(encoding, &mut out)?;
         Ok(out)
     }
 
     /// This field as a peer reads it after [`Field::encode`] with `encoding`.
-    pub fn received(&self, encoding: &'static Encoding) -> Field<Received> {
+    pub fn received(&self, encoding: Encoding) -> Field<Received> {
         Field {
             id: self.id,
             state: Received {
@@ -169,7 +169,7 @@ impl<'a> Field<Built<'a>> {
 
 impl Field<Received> {
     /// The encoding of the connection that read this field.
-    pub const fn encoding(&self) -> &'static Encoding {
+    pub const fn encoding(&self) -> Encoding {
         self.state.encoding
     }
 
@@ -177,7 +177,7 @@ impl Field<Received> {
     pub fn as_deobfuscated_string(&self) -> String {
         let mut bytes = self.state.bytes.to_vec();
         xor_ff(&mut bytes);
-        text_encoding::decode(self.encoding(), &bytes)
+        self.encoding().decode(&bytes)
     }
 
     /// Interpret this field's data as `u16`: the low 16 bits of
@@ -207,7 +207,7 @@ impl Field<Received> {
     /// communicated out of band from the field itself (see
     /// `hotline_codec::TransactionCodec`).
     pub fn as_string(&self) -> String {
-        text_encoding::decode(self.encoding(), &self.state.bytes)
+        self.encoding().decode(&self.state.bytes)
     }
 
     /// [`Field::as_string`] plus the byte length of the text on the wire.
@@ -227,7 +227,7 @@ impl Field<Received> {
 
     /// Decode one field from the front of `buf`, returning the field and
     /// the number of bytes consumed.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<(Self, usize)> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<(Self, usize)> {
         let prefix: [u8; PREFIX_LEN] = buf
             .get(..PREFIX_LEN)
             .map(TryInto::try_into)
@@ -271,6 +271,7 @@ fn xor_ff(bytes: &mut [u8]) {
 mod tests {
     use super::*;
     use crate::field::id::FieldId;
+    use crate::text_encoding;
 
     #[test]
     fn field_round_trips() {

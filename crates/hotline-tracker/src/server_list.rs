@@ -74,7 +74,7 @@ pub struct ServerList {
 /// chunks of server entries.
 ///
 /// A tracker splits its list into chunks of at most 8192 bytes.
-pub fn decode_server_list(buf: &[u8], encoding: &'static Encoding) -> Result<ServerList> {
+pub fn decode_server_list(buf: &[u8], encoding: Encoding) -> Result<ServerList> {
     decode_reply_header(buf)?;
 
     let mut offset = REPLY_HEADER_LEN;

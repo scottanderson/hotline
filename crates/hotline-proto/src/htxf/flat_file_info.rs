@@ -1,6 +1,6 @@
 //! [`FlatFileInfo`]: the `INFO` fork of a flattened file object.
 
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 use crate::types::HlDate;
 use crate::wire::{ArrayReader, VecWriter};
 
@@ -54,10 +54,9 @@ impl FlatFileInfo {
     pub const MAX_COMMENT_LEN: usize = 255;
 
     /// Encode as `INFO` fork data.
-    pub fn encode(&self, encoding: &'static Encoding) -> Vec<u8> {
-        let name = text_encoding::encode_truncated(encoding, &self.name, Self::MAX_NAME_LEN);
-        let comment =
-            text_encoding::encode_truncated(encoding, &self.comment, Self::MAX_COMMENT_LEN);
+    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        let name = encoding.encode_truncated(&self.name, Self::MAX_NAME_LEN);
+        let comment = encoding.encode_truncated(&self.comment, Self::MAX_COMMENT_LEN);
         VecWriter::with_capacity(
             name.len()
                 .saturating_add(comment.len())
@@ -82,7 +81,7 @@ impl FlatFileInfo {
     /// Decode `INFO` fork data. Reads at most [`Self::MAX_LEN`] bytes, and
     /// a missing byte reads as zero. The comment needs its size field
     /// before the end of `buf`, and stops at the end of `buf`.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Self {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Self {
         let buf = buf.get(..Self::MAX_LEN).unwrap_or(buf);
         let len = buf.len();
         // Two more bytes so a comment size at the last byte reads in full.
@@ -127,8 +126,8 @@ impl FlatFileInfo {
             platform_flags,
             created,
             modified,
-            name: text_encoding::decode(encoding, name),
-            comment: text_encoding::decode(encoding, comment),
+            name: encoding.decode(name),
+            comment: encoding.decode(comment),
         }
     }
 }

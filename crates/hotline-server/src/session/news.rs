@@ -3,7 +3,6 @@
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
-use hotline_proto::text_encoding;
 use hotline_proto::transaction::Request;
 use hotline_proto::types::HlPath;
 use hotline_proto::{Field, Received, Transaction};
@@ -33,11 +32,9 @@ impl Session {
             let reason = "You are not allowed to read news from the message board.";
             Err(reason)?;
         }
-        let news = text_encoding::encode_truncated(
-            self.encoding(),
-            &state.news().await,
-            MAX_FLAT_NEWS_LEN,
-        );
+        let news = self
+            .encoding()
+            .encode_truncated(&state.news().await, MAX_FLAT_NEWS_LEN);
         Ok(vec![tx.reply(vec![Field::bytes(FieldId::Data, news)])])
     }
 
@@ -315,6 +312,7 @@ mod tests {
     use super::*;
     use crate::state::RecipientMessage;
     use hotline_proto::opcode::TransactionType;
+    use hotline_proto::text_encoding;
 
     use crate::session::test_support::*;
 
@@ -679,7 +677,7 @@ mod tests {
     #[tokio::test]
     async fn post_news_art_stores_text_as_utf8_and_sends_it_in_each_encoding() {
         let encoding = text_encoding::DEFAULT;
-        let utf8 = text_encoding::Encoding::for_label(b"utf-8").unwrap();
+        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
         let state = Arc::<SharedState>::default();
         let roman = test_session("Alice", Access::all());
         let unicode = test_session("Bob", Access::all());
@@ -736,7 +734,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_msgs_cuts_a_utf8_board_at_a_whole_character() {
-        let utf8 = text_encoding::Encoding::for_label(b"utf-8").unwrap();
+        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
         let session = test_session("Alice", Access::all());
         session.encoding.set(utf8);
         let state = Arc::<SharedState>::default();

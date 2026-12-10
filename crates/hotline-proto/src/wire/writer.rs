@@ -64,10 +64,7 @@ impl<S: Storage, E> Writer<S, E> {
 impl<S: Storage> Writer<S, NoEncoding> {
     /// Attach the text encoding `pstring` writes with for the rest of
     /// this builder's chain.
-    pub fn with_encoding(
-        self,
-        encoding: &'static text_encoding::Encoding,
-    ) -> Writer<S, WithEncoding> {
+    pub fn with_encoding(self, encoding: text_encoding::Encoding) -> Writer<S, WithEncoding> {
         Writer {
             storage: self.storage,
             encoding: WithEncoding(encoding),
@@ -81,7 +78,7 @@ impl<S: Storage> Writer<S, WithEncoding> {
     /// attached. Fails if the encoded bytes are longer than 255 bytes.
     pub fn pstring(self, s: &str) -> Result<Self, PStringTooLong> {
         let encoding = self.encoding.0;
-        let bytes = text_encoding::encode(encoding, s);
+        let bytes = encoding.encode(s);
         let len = bytes.len();
         let len = u8::try_from(len).map_err(|_| PStringTooLong { len })?;
         Ok(self.u8(len).bytes(&bytes))

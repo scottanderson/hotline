@@ -122,7 +122,7 @@ impl<'a, K: Kind> Transaction<Built<'a>, K> {
     /// Fails if `fields.len()` or any field's data exceeds a `u16`
     /// (65535), reachable with attacker-controlled input. On `Err`, `out`
     /// keeps its length from before the call.
-    pub fn encode_into(&self, encoding: &'static Encoding, out: &mut Vec<u8>) -> Result<()> {
+    pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
         let body_start = out.len();
@@ -157,7 +157,7 @@ impl<'a, K: Kind> Transaction<Built<'a>, K> {
     }
 
     /// The bytes that [`Transaction::encode_into`] appends, in a new `Vec`.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         self.encode_into(encoding, &mut out)?;
         Ok(out)
@@ -165,7 +165,7 @@ impl<'a, K: Kind> Transaction<Built<'a>, K> {
 
     /// This transaction as a peer reads it after [`Transaction::encode`]
     /// with `encoding`.
-    pub fn received(&self, encoding: &'static Encoding) -> Transaction<Received, K> {
+    pub fn received(&self, encoding: Encoding) -> Transaction<Received, K> {
         Transaction {
             r#type: self.r#type,
             id: self.id,
@@ -464,7 +464,7 @@ impl<K: Kind> Transaction<Received, K> {
 impl Transaction<Received> {
     /// Decode a complete, single-part transaction (prefix + body) from
     /// one contiguous buffer.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let prefix: &[u8; TransactionHeader::LEN] = buf
             .get(..TransactionHeader::LEN)
             .map(TryInto::try_into)

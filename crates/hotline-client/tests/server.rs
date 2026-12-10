@@ -115,7 +115,7 @@ async fn user_id(client: &HotlineClient, nick: &str) -> u16 {
 
 #[tokio::test]
 async fn a_server_in_utf8_counts_a_nick_in_characters() {
-    let utf8 = hotline_proto::text_encoding::from_label("utf-8").unwrap();
+    let utf8 = hotline_proto::text_encoding::Encoding::from_label("utf-8").unwrap();
     let config = ServerConfig {
         encoding: utf8,
         ..ServerConfig::default()

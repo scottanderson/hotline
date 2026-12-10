@@ -28,8 +28,8 @@ pub struct Args {
 
     /// Text encoding of every connection, as a WHATWG label such as
     /// `macintosh` or `utf-8`.
-    #[arg(long, default_value = "macintosh", value_parser = text_encoding::from_label)]
-    pub encoding: &'static Encoding,
+    #[arg(long, default_value = "macintosh", value_parser = Encoding::from_label)]
+    pub encoding: Encoding,
 
     /// Agreement text shown to clients on login (empty disables it).
     #[arg(long, default_value = "Hotline")]
@@ -157,7 +157,7 @@ impl Args {
     /// The agreement text with CR line endings, cut to 64K in `encoding`.
     pub fn agreement(&self) -> Box<str> {
         let text = text_encoding::to_wire_lines(&self.agreement);
-        text_encoding::cut(self.encoding, &text, MAX_AGREEMENT).into()
+        self.encoding.cut(&text, MAX_AGREEMENT).into()
     }
 
     /// The log level that `-v` and `-q` set, with INFO as the default.

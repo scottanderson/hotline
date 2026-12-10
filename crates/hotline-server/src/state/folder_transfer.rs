@@ -13,5 +13,5 @@ pub struct FolderTransfer {
     /// Upload: the item count the client declared. Download: `items.len()`.
     pub item_count: u32,
     /// The control connection's text encoding, for each item's path.
-    pub encoding: &'static Encoding,
+    pub encoding: Encoding,
 }

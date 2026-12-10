@@ -23,14 +23,14 @@ const MAX_REPLY_LEN: usize = 4 * 1024 * 1024;
 ///
 /// A tracker doesn't close after sending, so this reads until the list
 /// is complete.
-pub async fn query(address: &str, encoding: &'static Encoding) -> anyhow::Result<ServerList> {
+pub async fn query(address: &str, encoding: Encoding) -> anyhow::Result<ServerList> {
     query_until(address, encoding, REPLY_TIMEOUT).await
 }
 
 /// [`query`], with the stall deadline spelled out.
 async fn query_until(
     address: &str,
-    encoding: &'static Encoding,
+    encoding: Encoding,
     reply_timeout: Duration,
 ) -> anyhow::Result<ServerList> {
     let address = with_default_port(address, TCP_PORT);

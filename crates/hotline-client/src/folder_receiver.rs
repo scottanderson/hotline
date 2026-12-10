@@ -20,15 +20,11 @@ use crate::flat_file::read_flat_file;
 pub struct FolderReceiver<S = TcpStream> {
     stream: Option<S>,
     remaining: u32,
-    encoding: &'static Encoding,
+    encoding: Encoding,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> FolderReceiver<S> {
-    pub(crate) const fn new(
-        stream: Option<S>,
-        remaining: u32,
-        encoding: &'static Encoding,
-    ) -> Self {
+    pub(crate) const fn new(stream: Option<S>, remaining: u32, encoding: Encoding) -> Self {
         Self {
             stream,
             remaining,

@@ -28,7 +28,7 @@ impl<'a> SliceReader<'a> {
     /// Attach the text encoding that [`SliceReader::pstring`] decodes with.
     pub const fn with_encoding(
         self,
-        encoding: &'static text_encoding::Encoding,
+        encoding: text_encoding::Encoding,
     ) -> SliceReader<'a, WithEncoding> {
         SliceReader {
             buf: self.buf,
@@ -90,7 +90,7 @@ impl SliceReader<'_, WithEncoding> {
     pub fn pstring(&mut self) -> Result<String> {
         let len = self.u8()?;
         let bytes = self.bytes(usize::from(len))?;
-        Ok(text_encoding::decode(self.encoding.0, bytes))
+        Ok(self.encoding.0.decode(bytes))
     }
 }
 

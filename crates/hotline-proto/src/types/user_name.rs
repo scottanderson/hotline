@@ -1,7 +1,7 @@
 //! [`UserNameWithInfo`]: the packed `myField_UserNameWithInfo` (300) record.
 
 use crate::error::Result;
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 use crate::types::UserFlags;
 use crate::wire::{ArrayReader, SliceReader, VecWriter};
 
@@ -27,8 +27,8 @@ impl UserNameWithInfo {
     const LEN: usize = 8;
 
     /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: &'static Encoding) -> Vec<u8> {
-        let name_bytes = text_encoding::encode(encoding, &self.name);
+    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        let name_bytes = encoding.encode(&self.name);
         VecWriter::with_capacity(name_bytes.len().saturating_add(Self::LEN))
             .u16(self.user_id)
             .u16(self.icon)
@@ -39,7 +39,7 @@ impl UserNameWithInfo {
     }
 
     /// Decode from a field's raw data.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(buf);
         let mut r = ArrayReader::new(slice.array::<{ Self::LEN }>()?);
         let user_id = r.u16();
@@ -47,7 +47,7 @@ impl UserNameWithInfo {
         let flags = r.u16();
         let name_len = r.u16();
         r.finish();
-        let name = text_encoding::decode(encoding, slice.bytes(name_len.into())?);
+        let name = encoding.decode(slice.bytes(name_len.into())?);
         Ok(Self {
             user_id,
             icon,
@@ -60,6 +60,7 @@ impl UserNameWithInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_encoding;
     use crate::types::UserFlags;
 
     #[test]

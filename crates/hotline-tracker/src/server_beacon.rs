@@ -27,7 +27,7 @@ pub struct ServerBeacon {
 impl ServerBeacon {
     /// Encode the UDP payload sent to the tracker. Fails if any of
     /// `name`/`description`/`password` is longer than 255 bytes.
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         Ok(VecWriter::new()
             .u16(TYPE_ADD)
             .u16(self.port)

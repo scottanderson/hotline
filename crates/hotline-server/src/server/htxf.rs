@@ -353,7 +353,7 @@ struct ResourceSink<'a> {
 async fn receive_flat_file(
     stream: &mut (impl AsyncRead + Unpin),
     out: &mut (impl AsyncWrite + Unpin),
-    encoding: &'static Encoding,
+    encoding: Encoding,
     resource: ResourceSink<'_>,
 ) -> Result<Option<FlatFileInfo>> {
     let mut prefix = [0u8; htxf::FLAT_FILE_PREFIX_LEN];
@@ -423,6 +423,7 @@ async fn send_folder(
         encoding,
         ..
     } = folder;
+    let encoding = *encoding;
     let TransferTarget { dir, name, .. } = target;
     let store = &*target.store;
     let requester = target.requester();
@@ -502,6 +503,7 @@ async fn receive_folder(
         encoding,
         ..
     } = folder;
+    let encoding = *encoding;
     let TransferTarget { dir, name, .. } = target;
     let store = &*target.store;
     let requester = target.requester();
@@ -541,7 +543,7 @@ async fn receive_folder_item(
     dir: &HlPath,
     name: &str,
     is_folder: bool,
-    encoding: &'static Encoding,
+    encoding: Encoding,
     state: &SharedState,
 ) -> Result<bool> {
     let Some(resume_offset) = state

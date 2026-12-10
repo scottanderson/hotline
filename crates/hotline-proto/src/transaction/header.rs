@@ -81,11 +81,7 @@ impl TransactionHeader {
     /// followed by the fields, either one part's own bytes or several
     /// parts reassembled.
     /// Text fields keep `encoding`.
-    pub fn finish_decode(
-        self,
-        body: &[u8],
-        encoding: &'static Encoding,
-    ) -> Result<Transaction<Received>> {
+    pub fn finish_decode(self, body: &[u8], encoding: Encoding) -> Result<Transaction<Received>> {
         let fields = FieldList::decode(body, encoding)?;
         Ok(Transaction {
             r#type: TransactionType::from(&self),

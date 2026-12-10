@@ -21,7 +21,7 @@ use hotline_codec::{CodecError, Server, TransactionCodec};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::opcode::Opcode;
-use hotline_proto::text_encoding::{self, Encoding, EncodingHandle};
+use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::transaction::Request;
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
 use hotline_proto::{ClientHandshake, Field, Received, ServerHandshake, Transaction};
@@ -1039,13 +1039,13 @@ impl Session {
     }
 
     /// This connection's active text encoding.
-    pub(super) fn encoding(&self) -> &'static Encoding {
+    pub(super) fn encoding(&self) -> Encoding {
         self.encoding.get()
     }
 
     /// `text` cut to `max_len` bytes at a whole character, or whole for `None`.
     pub(super) fn cut_text<'a>(&self, max_len: Option<usize>, text: &'a str) -> &'a str {
-        max_len.map_or(text, |len| text_encoding::cut(self.encoding(), text, len))
+        max_len.map_or(text, |len| self.encoding().cut(text, len))
     }
 
     /// `text` cut in place, as [`Self::cut_text`] cuts it.
@@ -2173,7 +2173,7 @@ mod tests {
         session.login = "guest".into();
         let state = Arc::<SharedState>::default();
 
-        let utf8 = Encoding::for_label(b"utf-8").unwrap();
+        let utf8 = Encoding::from_label("utf-8").unwrap();
         session.encoding.set(utf8);
         let sent = "a\u{202e}b\u{200b}c\u{2028}d\u{2029}e\u{378}f\u{f8ff}";
         let fields = vec![Field::string(FieldId::UserName, sent)];

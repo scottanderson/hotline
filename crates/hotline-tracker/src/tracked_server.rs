@@ -1,4 +1,4 @@
-use hotline_proto::text_encoding::{self, Encoding};
+use hotline_proto::text_encoding::Encoding;
 use hotline_proto::wire::ArrayReader;
 
 use crate::{Result, TrackerError};
@@ -20,7 +20,7 @@ pub struct TrackedServer {
 
 /// Read a Pascal-style (1-byte length prefix) string starting at `offset`,
 /// returning it along with the offset just past it.
-fn read_pstring(buf: &[u8], offset: usize, encoding: &'static Encoding) -> Result<(String, usize)> {
+fn read_pstring(buf: &[u8], offset: usize, encoding: Encoding) -> Result<(String, usize)> {
     let len = *buf.get(offset).ok_or(TrackerError::UnexpectedEof {
         needed: offset.saturating_add(1),
         available: buf.len(),
@@ -28,7 +28,7 @@ fn read_pstring(buf: &[u8], offset: usize, encoding: &'static Encoding) -> Resul
     let start = offset.saturating_add(1);
     let end = start.saturating_add(len);
     buf.get(start..end)
-        .map(|bytes| (text_encoding::decode(encoding, bytes), end))
+        .map(|bytes| (encoding.decode(bytes), end))
         .ok_or(TrackerError::UnexpectedEof {
             needed: end,
             available: buf.len(),
@@ -38,7 +38,7 @@ fn read_pstring(buf: &[u8], offset: usize, encoding: &'static Encoding) -> Resul
 impl TrackedServer {
     /// Decode one entry from a tracker server-list reply, returning the
     /// entry and bytes consumed.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<(Self, usize)> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<(Self, usize)> {
         // ip(4) port(2) users(2) reserved(2) name_len(1) name desc_len(1) desc
         const PREFIX_LEN: usize = 10;
         let prefix: [u8; PREFIX_LEN] = buf
@@ -74,6 +74,7 @@ impl TrackedServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hotline_proto::text_encoding;
     use hotline_proto::wire::VecWriter;
 
     #[test]

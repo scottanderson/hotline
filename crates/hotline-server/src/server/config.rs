@@ -43,7 +43,7 @@ pub struct ServerConfig {
     /// Time from accept to a completed login before the connection closes.
     pub login_timeout: Duration,
     /// Text encoding of every connection.
-    pub encoding: &'static Encoding,
+    pub encoding: Encoding,
 }
 
 impl Default for ServerConfig {

@@ -15,7 +15,7 @@ pub struct FileTransfer {
     /// [`myField_FileXferOptions`]: hotline_proto::FieldId::FileXferOptions
     pub raw: bool,
     /// The control connection's text encoding, for an uploaded `INFO` fork.
-    pub encoding: &'static Encoding,
+    pub encoding: Encoding,
     /// Download: the `INFO` fork data. Empty for an upload or a raw download.
     pub info: Vec<u8>,
     /// Download: the byte length of the resource fork.

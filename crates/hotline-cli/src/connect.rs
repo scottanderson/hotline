@@ -19,7 +19,7 @@ pub struct Target {
     pub login: String,
     pub password: String,
     /// The text encoding of the connection.
-    pub encoding: &'static Encoding,
+    pub encoding: Encoding,
 }
 
 /// The host and the port of `address`, `host` or `host:port`, with

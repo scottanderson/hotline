@@ -155,7 +155,7 @@ async fn run(
     terminal: &mut DefaultTerminal,
     session: &mut ClientSession,
     start: Option<Target>,
-    encoding: &'static Encoding,
+    encoding: Encoding,
     bell: Bell,
     file: &mut ConfigFile,
 ) -> anyhow::Result<()> {

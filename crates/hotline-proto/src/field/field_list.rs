@@ -59,7 +59,7 @@ impl<'a> FieldList<Built<'a>> {
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
     pub fn encode_into(
         fields: &[Field<Built<'a>>],
-        encoding: &'static Encoding,
+        encoding: Encoding,
         out: &mut Vec<u8>,
     ) -> Result<()> {
         let count = fields.len();
@@ -79,21 +79,21 @@ impl<'a> FieldList<Built<'a>> {
     }
 
     /// The bytes that [`FieldList::encode_into`] appends, in a new `Vec`.
-    pub fn encode(fields: &[Field<Built<'a>>], encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(fields: &[Field<Built<'a>>], encoding: Encoding) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         Self::encode_into(fields, encoding, &mut out)?;
         Ok(out)
     }
 
     /// This list as a peer reads it after [`FieldList::encode`] with `encoding`.
-    pub fn received(&self, encoding: &'static Encoding) -> FieldList<Received> {
+    pub fn received(&self, encoding: Encoding) -> FieldList<Received> {
         FieldList(self.0.iter().map(|f| f.received(encoding)).collect())
     }
 }
 
 impl FieldList<Received> {
     /// Decode the `count`-prefixed field list [`FieldList::encode`] produces.
-    pub fn decode(body: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(body: &[u8], encoding: Encoding) -> Result<Self> {
         let prefix: [u8; Self::COUNT_LEN] = body
             .get(..Self::COUNT_LEN)
             .map(TryInto::try_into)

@@ -1,7 +1,7 @@
 //! [`HlPath`]: a file/news path field.
 
 use crate::error::{ProtoError, Result};
-use crate::text_encoding::{self, Encoding};
+use crate::text_encoding::Encoding;
 use crate::wire::{SliceReader, VecWriter};
 
 /// A file/news path: a sequence of directory-level names from root to leaf.
@@ -44,7 +44,7 @@ impl HlPath {
     ///
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
-    pub fn encode(&self, encoding: &'static Encoding) -> Result<Vec<u8>> {
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let mut w = VecWriter::new()
             .u16(self.components.len() as u16)
             .with_encoding(encoding);
@@ -55,7 +55,7 @@ impl HlPath {
     }
 
     /// Decode a path from a field's raw data.
-    pub fn decode(buf: &[u8], encoding: &'static Encoding) -> Result<Self> {
+    pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut r = SliceReader::new(buf);
         let levels = usize::from(r.u16()?);
         if levels > Self::MAX_COMPONENTS {
@@ -68,7 +68,7 @@ impl HlPath {
         for _ in 0..levels {
             // 2 reserved bytes, then a 1-byte length prefix (pstring-style).
             let [_, _, name_len] = r.array()?;
-            components.push(text_encoding::decode(encoding, r.bytes(name_len.into())?));
+            components.push(encoding.decode(r.bytes(name_len.into())?));
         }
         Ok(Self { components })
     }
@@ -77,6 +77,7 @@ impl HlPath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_encoding;
 
     #[test]
     fn path_round_trips() {

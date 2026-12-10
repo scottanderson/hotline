@@ -24,7 +24,7 @@ pub struct FileDownload {
     /// The server's `HTXF` address, one port above the transaction port.
     pub(crate) transfer_addr: SocketAddr,
     /// The connection's text encoding, for the `INFO` fork's name and comment.
-    pub(crate) encoding: &'static Encoding,
+    pub(crate) encoding: Encoding,
 }
 
 /// What [`FileDownload::receive_forks`] read.
