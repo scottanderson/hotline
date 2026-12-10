@@ -660,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn len2_includes_the_count_field_itself() {
+    fn data_size_includes_the_count_field_itself() {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(Opcode::ChatSend, vec![Field::string(FieldId::Data, "hi")]);
         let bytes = tx.encode(encoding).unwrap();

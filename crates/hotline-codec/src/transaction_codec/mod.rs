@@ -601,7 +601,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_zero_len_with_a_non_zero_len2() {
+    fn rejects_a_zero_total_size_with_a_non_zero_data_size() {
         let mut buf = encode_prefix_with_sizes(0, 16);
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
@@ -610,7 +610,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_zero_len2() {
+    fn rejects_a_zero_data_size() {
         let mut buf = encode_prefix_with_sizes(16, 0);
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
