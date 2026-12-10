@@ -121,6 +121,12 @@ class AreaMatchesFiles(CommitRule):
             if others:
                 return f"Area '{area}' cannot change {others[0]}"
             return None
+        if area == "workspace":
+            areas = {crate_of(f)[0] for f in files} - {None}
+            areas |= {own for own, owns in OWN.items() if any(map(owns, files))}
+            if len(areas) < 2 and not WORKSPACE & set(files):
+                return "Area 'workspace' is for a change to more than one area or the workspace files"
+            return None
         crates = {}
         for path in files:
             crate, rest = crate_of(path)
@@ -131,10 +137,6 @@ class AreaMatchesFiles(CommitRule):
         if area == "htxf":
             if len(crates) < 2:
                 return "Area 'htxf' is for a change to more than one crate"
-            return None
-        if area == "workspace":
-            if len(crates) < 2 and not WORKSPACE & set(files):
-                return "Area 'workspace' is for a change to more than one crate or the workspace files"
             return None
         crate, _, module = area.partition("/")
         if crate not in crates:
