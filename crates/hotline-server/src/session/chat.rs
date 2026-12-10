@@ -3,7 +3,7 @@
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::UserNameWithInfo;
-use hotline_proto::{Field, Opcode, Received, Request, Transaction};
+use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use crate::account::AccessExtra;
 use crate::console::{ChatCommandActor, ConsoleReply};
@@ -23,7 +23,7 @@ impl Session {
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     pub(super) async fn on_chat_send(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
         config: &ServerConfig,
     ) -> Reply {
@@ -34,7 +34,7 @@ impl Session {
         if !self.access.contains(Access::SEND_CHAT) {
             let reason = "You are not allowed to participate in chat.";
             // Sent only to the denied client; `myTran_ChatSend` (105) gets no reply.
-            return Ok(vec![Transaction::from(Transaction::request(
+            return Ok(vec![Outgoing::from(Transaction::request(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::ChatOptions, 1),
@@ -103,7 +103,7 @@ impl Session {
         chat_id: Option<u32>,
         state: &SharedState,
         config: &ServerConfig,
-    ) -> Vec<Transaction> {
+    ) -> Vec<Outgoing> {
         if line.is_empty() {
             return Vec::new();
         }
@@ -127,7 +127,7 @@ impl Session {
                 }
                 vec![Transaction::request(Opcode::ChatMsg, fields).into()]
             }
-            ConsoleReply::Message(text) => vec![Transaction::from(Transaction::request(
+            ConsoleReply::Message(text) => vec![Outgoing::from(Transaction::request(
                 Opcode::ServerMsg,
                 vec![
                     Field::u16(FieldId::UserID, self.user_id),
@@ -144,7 +144,7 @@ impl Session {
     /// [`myTran_InviteNewChat`]: hotline_proto::Opcode::InviteNewChat
     pub(super) async fn on_invite_new_chat(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if self.flood_banned(FloodEvent::Message, state).await {
@@ -185,13 +185,13 @@ impl Session {
                 )
                 .await;
         }
-        replies.push(tx.reply(vec![
+        replies.push(Outgoing::from(tx.reply(vec![
             Field::u32(FieldId::ChatID, chat_id),
             Field::u16(FieldId::UserID, self.user_id),
             Field::u16(FieldId::UserIconID, icon),
             Field::u16(FieldId::UserFlags, self.user_flags().bits()),
             Field::string(FieldId::UserName, self.name.to_string()),
-        ]));
+        ])));
         Ok(replies)
     }
 
@@ -201,7 +201,7 @@ impl Session {
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
     pub(super) async fn on_invite_to_chat(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         chat_request_replies(self.try_invite_to_chat(tx, state).await, state)
@@ -211,7 +211,7 @@ impl Session {
     /// bounces. `Err` only when no user is invited.
     async fn try_invite_to_chat(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if self.flood_banned(FloodEvent::Message, state).await {
@@ -279,7 +279,7 @@ impl Session {
     /// [`myTran_JoinChat`]: hotline_proto::Opcode::JoinChat
     pub(super) async fn on_join_chat(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -334,7 +334,7 @@ impl Session {
                 ));
             }
         }
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_LeaveChat`] (116): leave a chat room. Chat ID 0, the main
@@ -343,7 +343,7 @@ impl Session {
     /// [`myTran_LeaveChat`]: hotline_proto::Opcode::LeaveChat
     pub(super) async fn on_leave_chat(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -376,7 +376,7 @@ impl Session {
     /// [`myTran_RejectChatInvite`]: hotline_proto::Opcode::RejectChatInvite
     pub(super) async fn on_reject_chat_invite(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -412,7 +412,7 @@ impl Session {
     /// [`TextLimits::chat_subject`]: crate::TextLimits::chat_subject
     pub(super) async fn on_set_chat_subject(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         chat_request_replies(self.try_set_chat_subject(tx, state).await, state)
@@ -421,7 +421,7 @@ impl Session {
     /// The work of [`Self::on_set_chat_subject`].
     async fn try_set_chat_subject(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
@@ -515,7 +515,6 @@ mod tests {
     use super::*;
     use crate::session::connection::MsgOption;
     use crate::state::{ConsoleUpdate, RecipientMessage, UserEntry};
-    use hotline_proto::TransactionType;
     use std::time::Instant;
 
     use crate::session::test_support::*;
@@ -757,10 +756,7 @@ mod tests {
         // `/users` answers with a private message from the server name.
         assert!(rx.try_recv().is_err());
         assert_eq!(reply.len(), 1);
-        assert_eq!(
-            reply[0].r#type(),
-            TransactionType::Request(Opcode::ServerMsg)
-        );
+        assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
         assert_eq!(
             reply[0]
                 .received(text_encoding::DEFAULT)
@@ -796,7 +792,7 @@ mod tests {
             .await;
         let reply = reply.unwrap();
 
-        assert_eq!(reply[0].r#type(), TransactionType::Request(Opcode::ChatMsg));
+        assert_eq!(reply[0].opcode(), Some(Opcode::ChatMsg));
         assert_eq!(
             reply[0]
                 .received(text_encoding::DEFAULT)
@@ -859,10 +855,7 @@ mod tests {
 
         assert!(rx.try_recv().is_err(), "a command must not relay as chat");
         assert_eq!(reply.len(), 1);
-        assert_eq!(
-            reply[0].r#type(),
-            TransactionType::Request(Opcode::ServerMsg)
-        );
+        assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
     }
 
     #[tokio::test]
@@ -925,10 +918,7 @@ mod tests {
         let reply = reply.unwrap();
 
         assert_eq!(reply.len(), 1);
-        assert_eq!(
-            reply[0].r#type(),
-            TransactionType::Request(Opcode::ServerMsg)
-        );
+        assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
     }
 
     #[tokio::test]
@@ -947,10 +937,7 @@ mod tests {
         let reply = reply.unwrap();
 
         assert_eq!(reply.len(), 1);
-        assert_eq!(
-            reply[0].r#type(),
-            TransactionType::Request(Opcode::ServerMsg)
-        );
+        assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
         assert_eq!(
             reply[0]
                 .received(text_encoding::DEFAULT)
@@ -1009,10 +996,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a UserChange push");
-        assert_eq!(
-            push.r#type(),
-            TransactionType::Request(Opcode::NotifyChangeUser)
-        );
+        assert_eq!(push.opcode(), Opcode::NotifyChangeUser);
         assert_eq!(
             push.received(text_encoding::DEFAULT)
                 .field(FieldId::UserIconID)
@@ -1662,10 +1646,7 @@ mod tests {
                 .ok()
                 .and_then(RecipientMessage::into_push)
                 .expect("expected an InviteToChat push");
-            assert_eq!(
-                push.r#type(),
-                TransactionType::Request(Opcode::InviteToChat)
-            );
+            assert_eq!(push.opcode(), Opcode::InviteToChat);
         }
     }
 
@@ -1974,7 +1955,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a Chat push notifying the room");
-        assert_eq!(notify.r#type(), TransactionType::Request(Opcode::ChatMsg));
+        assert_eq!(notify.opcode(), Opcode::ChatMsg);
         assert_eq!(
             notify.received(encoding).string(FieldId::Data).unwrap(),
             "\r<<< \"Bob\" declined invitation to chat >>>"

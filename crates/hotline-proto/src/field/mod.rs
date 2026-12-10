@@ -156,6 +156,7 @@ impl<'a> Field<Built<'a>> {
     }
 
     /// This field as a peer reads it after [`Field::encode`] with `encoding`.
+    #[cfg(any(test, feature = "test-util"))]
     pub fn received(&self, encoding: Encoding) -> Field<Received> {
         Field {
             id: self.id,

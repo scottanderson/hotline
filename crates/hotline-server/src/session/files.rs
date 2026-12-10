@@ -7,7 +7,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::{self, ForkHeader, ResumedFork};
 use hotline_proto::types::{self, HlPath};
-use hotline_proto::{Field, Received, Request, Transaction};
+use hotline_proto::{Field, IncomingRequest, Outgoing, Transaction};
 
 use crate::account::AccessExtra;
 use crate::activity::Activity;
@@ -25,7 +25,7 @@ impl Session {
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
     pub(super) async fn on_get_file_name_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::FILE_LIST) {
@@ -50,7 +50,7 @@ impl Session {
             .into_iter()
             .map(|entry| Field::bytes(FieldId::FileNameWithInfo, entry.encode(encoding)))
             .collect();
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// Decode a path field, [`myField_FilePath`] (202) or [`myField_FileNewPath`]
@@ -61,7 +61,7 @@ impl Session {
     /// [`myField_FileNewPath`]: hotline_proto::FieldId::FileNewPath
     pub(super) fn path_field(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         id: FieldId,
     ) -> std::result::Result<HlPath, &'static str> {
         let encoding = self.encoding();
@@ -83,7 +83,7 @@ impl Session {
     /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
     pub(super) fn file_name_and_dir(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
     ) -> std::result::Result<(String, HlPath), &'static str> {
         let path = self.path_field(tx, FieldId::FilePath)?;
         if let Some(name) = tx.string(FieldId::FileName).filter(|name| !name.is_empty()) {
@@ -100,7 +100,7 @@ impl Session {
     /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
     fn upload_name_and_dir(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
     ) -> std::result::Result<(String, HlPath), &'static str> {
         let name = tx.string(FieldId::FileName).unwrap_or_default();
         Ok((name, self.path_field(tx, FieldId::FilePath)?))
@@ -120,7 +120,7 @@ impl Session {
     /// [`myField_FileResumeData`]: hotline_proto::FieldId::FileResumeData
     pub(super) async fn on_download_file(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::DOWNLOAD_FILE) {
@@ -139,7 +139,9 @@ impl Session {
         // no resume support.
         let raw = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(2);
         if raw && data_size == 0 {
-            return Ok(vec![tx.reply(vec![Field::u32(FieldId::TransferSize, 0)])]);
+            return Ok(vec![Outgoing::from(
+                tx.reply(vec![Field::u32(FieldId::TransferSize, 0)]),
+            )]);
         }
         let info = if raw {
             Vec::new()
@@ -197,7 +199,7 @@ impl Session {
         );
         self.record_activity(Activity::Download { name: name.into() }, state)
             .await;
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// Register and admit a download. Returns its [`myField_RefNum`] (107)
@@ -239,7 +241,7 @@ impl Session {
     /// [`myTran_DownloadFile`]: hotline_proto::Opcode::DownloadFile
     pub(super) async fn on_download_banner(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::BANNER_GET) {
@@ -249,10 +251,10 @@ impl Session {
         let (size, reference) = state
             .start_banner_transfer(self.remote_addr.ip(), self.user_id)
             .await;
-        Ok(vec![tx.reply(vec![
+        Ok(vec![Outgoing::from(tx.reply(vec![
             Field::u32(FieldId::RefNum, reference.0),
             Field::u32(FieldId::TransferSize, size as u32),
-        ])])
+        ]))])
     }
 
     /// [`myTran_UploadFile`] (203): start an upload. The destination must be
@@ -267,7 +269,7 @@ impl Session {
     /// [`myField_FileResumeData`]: hotline_proto::FieldId::FileResumeData
     pub(super) async fn on_upload_file(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::UPLOAD_FILE) {
@@ -340,7 +342,7 @@ impl Session {
         }
         self.record_activity(Activity::Upload { name: name.into() }, state)
             .await;
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_DownloadFldr`] (210): start a folder download. Replies with the
@@ -350,7 +352,7 @@ impl Session {
     /// [`myTran_DownloadFldr`]: hotline_proto::Opcode::DownloadFldr
     pub(super) async fn on_download_fldr(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::DOWNLOAD_FOLDER) {
@@ -371,7 +373,7 @@ impl Session {
             Field::u32(FieldId::FldrItemCount, item_count),
         ];
         if items.is_empty() {
-            return Ok(vec![tx.reply(fields)]);
+            return Ok(vec![Outgoing::from(tx.reply(fields))]);
         }
 
         let kind = TransferKind::Folder(FolderTransfer {
@@ -388,7 +390,7 @@ impl Session {
         fields.extend(self.register_download(kind, total_size, 0, state).await);
         self.record_activity(Activity::Download { name: name.into() }, state)
             .await;
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_UploadFldr`] (213): start a folder upload, creating the folder
@@ -403,7 +405,7 @@ impl Session {
     /// [`myField_FldrItemCount`]: hotline_proto::FieldId::FldrItemCount
     pub(super) async fn on_upload_fldr(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if !self.access.contains(Access::UPLOAD_FOLDER) {
@@ -439,7 +441,7 @@ impl Session {
         if item_count == 0 {
             self.record_activity(Activity::Upload { name: name.into() }, state)
                 .await;
-            return Ok(vec![tx.reply(vec![])]);
+            return Ok(vec![Outgoing::from(tx.reply(vec![]))]);
         }
         let reference = state
             .register_transfer(PendingTransfer {
@@ -463,9 +465,9 @@ impl Session {
             .await;
         self.record_activity(Activity::Upload { name: name.into() }, state)
             .await;
-        Ok(vec![
+        Ok(vec![Outgoing::from(
             tx.reply(vec![Field::u32(FieldId::RefNum, reference.0)]),
-        ])
+        )])
     }
 
     /// [`myTran_KillDownload`] (214): cancel one of this session's downloads,
@@ -474,7 +476,7 @@ impl Session {
     /// [`myTran_KillDownload`]: hotline_proto::Opcode::KillDownload
     pub(super) async fn on_kill_download(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
         if let Some(reference) = tx
@@ -484,7 +486,7 @@ impl Session {
         {
             state.kill_download(reference, self.user_id).await;
         }
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_DeleteFile`] (204): delete a file, or a folder and everything
@@ -493,7 +495,7 @@ impl Session {
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
     pub(super) async fn on_delete_file(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         let (name, dir) = self.file_name_and_dir(tx)?;
@@ -501,7 +503,7 @@ impl Session {
         state
             .delete_file(requester, &dir, &name, self.access)
             .await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_NewFolder`] (205): create a folder.
@@ -509,7 +511,7 @@ impl Session {
     /// [`myTran_NewFolder`]: hotline_proto::Opcode::NewFolder
     pub(super) async fn on_new_folder(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::CREATE_FOLDER) {
@@ -523,7 +525,7 @@ impl Session {
         state
             .mkdir(&*store, requester, &dir, &name, self.access)
             .await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_GetFileInfo`] (206): fetch a file or folder's metadata. A
@@ -535,7 +537,7 @@ impl Session {
     /// [`TextLimits::file_comment`]: crate::TextLimits::file_comment
     pub(super) async fn on_get_file_info(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::FILE_GETINFO) {
@@ -576,7 +578,7 @@ impl Session {
             let comment = self.cut_text(state.policy().text_limits().file_comment, &comment);
             fields.push(Field::string(FieldId::FileComment, comment.to_owned()));
         }
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_SetFileInfo`] (207): set a file or folder's
@@ -589,7 +591,7 @@ impl Session {
     /// [`TextLimits::file_comment`]: crate::TextLimits::file_comment
     pub(super) async fn on_set_file_info(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         let (name, dir) = self.file_name_and_dir(tx)?;
@@ -612,7 +614,7 @@ impl Session {
             }
         });
         if new_name.is_none() && comment.is_none() {
-            return Ok(vec![tx.reply(vec![])]);
+            return Ok(vec![Outgoing::from(tx.reply(vec![]))]);
         }
         if let Some(comment) = &comment
             && let Err(reason) = state
@@ -628,7 +630,7 @@ impl Session {
         {
             Err(reason)?;
         }
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_MoveFile`] (208): move a file or folder into another folder.
@@ -636,7 +638,7 @@ impl Session {
     /// [`myTran_MoveFile`]: hotline_proto::Opcode::MoveFile
     pub(super) async fn on_move_file(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         let (name, dir) = self.file_name_and_dir(tx)?;
@@ -645,7 +647,7 @@ impl Session {
         state
             .move_file(requester, &dir, &name, &to_dir, self.access)
             .await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_MakeFileAlias`] (209): create an alias pointing at another file.
@@ -653,7 +655,7 @@ impl Session {
     /// [`myTran_MakeFileAlias`]: hotline_proto::Opcode::MakeFileAlias
     pub(super) async fn on_make_file_alias(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::MAKE_ALIAS) {
@@ -679,7 +681,7 @@ impl Session {
                 self.access,
             )
             .await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 }
 
@@ -1032,10 +1034,7 @@ mod tests {
             crate::state::RecipientMessage::Push(tx) => tx,
             other => panic!("expected a DownloadInfo push, got {other:?}"),
         };
-        assert_eq!(
-            push.r#type(),
-            hotline_proto::TransactionType::Request(Opcode::DownloadInfo)
-        );
+        assert_eq!(push.opcode(), Opcode::DownloadInfo);
         assert_eq!(
             push.received(text_encoding::DEFAULT)
                 .field(FieldId::RefNum)
@@ -1249,6 +1248,7 @@ mod tests {
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
+        let reply = reply.into_reply().expect("not a reply");
         let names: Vec<_> = reply
             .received(encoding)
             .fields
@@ -1285,6 +1285,7 @@ mod tests {
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
+        let reply = reply.into_reply().expect("not a reply");
         assert_eq!(reply.fields.len(), 1);
     }
 
@@ -1530,7 +1531,7 @@ mod tests {
         dir: &[&str],
         name: &str,
         extra: Vec<Field>,
-    ) -> Transaction<Received, Request> {
+    ) -> Transaction<IncomingRequest> {
         let encoding = text_encoding::DEFAULT;
         let mut fields = vec![
             Field::string(FieldId::FileName, name.to_owned()),
@@ -1900,7 +1901,7 @@ mod tests {
         let session = test_session("Alice", Access::all());
         let resume = || vec![Field::u16(FieldId::FileXferOptions, 1)];
         let put = |name, extra| folder_request(Opcode::UploadFldr, &[], name, extra);
-        let is_error = |tx: Transaction<Received, Request>| {
+        let is_error = |tx: Transaction<IncomingRequest>| {
             let session = &session;
             let state = &state;
             async move { session.on_upload_fldr(&tx, state).await.is_err() }
@@ -2008,7 +2009,7 @@ mod tests {
             }
             folder_request(Opcode::UploadFldr, &[], name, fields)
         };
-        let is_error = |tx: Transaction<Received, Request>| {
+        let is_error = |tx: Transaction<IncomingRequest>| {
             let session = &session;
             let state = &state;
             async move { session.on_upload_fldr(&tx, state).await.is_err() }

@@ -4,10 +4,10 @@
 //! from [`crate::transaction::Transaction`].
 
 use crate::error::Result;
-use crate::field::{FieldList, Received};
-use crate::opcode::{Opcode, TransactionType};
+use crate::field::FieldList;
+use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
-use crate::transaction::Transaction;
+use crate::transaction::{Incoming, Transaction};
 use crate::wire::ArrayReader;
 
 /// A transaction's raw 20-byte wire prefix, decoded before its fields are
@@ -76,27 +76,27 @@ impl TransactionHeader {
         self.is_reply
     }
 
-    /// Finish decoding into a [`Transaction`]: `body` is the field count
+    /// Finish decoding into an [`Incoming`]: `body` is the field count
     /// followed by the fields, either one part's own bytes or several
     /// parts reassembled.
-    /// Text fields keep `encoding`.
-    pub fn finish_decode(self, body: &[u8], encoding: Encoding) -> Result<Transaction<Received>> {
+    /// Text fields keep `encoding`. A header with `is_reply` set gives a
+    /// reply, whatever its `type`.
+    pub fn finish_decode(self, body: &[u8], encoding: Encoding) -> Result<Incoming> {
         let fields = FieldList::decode(body, encoding)?;
-        Ok(Transaction {
-            r#type: TransactionType::from(&self),
-            id: self.id,
-            error: self.error,
-            fields,
+        Ok(if self.is_reply {
+            Incoming::Reply(Transaction {
+                r#type: (),
+                id: self.id,
+                error: self.error,
+                fields,
+            })
+        } else {
+            Incoming::Request(Transaction {
+                r#type: Opcode::from(self.r#type),
+                id: self.id,
+                error: self.error,
+                fields,
+            })
         })
-    }
-}
-
-impl From<&TransactionHeader> for TransactionType {
-    /// A header with `is_reply` set is a reply, whatever its `type`.
-    fn from(header: &TransactionHeader) -> Self {
-        if header.is_reply {
-            return TransactionType::Reply;
-        }
-        TransactionType::Request(Opcode::from(header.r#type))
     }
 }

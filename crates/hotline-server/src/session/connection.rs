@@ -23,7 +23,8 @@ use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
 use hotline_proto::{
-    ClientHandshake, Field, Opcode, Received, Request, ServerHandshake, Transaction,
+    ClientHandshake, Field, Incoming, IncomingRequest, Opcode, Outgoing, ServerHandshake,
+    Transaction,
 };
 
 use crate::time::deadline;
@@ -100,7 +101,7 @@ const KICK_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 const UNKNOWN_TRANSACTION: &str = "Unknown transaction type!";
 
 /// The replies to a request, or the text of its error reply.
-pub(super) type Reply = std::result::Result<Vec<Transaction>, Cow<'static, str>>;
+pub(super) type Reply = std::result::Result<Vec<Outgoing>, Cow<'static, str>>;
 
 /// How long a session waits for the client to close after a failed login.
 const LOGIN_FAILED_WAIT: Duration = Duration::from_secs(30);
@@ -114,7 +115,7 @@ async fn drain_with_timeout<S: Stream + Unpin>(mut stream: S, timeout: Duration)
 /// while the write waits.
 async fn send_unless_ended(
     writer: &mut SessionWriter,
-    tx: impl Into<Transaction>,
+    tx: impl Into<Outgoing>,
     rx: &Inbox,
 ) -> Result<()> {
     tokio::select! {
@@ -128,7 +129,7 @@ async fn send_unless_ended(
 /// not read it in [`KICK_WRITE_TIMEOUT`].
 async fn write_kick(
     writer: &mut SessionWriter,
-    queued: Vec<Transaction>,
+    queued: Vec<Outgoing>,
     user_id: u16,
 ) -> Result<bool> {
     let write = async {
@@ -160,7 +161,7 @@ pub(super) enum SessionState {
 }
 
 /// The write half of a session's framed connection.
-type SessionWriter = SplitSink<Framed<TcpStream, TransactionCodec<Server>>, Transaction>;
+type SessionWriter = SplitSink<Framed<TcpStream, TransactionCodec<Server>>, Outgoing>;
 
 /// The read half of a session's framed connection.
 type SessionReader = SplitStream<Framed<TcpStream, TransactionCodec<Server>>>;
@@ -171,7 +172,7 @@ enum SessionEnd {
     Closed,
     /// Write these messages, the last of them the kick notice, then drain
     /// the reader for [`KICK_DRAIN_TIMEOUT`] before closing.
-    Kicked(Vec<Transaction>),
+    Kicked(Vec<Outgoing>),
 }
 
 /// A single client connection: handshake state plus the transaction
@@ -340,7 +341,7 @@ impl Session {
     #[allow(clippy::too_many_arguments)]
     async fn handle_frame(
         &mut self,
-        frame: Option<std::result::Result<Transaction<Received>, CodecError>>,
+        frame: Option<std::result::Result<Incoming, CodecError>>,
         mut idle_sleep: Pin<&mut Sleep>,
         mut login_sleep: Pin<&mut Sleep>,
         writer: &mut SessionWriter,
@@ -351,7 +352,7 @@ impl Session {
         let Some(tx) = frame.transpose()? else {
             return Ok(ControlFlow::Break(SessionEnd::Closed));
         };
-        let Ok(tx) = Transaction::<Received, Request>::try_from(tx) else {
+        let Incoming::Request(tx) = tx else {
             return Ok(ControlFlow::Continue(()));
         };
         if matches!(self.state, SessionState::LoginFailed) {
@@ -527,10 +528,10 @@ impl Session {
     /// A request that the flood policy allows marks the user active.
     pub(super) async fn handle(
         &mut self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
         config: &ServerConfig,
-    ) -> Vec<Transaction> {
+    ) -> Vec<Outgoing> {
         if self.flood_banned(FloodEvent::Transaction, state).await {
             return vec![];
         }
@@ -543,7 +544,7 @@ impl Session {
             SessionState::Joined => self.handle_joined(tx, state, config).await,
             SessionState::LoginFailed => Ok(vec![]),
         }
-        .unwrap_or_else(|reason| vec![tx.reply_error(reason)])
+        .unwrap_or_else(|reason| vec![Outgoing::from(tx.reply_error(reason))])
     }
 
     /// `true` if `event` makes the flood policy ban and disconnect the session.
@@ -565,7 +566,7 @@ impl Session {
     /// `tx`'s [`myField_Data`] (101) bytes, empty if absent.
     ///
     /// [`myField_Data`]: hotline_proto::FieldId::Data
-    pub(super) fn data_bytes<'a>(&self, tx: &'a Transaction<Received, Request>) -> &'a [u8] {
+    pub(super) fn data_bytes<'a>(&self, tx: &'a Transaction<IncomingRequest>) -> &'a [u8] {
         tx.field(FieldId::Data)
             .map(Field::as_bytes)
             .unwrap_or_default()
@@ -575,7 +576,7 @@ impl Session {
     /// the client.
     async fn handle_agreement(
         &mut self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
         config: &ServerConfig,
     ) -> Reply {
@@ -593,7 +594,7 @@ impl Session {
     /// Opcodes valid once a session has joined.
     async fn handle_joined(
         &mut self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
         config: &ServerConfig,
     ) -> Reply {
@@ -649,7 +650,7 @@ impl Session {
             /* 352 */ Opcode::GetUser => self.on_get_user(tx, state).await,
             /* 353 */ Opcode::SetUser => self.on_set_user(tx, state).await,
             /* 355 */ Opcode::UserBroadcast => self.on_user_broadcast(tx, state).await,
-            /* 500 */ Opcode::KeepConnectionAlive => Ok(vec![tx.reply(vec![])]),
+            /* 500 */ Opcode::KeepConnectionAlive => Ok(vec![tx.reply(vec![]).into()]),
             other => {
                 tracing::debug!(?other, "unhandled opcode");
                 Err(UNKNOWN_TRANSACTION)?
@@ -659,7 +660,7 @@ impl Session {
 
     async fn on_login(
         &mut self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
         config: &ServerConfig,
     ) -> Reply {
@@ -702,7 +703,7 @@ impl Session {
             Field::u16(FieldId::CommunityBannerID, 0),
             Field::string(FieldId::ServerName, config.server_name.to_string()),
         ];
-        let mut replies = vec![tx.reply(fields)];
+        let mut replies = vec![Outgoing::from(tx.reply(fields))];
 
         // No myField_Vers (160) counts as pre-150.
         let modern = self.client_version.unwrap_or(0) >= 150;
@@ -746,11 +747,7 @@ impl Session {
     /// account gets an error reply, and the login then fails.
     ///
     /// [`myTran_Agreed`]: hotline_proto::Opcode::Agreed
-    async fn on_agreed(
-        &mut self,
-        tx: &Transaction<Received, Request>,
-        state: &SharedState,
-    ) -> Reply {
+    async fn on_agreed(&mut self, tx: &Transaction<IncomingRequest>, state: &SharedState) -> Reply {
         let account = match state.require_account(&self.login).await {
             Ok(account) => account,
             Err(reason) => {
@@ -766,7 +763,7 @@ impl Session {
         self.take_options(tx, state);
         let selfinfo = self.complete_join(icon, state).await;
         self.record_activity(Activity::Connect, state).await;
-        let mut replies = vec![tx.reply(vec![]), selfinfo];
+        let mut replies = vec![Outgoing::from(tx.reply(vec![])), selfinfo];
         if let Some(banner) = self.banner_push(state).await {
             replies.push(banner);
         }
@@ -784,7 +781,7 @@ impl Session {
     /// [`myField_ServerBannerUrl`]: hotline_proto::FieldId::ServerBannerUrl
     /// [`myTran_ServerBanner`]: hotline_proto::Opcode::ServerBanner
     /// [`myTran_DownloadBanner`]: hotline_proto::Opcode::DownloadBanner
-    async fn banner_push(&self, state: &SharedState) -> Option<Transaction> {
+    async fn banner_push(&self, state: &SharedState) -> Option<Outgoing> {
         if self.client_version.unwrap_or(0) < 151 {
             return None;
         }
@@ -803,7 +800,7 @@ impl Session {
     /// session `Joined`, and build its own [`myTran_UserAccess`] (354) push.
     ///
     /// [`myTran_UserAccess`]: hotline_proto::Opcode::UserAccess
-    async fn complete_join(&mut self, icon: u16, state: &SharedState) -> Transaction {
+    async fn complete_join(&mut self, icon: u16, state: &SharedState) -> Outgoing {
         self.state = SessionState::Joined;
         // Not echoed back to the joiner.
         self.announce_user_change(icon, state, true).await;
@@ -815,7 +812,7 @@ impl Session {
             name: self.name.clone(),
         };
 
-        Transaction::request(
+        Outgoing::from(Transaction::request(
             Opcode::UserAccess,
             vec![
                 Field::u64(FieldId::UserAccess, self.access.bits()),
@@ -824,8 +821,7 @@ impl Session {
                     self_entry.encode(self.encoding()),
                 ),
             ],
-        )
-        .into()
+        ))
     }
 
     /// Report `activity` by this session to the activity log.
@@ -842,7 +838,7 @@ impl Session {
 
     async fn on_set_client_user_info(
         &mut self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if self.flood_banned(FloodEvent::NameChange, state).await {
@@ -889,7 +885,7 @@ impl Session {
     /// [`myField_Options`]: hotline_proto::FieldId::Options
     /// [`myField_AutomaticResponse`]: hotline_proto::FieldId::AutomaticResponse
     /// [`TextLimits::automatic_response`]: crate::TextLimits::automatic_response
-    fn take_options(&mut self, tx: &Transaction<Received, Request>, state: &SharedState) {
+    fn take_options(&mut self, tx: &Transaction<IncomingRequest>, state: &SharedState) {
         let options = UserChangeOptions::from_bits_truncate(
             tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0),
         );
@@ -1097,8 +1093,7 @@ mod tests {
 
     use crate::session::test_support::*;
     use hotline_codec::{Client, RequestSink};
-    use hotline_proto::Built;
-    use hotline_proto::TransactionType;
+    use hotline_proto::OutgoingRequest;
     use hotline_proto::text_encoding;
 
     #[test]
@@ -1851,7 +1846,7 @@ mod tests {
         let position = |opcode| {
             replies
                 .iter()
-                .position(|tx| tx.r#type() == TransactionType::Request(opcode))
+                .position(|tx| tx.opcode() == Some(opcode))
                 .unwrap()
         };
         assert!(position(Opcode::UserAccess) < position(Opcode::ShowAgreement));
@@ -1882,7 +1877,7 @@ mod tests {
 
         let banner = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
+            .find(|tx| tx.opcode() == Some(Opcode::ServerBanner))
             .expect("expected a myTran_ServerBanner push");
         assert_eq!(
             banner
@@ -1919,7 +1914,7 @@ mod tests {
 
         let banner = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
+            .find(|tx| tx.opcode() == Some(Opcode::ServerBanner))
             .expect("expected a myTran_ServerBanner push");
         assert_eq!(
             banner
@@ -1960,7 +1955,7 @@ mod tests {
         assert!(
             !replies
                 .iter()
-                .any(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
+                .any(|tx| tx.opcode() == Some(Opcode::ServerBanner))
         );
     }
 
@@ -1986,7 +1981,7 @@ mod tests {
         assert!(
             !replies
                 .iter()
-                .any(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
+                .any(|tx| tx.opcode() == Some(Opcode::ServerBanner))
         );
     }
 
@@ -2015,7 +2010,7 @@ mod tests {
         assert!(
             !replies
                 .iter()
-                .any(|tx| tx.r#type() == TransactionType::Request(Opcode::ServerBanner))
+                .any(|tx| tx.opcode() == Some(Opcode::ServerBanner))
         );
     }
 
@@ -2054,7 +2049,7 @@ mod tests {
         let replies = replies.unwrap();
         replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::ShowAgreement))
+            .find(|tx| tx.opcode() == Some(Opcode::ShowAgreement))
             .map(|tx| {
                 let no_agreement = tx.field(FieldId::NoServerAgreement).cloned();
                 (no_agreement, tx.field(FieldId::Data).cloned())
@@ -2098,7 +2093,7 @@ mod tests {
 
         let selfinfo = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::UserAccess))
+            .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
             .expect("on_agreed should push UserAccess");
         let entry = selfinfo
             .received(encoding)
@@ -2110,7 +2105,7 @@ mod tests {
         assert_eq!(entry.icon, 42);
     }
 
-    fn agreed_as(name: &str, options: UserChangeOptions) -> Transaction<Received, Request> {
+    fn agreed_as(name: &str, options: UserChangeOptions) -> Transaction<IncomingRequest> {
         request(
             Opcode::Agreed,
             1,
@@ -2248,7 +2243,7 @@ mod tests {
 
         let selfinfo = replies
             .iter()
-            .find(|tx| tx.r#type() == TransactionType::Request(Opcode::UserAccess))
+            .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
             .expect("on_agreed should push UserAccess");
         assert_eq!(
             selfinfo
@@ -2629,7 +2624,7 @@ mod tests {
     /// A [`myTran_Login`] (107) with a login that has no account.
     ///
     /// [`myTran_Login`]: hotline_proto::Opcode::Login
-    fn unknown_login() -> Transaction<Built<'static>, Request> {
+    fn unknown_login() -> Transaction<OutgoingRequest<'static>> {
         let fields = vec![Field::obfuscated_string(FieldId::UserLogin, "nobody")];
         Transaction::request(Opcode::Login, fields)
     }
@@ -2670,7 +2665,7 @@ mod tests {
         state.kick(1, "Go away.").await;
 
         let notice = client.next().await.unwrap().unwrap();
-        assert_eq!(notice.r#type(), TransactionType::Request(Opcode::ServerMsg));
+        assert_eq!(notice.opcode(), Some(Opcode::ServerMsg));
         assert_eq!(notice.string(FieldId::Data).as_deref(), Some("Go away."));
         assert!(client.next().await.is_none());
         drop(client);

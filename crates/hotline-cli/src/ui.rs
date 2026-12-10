@@ -4,7 +4,7 @@ use hotline_client::FileInfo;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding;
 use hotline_proto::types::{FileNameWithInfo, UserFlags, UserNameWithInfo};
-use hotline_proto::{Field, FieldId, Opcode, Received, Request, Transaction};
+use hotline_proto::{Field, FieldId, IncomingRequest, Opcode, Transaction};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -230,7 +230,7 @@ pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Ta
 }
 
 /// The tab that gets a chat line or a news post from the push `tx`.
-pub fn push_tab(session: &ClientSession, tx: &Transaction<Received, Request>) -> Option<Tab> {
+pub fn push_tab(session: &ClientSession, tx: &Transaction<IncomingRequest>) -> Option<Tab> {
     match tx.opcode() {
         Opcode::ChatMsg => Some(
             tx.field(FieldId::ChatID)

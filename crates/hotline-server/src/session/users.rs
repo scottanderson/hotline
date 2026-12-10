@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::UserNameWithInfo;
-use hotline_proto::{Field, Opcode, Received, Request, Transaction};
+use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use crate::account::AccessExtra;
 use crate::ban::BanRecord;
@@ -22,7 +22,7 @@ impl Session {
     /// [`myTran_GetUserNameList`]: hotline_proto::Opcode::GetUserNameList
     pub(super) async fn on_get_user_name_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access_extra.contains(AccessExtra::USER_GETLIST) {
@@ -43,7 +43,7 @@ impl Session {
             })
             .map(|entry| Field::bytes(FieldId::UserNameWithInfo, entry.encode(encoding)))
             .collect();
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_GetClientInfoText`] (303): one text block, which the client
@@ -52,7 +52,7 @@ impl Session {
     /// [`myTran_GetClientInfoText`]: hotline_proto::Opcode::GetClientInfoText
     pub(super) async fn on_get_client_info_text(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::GET_CLIENT_INFO) {
@@ -68,10 +68,10 @@ impl Session {
         let transfers = state.transfer_report(target_id).await;
         let text = state.policy().client_info_text(&target, &transfers);
 
-        Ok(vec![tx.reply(vec![
+        Ok(vec![Outgoing::from(tx.reply(vec![
             Field::string(FieldId::Data, text),
             Field::string(FieldId::UserName, target.name.into_string()),
-        ])])
+        ]))])
     }
 
     /// [`myTran_DisconnectUser`] (110): disconnect another user, and if the
@@ -87,7 +87,7 @@ impl Session {
     /// [`TextLimits::ban_note`]: crate::TextLimits::ban_note
     pub(super) async fn on_disconnect_user(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::DISCON_USER) {
@@ -123,7 +123,7 @@ impl Session {
             None => state.disconnect(target_id).await,
         }
 
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// The [`myField_Data`] (101) text of a private message or broadcast.
@@ -131,7 +131,7 @@ impl Session {
     ///
     /// [`myField_Data`]: hotline_proto::FieldId::Data
     fn message_data(
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Result<String, Cow<'static, str>> {
         match tx.string(FieldId::Data) {
@@ -146,7 +146,7 @@ impl Session {
     /// The repeat and message count checks for a private message or broadcast.
     async fn message_flood_banned(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> bool {
         self.flood_banned(FloodEvent::Text(self.data_bytes(tx)), state)
@@ -163,7 +163,7 @@ impl Session {
     /// [`TextLimits::message`]: crate::TextLimits::message
     pub(super) async fn on_send_instant_msg(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if self.message_flood_banned(tx, state).await {
@@ -212,7 +212,7 @@ impl Session {
                 .send_to(target_id, Transaction::request(Opcode::ServerMsg, fields))
                 .await;
         }
-        replies.push(tx.reply(vec![]));
+        replies.push(Outgoing::from(tx.reply(vec![])));
         Ok(replies)
     }
 
@@ -226,7 +226,7 @@ impl Session {
         target_id: u16,
         target: UserEntry,
         is_chat: bool,
-    ) -> Option<Transaction> {
+    ) -> Option<Outgoing> {
         let refuses = if is_chat {
             target.refuses_chat
         } else {
@@ -246,7 +246,7 @@ impl Session {
                 format!("{} does not accept private messages.", target.name),
             ),
         };
-        Some(Transaction::from(Transaction::request(
+        Some(Outgoing::from(Transaction::request(
             Opcode::ServerMsg,
             vec![
                 Field::u16(FieldId::UserID, target_id),
@@ -264,7 +264,7 @@ impl Session {
     /// [`TextLimits::message`]: crate::TextLimits::message
     pub(super) async fn on_user_broadcast(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::BROADCAST) {
@@ -272,12 +272,12 @@ impl Session {
             Err(reason)?;
         }
         if self.message_flood_banned(tx, state).await {
-            return Ok(vec![tx.reply(vec![])]);
+            return Ok(vec![Outgoing::from(tx.reply(vec![]))]);
         }
         let message = Self::message_data(tx, state)?;
         let message = self.cut_text(state.policy().text_limits().message, &message);
         if message.is_empty() {
-            return Ok(vec![tx.reply(vec![])]);
+            return Ok(vec![Outgoing::from(tx.reply(vec![]))]);
         }
 
         state
@@ -293,7 +293,7 @@ impl Session {
                 ),
             )
             .await;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 }
 
@@ -305,7 +305,6 @@ mod tests {
     use crate::server::ServerConfig;
     use crate::session::test_support::*;
     use crate::state::RecipientMessage;
-    use hotline_proto::TransactionType;
     use hotline_proto::text_encoding;
     use std::time::Instant;
 
@@ -1342,8 +1341,9 @@ mod tests {
 
         let sjis_data = to_sjis.received(sjis);
         let utf8_data = to_utf8.received(utf8);
-        let bytes =
-            |tx: &Transaction<Received, _>| tx.field(FieldId::Data).unwrap().as_bytes().to_vec();
+        let bytes = |tx: &Transaction<IncomingRequest>| {
+            tx.field(FieldId::Data).unwrap().as_bytes().to_vec()
+        };
         assert_ne!(bytes(&sjis_data), bytes(&utf8_data));
         assert_eq!(sjis_data.string(FieldId::Data).as_deref(), Some(konnichiwa));
         assert_eq!(utf8_data.string(FieldId::Data).as_deref(), Some(konnichiwa));
@@ -1371,10 +1371,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a UserBroadcast push");
-        assert_eq!(
-            sent.r#type(),
-            TransactionType::Request(Opcode::UserBroadcast)
-        );
+        assert_eq!(sent.opcode(), Opcode::UserBroadcast);
         assert_eq!(
             sent.received(encoding)
                 .field(FieldId::Data)

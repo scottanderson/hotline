@@ -86,6 +86,7 @@ impl<'a> FieldList<Built<'a>> {
     }
 
     /// This list as a peer reads it after [`FieldList::encode`] with `encoding`.
+    #[cfg(any(test, feature = "test-util"))]
     pub fn received(&self, encoding: Encoding) -> FieldList<Received> {
         FieldList(self.0.iter().map(|f| f.received(encoding)).collect())
     }

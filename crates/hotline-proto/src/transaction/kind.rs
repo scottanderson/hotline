@@ -1,70 +1,122 @@
 //! The kinds that a [`Transaction`](super::Transaction) can be known to
 //! have.
 
-use crate::opcode::{Opcode, TransactionType};
+use std::fmt;
+use std::marker::PhantomData;
 
-/// What a transaction is known to be: [`AnyKind`], [`Request`],
-/// [`Stamped`] or [`Reply`].
+use crate::field::{Built, Received};
+use crate::opcode::Opcode;
+
+/// What a transaction is known to be: its direction and its type.
 pub trait Kind: sealed::Sealed {
-    /// What the transaction stores for its wire `type`.
-    type Type: Copy + Eq;
-
-    /// The wire `type` that `stored` stands for.
-    fn transaction_type(stored: Self::Type) -> TransactionType;
+    /// The state of the fields: [`Built`] to send, or [`Received`] off
+    /// the wire.
+    type Fields: Clone + fmt::Debug + Eq;
 }
 
-/// A transaction that can be a request or a reply.
+/// A request read off the wire.
 #[derive(Clone, PartialEq, Eq)]
-pub enum AnyKind {}
+pub enum IncomingRequest {}
 
-/// A request, with its opcode.
+/// A reply read off the wire.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Request {}
+pub enum IncomingReply {}
+
+/// A request to send, before it has its `id`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OutgoingRequest<'a>(PhantomData<Built<'a>>);
 
 /// A request with its `id`, ready to send.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Stamped {}
+pub struct StampedRequest<'a>(PhantomData<Built<'a>>);
 
-/// A reply to a request.
+/// A reply to send.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Reply {}
+pub enum OutgoingReply {}
 
-impl Kind for AnyKind {
-    type Type = TransactionType;
-
-    fn transaction_type(stored: Self::Type) -> TransactionType {
-        stored
-    }
+impl Kind for IncomingRequest {
+    type Fields = Received;
 }
 
-impl Kind for Request {
+impl sealed::Sealed for IncomingRequest {
     type Type = Opcode;
-
-    fn transaction_type(stored: Self::Type) -> TransactionType {
-        TransactionType::Request(stored)
-    }
+    type Incoming = Self;
 }
 
-impl Kind for Stamped {
-    type Type = Opcode;
-
-    fn transaction_type(stored: Self::Type) -> TransactionType {
-        TransactionType::Request(stored)
-    }
+impl Kind for IncomingReply {
+    type Fields = Received;
 }
 
-impl Kind for Reply {
+impl sealed::Sealed for IncomingReply {
     type Type = ();
-
-    fn transaction_type((): Self::Type) -> TransactionType {
-        TransactionType::Reply
-    }
+    type Incoming = Self;
 }
 
-mod sealed {
-    pub trait Sealed {}
-    impl Sealed for super::AnyKind {}
-    impl Sealed for super::Request {}
-    impl Sealed for super::Stamped {}
-    impl Sealed for super::Reply {}
+impl<'a> Kind for OutgoingRequest<'a> {
+    type Fields = Built<'a>;
+}
+
+impl sealed::Sealed for OutgoingRequest<'_> {
+    type Type = Opcode;
+    type Incoming = IncomingRequest;
+}
+
+impl<'a> Kind for StampedRequest<'a> {
+    type Fields = Built<'a>;
+}
+
+impl sealed::Sealed for StampedRequest<'_> {
+    type Type = Opcode;
+    type Incoming = IncomingRequest;
+}
+
+impl Kind for OutgoingReply {
+    type Fields = Built<'static>;
+}
+
+impl sealed::Sealed for OutgoingReply {
+    type Type = ();
+    type Incoming = IncomingReply;
+}
+
+pub(super) mod sealed {
+    use std::fmt;
+
+    use crate::field::Received;
+    use crate::opcode::Opcode;
+
+    /// How a stored `type` goes on the wire.
+    pub trait WireType: Copy + fmt::Debug + Eq {
+        /// `true` for a reply.
+        const IS_REPLY: bool;
+
+        /// The wire `type` value.
+        fn to_wire(self) -> u16;
+    }
+
+    impl WireType for Opcode {
+        const IS_REPLY: bool = false;
+
+        fn to_wire(self) -> u16 {
+            u16::from(self)
+        }
+    }
+
+    impl WireType for () {
+        const IS_REPLY: bool = true;
+
+        fn to_wire(self) -> u16 {
+            0
+        }
+    }
+
+    /// The parts of a [`Kind`](super::Kind) that only this crate uses.
+    pub trait Sealed {
+        /// What the transaction stores for its wire `type`: an
+        /// [`Opcode`] for a request, and nothing for a reply.
+        type Type: WireType;
+
+        /// The kind of this transaction as a peer reads it.
+        type Incoming: super::Kind<Fields = Received> + Sealed<Type = Self::Type>;
+    }
 }

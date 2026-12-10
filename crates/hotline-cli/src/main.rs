@@ -40,7 +40,7 @@ use futures::future::{BoxFuture, OptionFuture};
 use hotline_client::HotlineClient;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::HlPath;
-use hotline_proto::{Received, Request, Transaction};
+use hotline_proto::{IncomingRequest, Transaction};
 use session::{
     ClientSession, Disconnect, EventOutcome, KEEP_ALIVE, Mode, NewsFolder, NewsTarget, TransferLine,
 };
@@ -169,7 +169,7 @@ async fn run(
     let (lines_tx, mut lines_rx) = mpsc::unbounded_channel();
     // The connection that logged in, and its pushes.
     let mut client: Option<HotlineClient> = None;
-    let mut events: Option<mpsc::UnboundedReceiver<Transaction<Received, Request>>> = None;
+    let mut events: Option<mpsc::UnboundedReceiver<Transaction<IncomingRequest>>> = None;
     let mut tasks = Tasks::default();
     // A new connection and its login, while they run.
     let mut connecting: Option<BoxFuture<'static, anyhow::Result<Connection>>> = None;
@@ -390,7 +390,7 @@ enum Wake {
     Connected(anyhow::Result<Connection>),
     /// Server-initiated traffic, such as chat and user list changes. `None`
     /// when the server closes the connection.
-    Push(Option<Transaction<Received, Request>>),
+    Push(Option<Transaction<IncomingRequest>>),
     /// Terminal input. `None` or an error when the input ends.
     Terminal(Option<std::io::Result<Event>>),
 }

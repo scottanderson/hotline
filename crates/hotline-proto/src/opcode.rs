@@ -304,17 +304,6 @@ impl std::fmt::Debug for Opcode {
     }
 }
 
-/// A decoded header `type` value: either a reply or a request opcode (unrecognized wire values still resolve via
-/// [`Opcode::Unknown`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TransactionType {
-    /// This transaction is a reply to an earlier request; match it back to
-    /// the request by transaction ID.
-    Reply,
-    /// A client request or a server push.
-    Request(Opcode),
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

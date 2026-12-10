@@ -23,7 +23,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{EncodingHandle, to_wire_lines};
 use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserNameWithInfo};
-use hotline_proto::{Field, Opcode, Received, Request, Transaction};
+use hotline_proto::{Field, IncomingRequest, Opcode, Transaction};
 
 use crate::line::{Line, LineKind, Scrollback};
 
@@ -199,7 +199,7 @@ impl ClientSession {
 
     /// Apply one server-initiated transaction (chat relay, user list
     /// change, permission denial, ...) to the session state.
-    pub fn apply_server_event(&mut self, tx: &Transaction<Received, Request>) -> EventOutcome {
+    pub fn apply_server_event(&mut self, tx: &Transaction<IncomingRequest>) -> EventOutcome {
         match tx.opcode() {
             /* 102 */ Opcode::NewMsg => self.apply_new_msg(tx),
             /* 104 */ Opcode::ServerMsg => self.apply_server_msg(tx),
@@ -229,7 +229,7 @@ impl ClientSession {
     /// With no text, the caller accepts right away.
     ///
     /// [`myTran_ShowAgreement`]: hotline_proto::Opcode::ShowAgreement
-    fn apply_show_agreement(&mut self, tx: &Transaction<Received, Request>) -> EventOutcome {
+    fn apply_show_agreement(&mut self, tx: &Transaction<IncomingRequest>) -> EventOutcome {
         match tx.string(FieldId::Data) {
             Some(text) => {
                 self.show_agreement(text);
@@ -242,7 +242,7 @@ impl ClientSession {
     /// [`myTran_ServerMsg`] (104).
     ///
     /// [`myTran_ServerMsg`]: hotline_proto::Opcode::ServerMsg
-    fn apply_server_msg(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_server_msg(&mut self, tx: &Transaction<IncomingRequest>) {
         let text = tx.string(FieldId::Data);
         let from = tx.string(FieldId::UserName);
         match (from, text) {
@@ -265,7 +265,7 @@ impl ClientSession {
     /// [`myTran_NewMsg`] (102): a new classic news post.
     ///
     /// [`myTran_NewMsg`]: hotline_proto::Opcode::NewMsg
-    fn apply_new_msg(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_new_msg(&mut self, tx: &Transaction<IncomingRequest>) {
         if let Some(entry) = tx.string(FieldId::Data) {
             if let Some(news) = &mut self.news {
                 news.insert_str(0, &entry);
@@ -278,7 +278,7 @@ impl ClientSession {
     /// [`myTran_ChatMsg`] (106).
     ///
     /// [`myTran_ChatMsg`]: hotline_proto::Opcode::ChatMsg
-    fn apply_chat_msg(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_chat_msg(&mut self, tx: &Transaction<IncomingRequest>) {
         if self.room_chat_msg(tx) {
             return;
         }
@@ -291,7 +291,7 @@ impl ClientSession {
     /// connection. A message without text changes nothing.
     ///
     /// [`myTran_DisconnectMsg`]: hotline_proto::Opcode::DisconnectMsg
-    fn apply_disconnect_msg(&mut self, tx: &Transaction<Received, Request>) -> EventOutcome {
+    fn apply_disconnect_msg(&mut self, tx: &Transaction<IncomingRequest>) -> EventOutcome {
         match tx.string(FieldId::Data).filter(|text| !text.is_empty()) {
             Some(text) => {
                 let reason = Disconnect::Message(display_text(&text).into());
@@ -315,7 +315,7 @@ impl ClientSession {
     /// A banner image is not shown.
     ///
     /// [`myTran_ServerBanner`]: hotline_proto::Opcode::ServerBanner
-    fn apply_server_banner(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_server_banner(&mut self, tx: &Transaction<IncomingRequest>) {
         if let Some(url) = tx.string(FieldId::ServerBannerUrl) {
             self.push(format!("server banner: {url}"), LineKind::System);
         }
@@ -324,7 +324,7 @@ impl ClientSession {
     /// [`myTran_DownloadInfo`] (211): a queued download's place in the queue.
     ///
     /// [`myTran_DownloadInfo`]: hotline_proto::Opcode::DownloadInfo
-    fn apply_download_info(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_download_info(&mut self, tx: &Transaction<IncomingRequest>) {
         let waiting = tx
             .field(FieldId::WaitingCount)
             .map(Field::as_u32)
@@ -343,7 +343,7 @@ impl ClientSession {
     /// [`myTran_NotifyChangeUser`] (301).
     ///
     /// [`myTran_NotifyChangeUser`]: hotline_proto::Opcode::NotifyChangeUser
-    fn apply_notify_change_user(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_notify_change_user(&mut self, tx: &Transaction<IncomingRequest>) {
         let Some(user) = tx.user_entry() else {
             return;
         };
@@ -367,7 +367,7 @@ impl ClientSession {
     /// [`myTran_NotifyDeleteUser`] (302).
     ///
     /// [`myTran_NotifyDeleteUser`]: hotline_proto::Opcode::NotifyDeleteUser
-    fn apply_notify_delete_user(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_notify_delete_user(&mut self, tx: &Transaction<IncomingRequest>) {
         let Some(user_id) = tx.field(FieldId::UserID).map(Field::as_u16) else {
             return;
         };
@@ -383,7 +383,7 @@ impl ClientSession {
     /// [`myTran_UserAccess`] (354).
     ///
     /// [`myTran_UserAccess`]: hotline_proto::Opcode::UserAccess
-    fn apply_user_access(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_user_access(&mut self, tx: &Transaction<IncomingRequest>) {
         self.access = tx.access().unwrap_or(self.access);
 
         // This session's own uid/icon/name.
@@ -404,7 +404,7 @@ impl ClientSession {
     /// [`myTran_UserBroadcast`] (355): a message from an administrator to every user.
     ///
     /// [`myTran_UserBroadcast`]: hotline_proto::Opcode::UserBroadcast
-    fn apply_user_broadcast(&mut self, tx: &Transaction<Received, Request>) {
+    fn apply_user_broadcast(&mut self, tx: &Transaction<IncomingRequest>) {
         let Some(text) = tx.string(FieldId::Data) else {
             return;
         };

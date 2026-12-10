@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use futures::SinkExt;
-use hotline_proto::{Built, Request, Transaction};
+use hotline_proto::{OutgoingRequest, Transaction};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::{Framed, FramedWrite};
 
@@ -14,20 +14,20 @@ pub trait RequestSink {
     /// Buffers `request` with its `id`, and returns the `id`.
     fn feed_request(
         &mut self,
-        request: Transaction<Built<'_>, Request>,
+        request: Transaction<OutgoingRequest<'_>>,
     ) -> impl Future<Output = Result<u32, CodecError>> + Send;
 
     /// Writes `request` with its `id`, and returns the `id`.
     fn send_request(
         &mut self,
-        request: Transaction<Built<'_>, Request>,
+        request: Transaction<OutgoingRequest<'_>>,
     ) -> impl Future<Output = Result<u32, CodecError>> + Send;
 }
 
 impl<W: AsyncWrite + Unpin + Send> RequestSink for FramedWrite<W, TransactionCodec<Client>> {
     async fn feed_request(
         &mut self,
-        request: Transaction<Built<'_>, Request>,
+        request: Transaction<OutgoingRequest<'_>>,
     ) -> Result<u32, CodecError> {
         let request = request.with_next_id(&mut self.encoder_mut().next_id);
         let id = request.id();
@@ -37,7 +37,7 @@ impl<W: AsyncWrite + Unpin + Send> RequestSink for FramedWrite<W, TransactionCod
 
     async fn send_request(
         &mut self,
-        request: Transaction<Built<'_>, Request>,
+        request: Transaction<OutgoingRequest<'_>>,
     ) -> Result<u32, CodecError> {
         let id = self.feed_request(request).await?;
         self.flush().await?;
@@ -48,7 +48,7 @@ impl<W: AsyncWrite + Unpin + Send> RequestSink for FramedWrite<W, TransactionCod
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> RequestSink for Framed<T, TransactionCodec<Client>> {
     async fn feed_request(
         &mut self,
-        request: Transaction<Built<'_>, Request>,
+        request: Transaction<OutgoingRequest<'_>>,
     ) -> Result<u32, CodecError> {
         let request = request.with_next_id(&mut self.codec_mut().next_id);
         let id = request.id();
@@ -58,7 +58,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> RequestSink for Framed<T, Transac
 
     async fn send_request(
         &mut self,
-        request: Transaction<Built<'_>, Request>,
+        request: Transaction<OutgoingRequest<'_>>,
     ) -> Result<u32, CodecError> {
         let id = self.feed_request(request).await?;
         self.flush().await?;

@@ -4,9 +4,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use hotline_client::{ClientUserInfo, HotlineClient};
-use hotline_proto::{
-    Field, Opcode, Received, Request, Transaction, TransactionType, text_encoding,
-};
+use hotline_proto::{Field, IncomingRequest, Opcode, Transaction, text_encoding};
 use hotline_server::{Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -42,19 +40,19 @@ pub async fn start_server_config(config: ServerConfig, providers: Providers) -> 
 }
 
 /// A push as the client reads it in the default encoding.
-pub fn push(opcode: Opcode, fields: Vec<Field>) -> Transaction<Received, Request> {
+pub fn push(opcode: Opcode, fields: Vec<Field>) -> Transaction<IncomingRequest> {
     Transaction::request(opcode, fields).received(text_encoding::DEFAULT)
 }
 
 /// The next push with `opcode`, skipping every other push.
 pub async fn next_push(
-    events: &mut UnboundedReceiver<Transaction<Received, Request>>,
+    events: &mut UnboundedReceiver<Transaction<IncomingRequest>>,
     opcode: Opcode,
-) -> Transaction<Received, Request> {
+) -> Transaction<IncomingRequest> {
     timeout(WAIT, async {
         loop {
             let tx = events.recv().await.expect("connection open");
-            if tx.r#type() == TransactionType::Request(opcode) {
+            if tx.opcode() == opcode {
                 return tx;
             }
         }
@@ -69,7 +67,7 @@ pub async fn join_admin(
     name: &str,
 ) -> (
     HotlineClient,
-    UnboundedReceiver<Transaction<Received, Request>>,
+    UnboundedReceiver<Transaction<IncomingRequest>>,
 ) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login("admin", "admin").await.unwrap();

@@ -24,9 +24,10 @@ pub mod wire;
 pub use error::{ProtoError, Result};
 pub use field::{Built, Field, FieldId, FieldList, FieldValue, Received};
 pub use handshake::{ClientHandshake, SUB_PROTOCOL_HOTLINE, ServerHandshake};
-pub use opcode::{Opcode, TransactionType};
+pub use opcode::Opcode;
 pub use transaction::{
-    AnyKind, Kind, Reply, Request, Stamped, TransCounter, Transaction, TransactionHeader,
+    Incoming, IncomingReply, IncomingRequest, Kind, Outgoing, OutgoingReply, OutgoingRequest,
+    StampedRequest, TransCounter, Transaction, TransactionHeader,
 };
 
 #[cfg(doctest)]

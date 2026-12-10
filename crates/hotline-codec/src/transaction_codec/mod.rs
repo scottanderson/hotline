@@ -10,7 +10,9 @@ use std::marker::PhantomData;
 
 use bytes::{Buf, BytesMut};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::{Built, Kind, Received, Stamped, TransCounter, Transaction, TransactionHeader};
+use hotline_proto::{
+    Built, Incoming, Kind, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader,
+};
 use tokio_util::codec::{Decoder, Encoder};
 
 use decode_state::DecodeState;
@@ -106,7 +108,7 @@ impl<R: Role> TransactionCodec<R> {
 }
 
 impl<R: Role> Decoder for TransactionCodec<R> {
-    type Item = Transaction<Received>;
+    type Item = Incoming;
     type Error = CodecError;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
@@ -181,9 +183,9 @@ impl<R: Role> Decoder for TransactionCodec<R> {
 
 impl<R: Role> TransactionCodec<R> {
     /// Encode `item` into `dst`, or leave `dst` as it is on an error.
-    fn encode_frame<K: Kind>(
+    fn encode_frame<'a>(
         &mut self,
-        item: &Transaction<Built<'_>, K>,
+        item: &Transaction<impl Kind<Fields = Built<'a>>>,
         dst: &mut BytesMut,
     ) -> Result<(), CodecError> {
         self.scratch.clear();
@@ -195,25 +197,29 @@ impl<R: Role> TransactionCodec<R> {
 }
 
 /// Encodes a request with its `id`.
-impl Encoder<Transaction<Built<'_>, Stamped>> for TransactionCodec<Client> {
+impl Encoder<Transaction<StampedRequest<'_>>> for TransactionCodec<Client> {
     type Error = CodecError;
 
     fn encode(
         &mut self,
-        item: Transaction<Built<'_>, Stamped>,
+        item: Transaction<StampedRequest<'_>>,
         dst: &mut BytesMut,
     ) -> Result<(), Self::Error> {
         self.encode_frame(&item, dst)
     }
 }
 
-impl<'a, T: Into<Transaction<Built<'a>>>> Encoder<T> for TransactionCodec<Server> {
+impl<T: Into<Outgoing>> Encoder<T> for TransactionCodec<Server> {
     type Error = CodecError;
 
     fn encode(&mut self, item: T, dst: &mut BytesMut) -> Result<(), Self::Error> {
-        let item = item.into();
-        let item = item.with_next_id(&mut self.next_id);
-        self.encode_frame(&item, dst)
+        match item.into() {
+            Outgoing::Request(request) => {
+                let request = request.with_next_id(&mut self.next_id);
+                self.encode_frame(&request, dst)
+            }
+            Outgoing::Reply(reply) => self.encode_frame(&reply, dst),
+        }
     }
 }
 
@@ -224,7 +230,7 @@ mod tests {
     use hotline_proto::Field;
     use hotline_proto::FieldId;
     use hotline_proto::wire::VecWriter;
-    use hotline_proto::{Opcode, Request, TransactionType};
+    use hotline_proto::{Opcode, OutgoingRequest};
 
     #[test]
     fn server_codec_stamps_each_push_with_an_increasing_trans() {
@@ -240,6 +246,23 @@ mod tests {
         let second = client.decode(&mut buf).unwrap().unwrap();
         assert_eq!(first.id(), 1);
         assert_eq!(second.id(), 2);
+    }
+
+    #[test]
+    fn server_codec_keeps_the_id_of_a_reply() {
+        let reply = Transaction::request(Opcode::Login, vec![])
+            .with_id(42)
+            .received(hotline_proto::text_encoding::DEFAULT)
+            .reply(vec![]);
+
+        let mut buf = BytesMut::new();
+        let mut server = TransactionCodec::for_server(EncodingHandle::default());
+        server.encode(reply, &mut buf).unwrap();
+
+        let mut client = TransactionCodec::for_client(EncodingHandle::default());
+        let decoded = client.decode(&mut buf).unwrap().unwrap();
+        assert!(matches!(decoded, Incoming::Reply(_)));
+        assert_eq!(decoded.id(), 42);
     }
 
     #[test]
@@ -337,7 +360,7 @@ mod tests {
 
     /// Feeds bytes one at a time to verify `decode` correctly reports
     /// "not enough yet" until the full frame is buffered.
-    fn feed_byte_by_byte(tx: &Transaction<Built<'_>, Request>) -> Transaction<Received> {
+    fn feed_byte_by_byte(tx: &Transaction<OutgoingRequest<'_>>) -> Incoming {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let encoded = tx.encode(encoding).unwrap();
         let mut buf = BytesMut::new();
@@ -410,20 +433,17 @@ mod tests {
 
     /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
     /// `total_size` and `data_size` set to `part_body`'s size, then those bytes.
-    fn encode_one_part<K: Kind>(
-        tx: &Transaction<Built<'_>, K>,
+    fn encode_one_part(
+        tx: &Transaction<impl Kind<Type = Opcode>>,
         total_size: u32,
         part_body: &[u8],
     ) -> BytesMut {
         let flag = 0;
-        let (is_reply, r#type) = match tx.r#type() {
-            TransactionType::Reply => (1, 0),
-            TransactionType::Request(opcode) => (0, u16::from(opcode)),
-        };
+        let is_reply = 0;
         let part = VecWriter::with_capacity(TransactionHeader::LEN + part_body.len())
             .u8(flag)
             .u8(is_reply)
-            .u16(r#type)
+            .u16(u16::from(tx.opcode()))
             .u32(tx.id())
             .u32(tx.is_error().into())
             .u32(total_size)
@@ -437,7 +457,10 @@ mod tests {
     /// its own 20-byte prefix), `total_size` set to the whole body's size and
     /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
-    fn encode_as_parts<K: Kind>(tx: &Transaction<Built<'_>, K>, chunk_sizes: &[usize]) -> BytesMut {
+    fn encode_as_parts<'a>(
+        tx: &Transaction<impl Kind<Fields = Built<'a>, Type = Opcode>>,
+        chunk_sizes: &[usize],
+    ) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let whole = tx.encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];

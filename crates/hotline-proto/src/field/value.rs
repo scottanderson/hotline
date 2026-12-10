@@ -48,6 +48,7 @@ impl FieldValue<'_> {
     }
 
     /// The wire bytes in a new `Vec`, as [`FieldValue::encode_into`] appends them.
+    #[cfg(any(test, feature = "test-util"))]
     pub(super) fn encode(&self, encoding: Encoding) -> Vec<u8> {
         let mut out = Vec::new();
         self.encode_into(encoding, &mut out);

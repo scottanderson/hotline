@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{self, EncodingHandle};
-use hotline_proto::{Field, Opcode, Received, Request, Transaction, TransactionType};
+use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry, ActivityLog};
@@ -38,18 +38,14 @@ pub(super) fn test_session(name: &str, access: Access) -> Session {
 }
 
 /// A request as the server reads it in the default encoding.
-pub(super) fn request(
-    opcode: Opcode,
-    id: u32,
-    fields: Vec<Field>,
-) -> Transaction<Received, Request> {
+pub(super) fn request(opcode: Opcode, id: u32, fields: Vec<Field>) -> Transaction<IncomingRequest> {
     Transaction::request(opcode, fields)
         .with_id(id)
         .received(text_encoding::DEFAULT)
 }
 
 /// The error text of `reply`.
-pub(super) fn error_text(reply: &Transaction) -> String {
+pub(super) fn error_text(reply: &Outgoing) -> String {
     reply
         .received(text_encoding::DEFAULT)
         .string(hotline_proto::FieldId::ErrorText)
@@ -101,8 +97,8 @@ pub(super) fn next_access_update(rx: &mut Inbox) -> AccessUpdate {
             RecipientMessage::AccessUpdate(update) => return update,
             RecipientMessage::Push(tx) | RecipientMessage::Broadcast(tx) => {
                 assert!(matches!(
-                    tx.r#type(),
-                    TransactionType::Request(Opcode::NotifyChangeUser | Opcode::UserAccess)
+                    tx.opcode(),
+                    Opcode::NotifyChangeUser | Opcode::UserAccess
                 ));
             }
             RecipientMessage::Console(_) => panic!("unexpected console update"),

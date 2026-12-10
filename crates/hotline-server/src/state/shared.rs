@@ -19,7 +19,7 @@ use hotline_proto::types::{
     FileNameWithInfo, HlDate, HlPath, NewsArticleListData, NewsArticleSummary,
     NewsCategoryListEntry, NewsFlavor,
 };
-use hotline_proto::{Built, Field, FieldId, Opcode, Request, Transaction};
+use hotline_proto::{Field, FieldId, Opcode, OutgoingRequest, Transaction};
 
 use crate::account::{AccessExtra, Account, AccountProvider, AccountStores};
 use crate::activity::{ActivityEntry, ActivityLog};
@@ -361,7 +361,7 @@ impl SharedState {
     /// Send a transaction to every session, such as a chat line or a user
     /// list change. A slow or closed session misses it. Each recipient
     /// filters it with `Session::may_receive_broadcast`.
-    pub async fn publish(&self, tx: Transaction<Built<'static>, Request>) {
+    pub async fn publish(&self, tx: Transaction<OutgoingRequest<'static>>) {
         for recipient in self.recipients.read().await.values() {
             recipient.try_send(RecipientMessage::Broadcast(tx.clone()));
         }
@@ -369,7 +369,7 @@ impl SharedState {
 
     /// Send a transaction to exactly one connected user, unfiltered. A
     /// no-op if that user isn't connected.
-    pub async fn send_to(&self, target_user_id: u16, tx: Transaction<Built<'static>, Request>) {
+    pub async fn send_to(&self, target_user_id: u16, tx: Transaction<OutgoingRequest<'static>>) {
         if let Some(recipient) = self.recipients.read().await.get(&target_user_id) {
             recipient.try_send(RecipientMessage::Push(tx));
         }
@@ -396,7 +396,7 @@ impl SharedState {
     }
 
     /// Like [`Self::publish`], except `exclude_user_id` never receives it.
-    pub async fn announce(&self, exclude_user_id: u16, tx: Transaction<Built<'static>, Request>) {
+    pub async fn announce(&self, exclude_user_id: u16, tx: Transaction<OutgoingRequest<'static>>) {
         for (&user_id, recipient) in self.recipients.read().await.iter() {
             if user_id != exclude_user_id {
                 recipient.try_send(RecipientMessage::Broadcast(tx.clone()));
@@ -2093,10 +2093,7 @@ mod tests {
             .and_then(RecipientMessage::into_push)
             .unwrap()
             .received(hotline_proto::text_encoding::DEFAULT);
-        assert_eq!(
-            push.r#type(),
-            hotline_proto::TransactionType::Request(Opcode::DisconnectMsg)
-        );
+        assert_eq!(push.opcode(), Opcode::DisconnectMsg);
         assert_eq!(push.string(FieldId::Data).as_deref(), Some("Back soon."));
     }
 

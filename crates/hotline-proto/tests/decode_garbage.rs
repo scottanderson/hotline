@@ -8,7 +8,7 @@ use hotline_proto::types::{
     FileNameWithInfo, HlPath, NewsArticleListData, NewsCategoryListEntry, ResumeData,
     UserNameWithInfo,
 };
-use hotline_proto::{ClientHandshake, Field, FieldList, ServerHandshake, Transaction};
+use hotline_proto::{ClientHandshake, Field, FieldList, Incoming, ServerHandshake};
 
 /// A fixed xorshift generator, so a failure repeats.
 struct Rng(u64);
@@ -56,6 +56,6 @@ fn decoders_reject_garbage_without_panicking() {
         let _ = ServerHandshake::decode(&buf);
         let _ = Field::decode(&buf, DEFAULT);
         let _ = FieldList::decode(&buf, DEFAULT);
-        let _ = Transaction::decode(&buf, DEFAULT);
+        let _ = Incoming::decode(&buf, DEFAULT);
     }
 }

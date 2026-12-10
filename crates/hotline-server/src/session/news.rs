@@ -3,7 +3,7 @@
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::HlPath;
-use hotline_proto::{Field, Opcode, Received, Request, Transaction};
+use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use crate::flood::FloodEvent;
 use crate::news::{PostError, body_from_wire, body_to_wire};
@@ -23,7 +23,7 @@ impl Session {
     /// [`myTran_GetMsgs`]: hotline_proto::Opcode::GetMsgs
     pub(super) async fn on_get_msgs(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_READ_ART) {
@@ -33,7 +33,9 @@ impl Session {
         let news = self
             .encoding()
             .encode_truncated(&state.news().await, MAX_FLAT_NEWS_LEN);
-        Ok(vec![tx.reply(vec![Field::bytes(FieldId::Data, news)])])
+        Ok(vec![Outgoing::from(
+            tx.reply(vec![Field::bytes(FieldId::Data, news)]),
+        )])
     }
 
     /// [`myTran_OldPostNews`] (103): post to the classic (non-threaded) news.
@@ -41,7 +43,7 @@ impl Session {
     /// [`myTran_OldPostNews`]: hotline_proto::Opcode::OldPostNews
     pub(super) async fn on_old_post_news(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::POST_NEWS_ART) {
@@ -64,7 +66,7 @@ impl Session {
                 ))
                 .await;
         }
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// A [`myField_NewsPath`] (325) field, decoded, or root if absent.
@@ -72,7 +74,7 @@ impl Session {
     /// [`myField_NewsPath`]: hotline_proto::FieldId::NewsPath
     pub(super) fn news_path(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
     ) -> std::result::Result<HlPath, &'static str> {
         match tx.news_path() {
             Some(Ok(path)) => Ok(path),
@@ -87,7 +89,7 @@ impl Session {
     /// [`myTran_GetNewsCatNameList`]: hotline_proto::Opcode::GetNewsCatNameList
     pub(super) async fn on_get_news_cat_name_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         let path = self.news_path(tx)?;
@@ -108,7 +110,7 @@ impl Session {
                 Err(_) => Err("news listing too large to encode")?,
             }
         }
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_GetNewsArtNameList`] (371): list a threaded news category's
@@ -117,7 +119,7 @@ impl Session {
     /// [`myTran_GetNewsArtNameList`]: hotline_proto::Opcode::GetNewsArtNameList
     pub(super) async fn on_get_news_art_name_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         let path = self.news_path(tx)?;
@@ -128,10 +130,10 @@ impl Session {
             Ok(bytes) => bytes,
             Err(_) => Err("news listing too large to encode")?,
         };
-        Ok(vec![tx.reply(vec![Field::bytes(
+        Ok(vec![Outgoing::from(tx.reply(vec![Field::bytes(
             FieldId::NewsArtListData,
             bytes,
-        )])])
+        )]))])
     }
 
     /// [`myTran_DelNewsItem`] (380): delete a threaded news bundle or category.
@@ -139,12 +141,12 @@ impl Session {
     /// [`myTran_DelNewsItem`]: hotline_proto::Opcode::DelNewsItem
     pub(super) async fn on_del_news_item(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         let path = self.news_path(tx)?;
         state.news_delete(&self.login, &path, self.access).await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_NewNewsFldr`] (381): create a threaded news bundle (folder).
@@ -152,7 +154,7 @@ impl Session {
     /// [`myTran_NewNewsFldr`]: hotline_proto::Opcode::NewNewsFldr
     pub(super) async fn on_new_news_fldr(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_CREATE_FLDR) {
@@ -163,7 +165,7 @@ impl Session {
         let path = self.news_path(tx)?;
         let (path, name) = news_target(path, name);
         state.news_mkdir(&self.login, &path, &name).await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_NewNewsCat`] (382): create a threaded news category.
@@ -171,7 +173,7 @@ impl Session {
     /// [`myTran_NewNewsCat`]: hotline_proto::Opcode::NewNewsCat
     pub(super) async fn on_new_news_cat(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_CREATE_CAT) {
@@ -182,7 +184,7 @@ impl Session {
         let path = self.news_path(tx)?;
         let (path, name) = news_target(path, name);
         state.news_mkcategory(&self.login, &path, &name).await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_GetNewsArtData`] (400): fetch one threaded news article's data.
@@ -190,7 +192,7 @@ impl Session {
     /// [`myTran_GetNewsArtData`]: hotline_proto::Opcode::GetNewsArtData
     pub(super) async fn on_get_news_art_data(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_READ_ART) {
@@ -225,7 +227,7 @@ impl Session {
             let data = body_to_wire(&requested_flavor, data, encoding);
             fields.push(Field::bytes(FieldId::NewsArtData, data));
         }
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_PostNewsArt`] (410): post a threaded news article. An empty
@@ -234,7 +236,7 @@ impl Session {
     /// [`myTran_PostNewsArt`]: hotline_proto::Opcode::PostNewsArt
     pub(super) async fn on_post_news_art(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::POST_NEWS_ART) {
@@ -263,7 +265,7 @@ impl Session {
             )
             .await;
         match posted {
-            Ok(_) => Ok(vec![tx.reply(vec![])]),
+            Ok(_) => Ok(vec![Outgoing::from(tx.reply(vec![]))]),
             Err(PostError::Invalid(reason)) => Err(reason)?,
             Err(PostError::NoArticleId) => state
                 .policy()
@@ -277,7 +279,7 @@ impl Session {
     /// [`myTran_DelNewsArt`]: hotline_proto::Opcode::DelNewsArt
     pub(super) async fn on_del_news_art(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::NEWS_DELETE_ART) {
@@ -290,7 +292,7 @@ impl Session {
         state
             .news_delete_article(&self.login, &path, id, recursive)
             .await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 }
 
@@ -309,7 +311,6 @@ mod tests {
 
     use super::*;
     use crate::state::RecipientMessage;
-    use hotline_proto::TransactionType;
     use hotline_proto::text_encoding;
 
     use crate::session::test_support::*;
@@ -397,7 +398,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("expected a NewsfilePost push");
-        assert_eq!(notify.r#type(), TransactionType::Request(Opcode::NewMsg));
+        assert_eq!(notify.opcode(), Opcode::NewMsg);
         assert!(rx.try_recv().is_err(), "published only once");
     }
 
@@ -483,6 +484,7 @@ mod tests {
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
+        let reply = reply.into_reply().expect("not a reply");
         assert_eq!(reply.fields.len(), 2);
     }
 
@@ -577,6 +579,7 @@ mod tests {
             .unwrap()
             .try_into()
             .unwrap();
+        let reply = reply.into_reply().expect("not a reply");
         assert_eq!(reply.fields.len(), 0);
     }
 
@@ -622,6 +625,7 @@ mod tests {
             .try_into()
             .unwrap();
         assert!(!reply.is_error());
+        let reply = reply.into_reply().expect("not a reply");
         assert_eq!(reply.fields.len(), 1);
 
         let getthread = request(

@@ -2,7 +2,7 @@
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::{Field, FieldList, Opcode, Received, Request, Transaction};
+use hotline_proto::{Field, FieldList, IncomingRequest, Opcode, Outgoing, Received, Transaction};
 
 use crate::account::{AccessExtra, Account};
 use crate::activity::{AccountAction, Activity};
@@ -17,7 +17,7 @@ impl Session {
     /// [`myTran_NewUser`]: hotline_proto::Opcode::NewUser
     pub(super) async fn on_new_user(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::CREATE_USER) {
@@ -47,7 +47,7 @@ impl Session {
         state.create_account(login.clone(), account).await?;
         self.record_account_change(AccountAction::Create, login, state)
             .await;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// [`myTran_DeleteUser`] (351)
@@ -55,7 +55,7 @@ impl Session {
     /// [`myTran_DeleteUser`]: hotline_proto::Opcode::DeleteUser
     pub(super) async fn on_delete_user(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::DELETE_USER) {
@@ -68,7 +68,7 @@ impl Session {
         Self::disconnect_account_sessions(&login, state).await;
         self.record_account_change(AccountAction::Delete, login, state)
             .await;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// Report an account change to the activity log.
@@ -100,7 +100,7 @@ impl Session {
     /// [`myTran_GetUser`]: hotline_proto::Opcode::GetUser
     pub(super) async fn on_get_user(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::OPEN_USER) {
@@ -113,12 +113,12 @@ impl Session {
             .account(&login)
             .await
             .ok_or_else(|| format!("No account with login “{sent}”."))?;
-        Ok(vec![tx.reply(vec![
+        Ok(vec![Outgoing::from(tx.reply(vec![
             Field::string(FieldId::UserName, account.name.into_string()),
             Field::obfuscated_string(FieldId::UserLogin, login),
             Self::redacted_password_field(&account.password),
             Field::u64(FieldId::UserAccess, account.access.bits()),
-        ])])
+        ]))])
     }
 
     /// [`myTran_SetUser`] (353)
@@ -126,7 +126,7 @@ impl Session {
     /// [`myTran_SetUser`]: hotline_proto::Opcode::SetUser
     pub(super) async fn on_set_user(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::MODIFY_USER) {
@@ -164,7 +164,7 @@ impl Session {
             .await;
         self.record_account_change(AccountAction::Modify, login, state)
             .await;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// The new password in a [`myField_UserPassword`] (106) field, or `None`
@@ -207,7 +207,7 @@ impl Session {
     /// [`myField_UserAccess`]: hotline_proto::FieldId::UserAccess
     pub(super) async fn on_get_user_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         if !self.access.contains(Access::OPEN_USER) {
@@ -233,7 +233,7 @@ impl Session {
             })
             .map(|record| Field::bytes(FieldId::Data, record))
             .collect();
-        Ok(vec![tx.reply(fields)])
+        Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
     /// [`myTran_SetUserList`] (349): save a bulk-edited account list.
@@ -246,18 +246,18 @@ impl Session {
     /// [`myTran_GetUserList`]: hotline_proto::Opcode::GetUserList
     pub(super) async fn on_set_user_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
         self.save_user_list(tx, state).await?;
-        Ok(vec![tx.reply(vec![])])
+        Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
 
     /// Save each record of `tx`. A record that does not save does not stop
     /// the next records. A missing privilege stops the request.
     async fn save_user_list(
         &self,
-        tx: &Transaction<Received, Request>,
+        tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Result<(), &'static str> {
         let account_access = Access::CREATE_USER | Access::MODIFY_USER | Access::DELETE_USER;
@@ -475,7 +475,6 @@ mod tests {
     use crate::account::AccountProvider;
     use crate::policy::{OpenlinePolicy, ServerPolicy, TextLimits};
     use crate::state::{Inbox, RecipientMessage, UserEntry};
-    use hotline_proto::TransactionType;
     use std::time::Instant;
 
     use crate::session::test_support::*;
@@ -1032,10 +1031,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_push)
             .expect("the live update should push the new access");
-        assert_eq!(
-            access.r#type(),
-            TransactionType::Request(Opcode::UserAccess)
-        );
+        assert_eq!(access.opcode(), Opcode::UserAccess);
         assert_eq!(
             access
                 .received(text_encoding::DEFAULT)
@@ -1977,7 +1973,7 @@ mod tests {
             .and_then(RecipientMessage::into_push)
             .expect("expected a ServerMsg push")
             .received(text_encoding::DEFAULT);
-        assert_eq!(notice.r#type(), TransactionType::Request(Opcode::ServerMsg));
+        assert_eq!(notice.opcode(), Opcode::ServerMsg);
         assert_eq!(
             notice.string(FieldId::Data).unwrap(),
             "Cannot rename account “bob” to “alice” because there is already an account with that login."
@@ -2094,7 +2090,7 @@ mod tests {
             .and_then(RecipientMessage::into_push)
             .expect("expected a ServerMsg push")
             .received(text_encoding::DEFAULT);
-        assert_eq!(notice.r#type(), TransactionType::Request(Opcode::ServerMsg));
+        assert_eq!(notice.opcode(), Opcode::ServerMsg);
         assert_eq!(
             notice.field(FieldId::ChatOptions).map(Field::as_u16),
             Some(1)

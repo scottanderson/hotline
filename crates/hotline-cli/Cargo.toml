@@ -38,6 +38,7 @@ toml = { workspace = true }
 toml_edit = { workspace = true }
 
 [dev-dependencies]
+hotline-proto = { workspace = true, features = ["test-util"] }
 hotline-server = { workspace = true }
 tempfile = { workspace = true }
 

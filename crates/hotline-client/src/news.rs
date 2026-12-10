@@ -1,10 +1,10 @@
 //! Threaded news requests.
 
-use hotline_proto::Reply;
+use hotline_proto::IncomingReply;
 use hotline_proto::types::{
     HlDate, HlPath, NewsArticleListData, NewsArticleSummary, NewsCategoryListEntry,
 };
-use hotline_proto::{Field, FieldId, Opcode, Received, Transaction};
+use hotline_proto::{Field, FieldId, Opcode, Transaction};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
@@ -17,7 +17,7 @@ use crate::error::Result;
 /// [`myField_NewsCatListData15`]: hotline_proto::FieldId::NewsCatListData15
 /// [`myField_NewsCatListData`]: hotline_proto::FieldId::NewsCatListData
 fn category_entries(
-    reply: &Transaction<Received, Reply>,
+    reply: &Transaction<IncomingReply>,
 ) -> hotline_proto::Result<Vec<NewsCategoryListEntry>> {
     if reply
         .fields
@@ -205,15 +205,13 @@ impl HotlineClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hotline_proto::Request;
     use hotline_proto::text_encoding;
 
-    fn reply(fields: Vec<Field>) -> Transaction<Received, Reply> {
-        let reply = Transaction::request(Opcode::GetNewsCatNameList, vec![])
+    fn reply(fields: Vec<Field>) -> Transaction<IncomingReply> {
+        Transaction::request(Opcode::GetNewsCatNameList, vec![])
             .received(text_encoding::DEFAULT)
             .reply(fields)
-            .received(text_encoding::DEFAULT);
-        Transaction::<Received, Request>::try_from(reply).expect_err("a reply")
+            .received(text_encoding::DEFAULT)
     }
 
     #[test]

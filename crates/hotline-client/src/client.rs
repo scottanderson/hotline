@@ -16,8 +16,8 @@ use hotline_codec::{Client, RequestSink, TransactionCodec};
 use hotline_proto::htxf::HtxfHeader;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
-    Built, ClientHandshake, Field, FieldId, Opcode, Received, Reply, Request, ServerHandshake,
-    Transaction,
+    Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, IncomingRequest, Opcode,
+    OutgoingRequest, ServerHandshake, Transaction,
 };
 
 use crate::ban::Ban;
@@ -50,7 +50,7 @@ const RESUME: u16 = 1;
 /// permanently closed because the connection ended. See [`read_loop`]'s
 /// shutdown handling.
 enum PendingState {
-    Open(HashMap<u32, oneshot::Sender<Transaction<Received, Reply>>>),
+    Open(HashMap<u32, oneshot::Sender<Transaction<IncomingReply>>>),
     Closed,
 }
 
@@ -89,10 +89,7 @@ impl HotlineClient {
     /// list changes, news posts, disconnect notices, etc).
     pub async fn connect<A: ToSocketAddrs>(
         addr: A,
-    ) -> Result<(
-        Self,
-        mpsc::UnboundedReceiver<Transaction<Received, Request>>,
-    )> {
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Transaction<IncomingRequest>>)> {
         let mut stream = TcpStream::connect(addr).await?;
         let peer = stream.peer_addr()?;
 
@@ -145,7 +142,7 @@ impl HotlineClient {
         &self,
         opcode: Opcode,
         fields: Vec<Field<Built<'_>>>,
-    ) -> Result<Transaction<Received, Reply>> {
+    ) -> Result<Transaction<IncomingReply>> {
         let tx = Transaction::request(opcode, fields);
 
         let (reply_tx, reply_rx) = oneshot::channel();
@@ -354,7 +351,7 @@ impl HotlineClient {
     }
 
     /// Write `tx` and note the traffic.
-    async fn send(&self, tx: Transaction<Built<'_>, Request>) -> Result<()> {
+    async fn send(&self, tx: Transaction<OutgoingRequest<'_>>) -> Result<()> {
         self.writer.sink.lock().await.send_request(tx).await?;
         self.shared.touch();
         Ok(())
@@ -676,7 +673,7 @@ pub(crate) async fn open_transfer(addr: SocketAddr, header: HtxfHeader) -> Resul
 /// A chat reply's [`myField_ChatID`] (114).
 ///
 /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
-fn chat_id(reply: &Transaction<Received, Reply>) -> Result<u32> {
+fn chat_id(reply: &Transaction<IncomingReply>) -> Result<u32> {
     reply
         .field(FieldId::ChatID)
         .map(Field::as_u32)
@@ -686,7 +683,7 @@ fn chat_id(reply: &Transaction<Received, Reply>) -> Result<u32> {
 /// A transfer reply's [`myField_RefNum`] (107).
 ///
 /// [`myField_RefNum`]: hotline_proto::FieldId::RefNum
-fn reference(reply: &Transaction<Received, Reply>) -> Result<u32> {
+fn reference(reply: &Transaction<IncomingReply>) -> Result<u32> {
     reply
         .field(FieldId::RefNum)
         .map(Field::as_u32)
@@ -705,15 +702,15 @@ impl Shared {
 async fn read_loop(
     mut reader: FramedRead<OwnedReadHalf, TransactionCodec<Client>>,
     shared: Arc<Shared>,
-    events: mpsc::UnboundedSender<Transaction<Received, Request>>,
+    events: mpsc::UnboundedSender<Transaction<IncomingRequest>>,
 ) {
     while let Some(Ok(tx)) = reader.next().await {
         shared.touch();
-        match Transaction::<Received, Request>::try_from(tx) {
-            Ok(push) => {
+        match tx {
+            Incoming::Request(push) => {
                 let _ = events.send(push);
             }
-            Err(reply) => {
+            Incoming::Reply(reply) => {
                 let sender = match &mut *shared.pending.lock().await {
                     PendingState::Open(map) => map.remove(&reply.id()),
                     PendingState::Closed => None,
@@ -768,9 +765,6 @@ mod tests {
             .unwrap();
 
         let push = events.recv().await.unwrap();
-        assert_eq!(
-            push.r#type(),
-            hotline_proto::TransactionType::Request(Opcode::ServerMsg)
-        );
+        assert_eq!(push.opcode(), Opcode::ServerMsg);
     }
 }

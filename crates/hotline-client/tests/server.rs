@@ -16,7 +16,7 @@ use hotline_client::{
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::FolderItemHeader;
 use hotline_proto::types::{HlPath, UserChangeOptions};
-use hotline_proto::{FieldId, Opcode, Received, Request, Transaction, TransactionType};
+use hotline_proto::{FieldId, IncomingRequest, Opcode, Transaction};
 use hotline_server::{InMemoryFileProvider, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -58,13 +58,13 @@ async fn start_server_config(config: ServerConfig, providers: Providers) -> Sock
 
 /// The next push with `opcode`, skipping every other push.
 async fn next_push(
-    events: &mut UnboundedReceiver<Transaction<Received, Request>>,
+    events: &mut UnboundedReceiver<Transaction<IncomingRequest>>,
     opcode: Opcode,
-) -> Transaction<Received, Request> {
+) -> Transaction<IncomingRequest> {
     timeout(WAIT, async {
         loop {
             let tx = events.recv().await.expect("connection open");
-            if tx.r#type() == TransactionType::Request(opcode) {
+            if tx.opcode() == opcode {
                 return tx;
             }
         }
@@ -81,7 +81,7 @@ async fn join_as(
     nick: &str,
 ) -> (
     HotlineClient,
-    UnboundedReceiver<Transaction<Received, Request>>,
+    UnboundedReceiver<Transaction<IncomingRequest>>,
 ) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login(login, password).await.unwrap();
@@ -102,7 +102,7 @@ async fn join(
     nick: &str,
 ) -> (
     HotlineClient,
-    UnboundedReceiver<Transaction<Received, Request>>,
+    UnboundedReceiver<Transaction<IncomingRequest>>,
 ) {
     join_as(addr, "guest", "", nick).await
 }
