@@ -66,18 +66,7 @@ impl Encoding {
     /// The longest start of `s` that encodes to at most `max` bytes, cut
     /// at a character boundary.
     pub fn cut(self, s: &str, max: usize) -> &str {
-        if self.encode(s).len() <= max {
-            return s;
-        }
-        let mut len = 0_usize;
-        let end = s
-            .char_indices()
-            .find(|&(_, c)| {
-                len = len.saturating_add(self.encode(c.encode_utf8(&mut [0; 4])).len());
-                len > max
-            })
-            .map_or(s.len(), |(i, _)| i);
-        s.get(..end).unwrap_or(s)
+        self.encode_start(s, max).1
     }
 
     /// Encode `s`. An unmappable codepoint becomes a single
@@ -114,26 +103,72 @@ impl Encoding {
     /// Encode `s` as [`Encoding::encode`] does, cut at a whole character to
     /// at most `max` bytes.
     pub fn encode_truncated(self, s: &str, max: usize) -> Vec<u8> {
+        self.encode_start(s, max).0
+    }
+
+    /// The longest start of `s` that encodes to at most `max` bytes, and
+    /// its bytes.
+    fn encode_start(self, s: &str, max: usize) -> (Vec<u8>, &str) {
         let mut encoder = self.0.new_encoder();
-        let mut out = vec![0; max];
-        let mut written = 0;
-        let mut remaining = s;
-        loop {
+        let len = encoder.max_buffer_length_from_utf8_without_replacement(s.len());
+        let mut out = vec![0; len.map_or(max, |len| len.min(max))];
+        let mut written = 0_usize;
+        let mut read = 0_usize;
+        let full = loop {
             let rest = out.get_mut(written..).unwrap_or_default();
-            let (result, read, wrote) =
-                encoder.encode_from_utf8_without_replacement(remaining, rest, true);
-            remaining = remaining.get(read..).unwrap_or_default();
-            written = written.saturating_add(wrote);
+            let input = s.get(read..).unwrap_or_default();
+            let (result, r, w) = encoder.encode_from_utf8_without_replacement(input, rest, false);
+            read = read.saturating_add(r);
+            written = written.saturating_add(w);
             match (result, out.get_mut(written)) {
                 (encoding_rs::EncoderResult::Unmappable(_), Some(byte)) => {
                     *byte = FALLBACK_BYTE;
                     written = written.saturating_add(1);
                 }
-                _ => break,
+                (encoding_rs::EncoderResult::Unmappable(c), None) => {
+                    read = read.saturating_sub(c.len_utf8());
+                    break false;
+                }
+                (result, _) => break result == encoding_rs::EncoderResult::OutputFull,
+            }
+        };
+        out.truncate(written);
+        let mut pending = false;
+        if full {
+            // The encoder asks for room for its longest character, but a shorter one can fit.
+            for c in s.get(read..).unwrap_or_default().chars() {
+                let was_pending = encoder.has_pending_state();
+                let mut buf = [0; 16];
+                let (result, _, w) = encoder.encode_from_utf8_without_replacement(
+                    c.encode_utf8(&mut [0; 4]),
+                    &mut buf,
+                    false,
+                );
+                let fallback = matches!(result, encoding_rs::EncoderResult::Unmappable(_));
+                let len = w.saturating_add(usize::from(fallback));
+                if out.len().saturating_add(len) > max {
+                    // The encoder state now includes a character that is not in `out`.
+                    pending = was_pending;
+                    break;
+                }
+                out.extend_from_slice(buf.get(..w).unwrap_or_default());
+                if fallback {
+                    out.push(FALLBACK_BYTE);
+                }
+                read = read.saturating_add(c.len_utf8());
             }
         }
-        out.truncate(written);
-        out
+        let mut start = s.get(..read).unwrap_or_default();
+        // A stateful encoding needs an end sequence after a character in a non-ASCII state.
+        if pending || encoder.has_pending_state() {
+            out = self.encode(start);
+            while out.len() > max {
+                let end = start.char_indices().next_back().map_or(0, |(i, _)| i);
+                start = start.get(..end).unwrap_or_default();
+                out = self.encode(start);
+            }
+        }
+        (out, start)
     }
 }
 
@@ -180,6 +215,53 @@ mod tests {
         assert_eq!(DEFAULT.cut("caf\u{e9}s", 4), "caf\u{e9}");
         assert_eq!(Encoding(encoding_rs::UTF_8).cut("caf\u{e9}s", 4), "caf");
         assert_eq!(DEFAULT.cut("short", 31), "short");
+    }
+
+    #[test]
+    fn cut_counts_each_escape_of_a_stateful_encoding_once() {
+        let jp = Encoding(encoding_rs::ISO_2022_JP);
+        assert_eq!(
+            jp.cut("\u{3042}\u{3044}\u{3046}\u{3048}", 12),
+            "\u{3042}\u{3044}\u{3046}"
+        );
+    }
+
+    #[test]
+    fn cut_leaves_room_for_the_end_sequence_of_a_stateful_encoding() {
+        let jp = Encoding(encoding_rs::ISO_2022_JP);
+        assert_eq!(jp.cut("\u{3042}\u{3044}\u{3046}", 11), "\u{3042}\u{3044}");
+        assert_eq!(jp.cut("\u{3042}", 7), "");
+    }
+
+    #[test]
+    fn cut_gives_the_longest_start_that_fits() {
+        let samples = [
+            "",
+            "caf\u{e9}s",
+            "a\u{1f389}b",
+            "\u{3042}\u{3044}\u{3046}",
+            "ab\u{3042}c\u{3044}\u{1f389}d\u{3046}e",
+        ];
+        let encodings = [
+            encoding_rs::MACINTOSH,
+            encoding_rs::SHIFT_JIS,
+            encoding_rs::ISO_2022_JP,
+            encoding_rs::UTF_8,
+        ];
+        for encoding in encodings.map(Encoding) {
+            for s in samples {
+                for max in 0..32 {
+                    let c = encoding.cut(s, max);
+                    assert!(s.starts_with(c));
+                    assert!(encoding.encode(c).len() <= max);
+                    assert_eq!(encoding.encode_truncated(s, max), encoding.encode(c));
+                    let rest = s.get(c.len()..).unwrap_or_default();
+                    if let Some(next) = rest.chars().next() {
+                        assert!(encoding.encode(&format!("{c}{next}")).len() > max);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -326,5 +408,18 @@ mod tests {
     #[test]
     fn encode_truncated_falls_back_for_an_unmappable_codepoint() {
         assert_eq!(DEFAULT.encode_truncated("a\u{1f389}b", 2), b"a?");
+    }
+
+    #[test]
+    fn encode_truncated_keeps_a_fallback_byte_that_fits_in_shift_jis() {
+        let sjis = Encoding(encoding_rs::SHIFT_JIS);
+        assert_eq!(sjis.encode_truncated("caf\u{e9}s", 4), b"caf?");
+    }
+
+    #[test]
+    fn encode_truncated_ends_iso_2022_jp_in_ascii() {
+        let jp = Encoding(encoding_rs::ISO_2022_JP);
+        let bytes = jp.encode_truncated("\u{3042}\u{3044}\u{3046}", 11);
+        assert_eq!(bytes, jp.encode("\u{3042}\u{3044}"));
     }
 }
