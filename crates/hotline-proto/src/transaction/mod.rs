@@ -77,7 +77,7 @@ pub struct Transaction<K: Kind> {
     /// Nonzero on an error reply.
     error: u32,
     /// The fields themselves.
-    pub fields: Vec<Field<K::FieldState>>,
+    fields: Vec<Field<K::FieldState>>,
 }
 
 impl<'a> Transaction<OutgoingRequest<'a>> {
@@ -186,6 +186,11 @@ impl<K: Kind> Transaction<K> {
     /// Find all fields with the given ID.
     pub fn fields(&self, id: FieldId) -> impl Iterator<Item = &Field<K::FieldState>> {
         Fields(&self.fields).fields(id)
+    }
+
+    /// All the fields, in wire order.
+    pub const fn field_list(&self) -> &[Field<K::FieldState>] {
+        self.fields.as_slice()
     }
 }
 

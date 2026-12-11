@@ -1251,7 +1251,7 @@ mod tests {
         let reply = reply.into_reply().expect("not a reply");
         let names: Vec<_> = reply
             .received(encoding)
-            .fields
+            .field_list()
             .iter()
             .map(|f| {
                 hotline_proto::types::FileNameWithInfo::decode(f.as_bytes(), encoding)
@@ -1286,7 +1286,7 @@ mod tests {
             .unwrap();
         assert!(!reply.is_error());
         let reply = reply.into_reply().expect("not a reply");
-        assert_eq!(reply.fields.len(), 1);
+        assert_eq!(reply.field_list().len(), 1);
     }
 
     #[tokio::test]

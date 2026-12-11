@@ -481,7 +481,7 @@ mod tests {
             .unwrap();
         assert!(!reply.is_error());
         let reply = reply.into_reply().expect("not a reply");
-        assert_eq!(reply.fields.len(), 2);
+        assert_eq!(reply.field_list().len(), 2);
     }
 
     #[tokio::test]
@@ -576,7 +576,7 @@ mod tests {
             .try_into()
             .unwrap();
         let reply = reply.into_reply().expect("not a reply");
-        assert_eq!(reply.fields.len(), 0);
+        assert_eq!(reply.field_list().len(), 0);
     }
 
     #[tokio::test]
@@ -622,7 +622,7 @@ mod tests {
             .unwrap();
         assert!(!reply.is_error());
         let reply = reply.into_reply().expect("not a reply");
-        assert_eq!(reply.fields.len(), 1);
+        assert_eq!(reply.field_list().len(), 1);
 
         let getthread = request(
             Opcode::GetNewsArtData,

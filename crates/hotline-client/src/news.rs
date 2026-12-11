@@ -20,7 +20,7 @@ fn category_entries(
     reply: &Transaction<IncomingReply>,
 ) -> hotline_proto::Result<Vec<NewsCategoryListEntry>> {
     if reply
-        .fields
+        .field_list()
         .first()
         .is_some_and(|f| f.id == FieldId::NewsCatListData15)
     {

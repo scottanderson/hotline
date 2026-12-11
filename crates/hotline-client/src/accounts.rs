@@ -165,7 +165,7 @@ impl HotlineClient {
     pub async fn get_user(&self, login: &str) -> Result<UserAccount> {
         let fields = vec![Field::string(FieldId::UserLogin, login)];
         let reply = self.request(Opcode::GetUser, fields).await?;
-        Ok(UserAccount::from_fields(&reply.fields))
+        Ok(UserAccount::from_fields(reply.field_list()))
     }
 
     /// Replace the account with `account`'s login, [`myTran_SetUser`] (353).
