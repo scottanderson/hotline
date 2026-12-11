@@ -39,7 +39,7 @@ pub use tab::Tab;
 pub use text_box::TextBox;
 
 use crate::file_edit::FileEdit;
-use crate::session::{NewsFolder, NewsTarget};
+use crate::session::{NewsFolder, NewsTarget, without_lnk};
 use crate::tasks::TaskRow;
 use crate::transfer::Start;
 use crate::ui::{self, Areas};
@@ -1693,11 +1693,11 @@ fn row_at(offset: usize, row: u16, len: usize) -> Option<usize> {
         .filter(|&index| index < len)
 }
 
-/// Download `file` under its own name.
+/// Download `file` under its own name, without a ".lnk" at its end.
 fn download_file(file: &FileNameWithInfo) -> Action {
     Action::DownloadFile {
         name: file.name.clone(),
-        save_as: file.name.clone(),
+        save_as: without_lnk(&file.name).into(),
         start: Start::Ask,
     }
 }
@@ -2770,6 +2770,26 @@ mod tests {
         let _ = view.handle_key(key(KeyCode::F(3)), &users(), &files());
         assert_eq!(view.handle_key(ctrl('x'), &users(), &files()), Action::None);
         assert_eq!(view.modal, None);
+    }
+
+    #[test]
+    fn download_file_saves_a_link_without_its_lnk() {
+        let mut view = granted();
+        let _ = view.handle_key(key(KeyCode::F(3)), &users(), &files());
+        let links = [FileNameWithInfo {
+            file_type: *b"TEXT",
+            creator: [0; 4],
+            size: 0,
+            name: "readme.txt.LNK".into(),
+        }];
+        assert_eq!(
+            view.handle_key(key(KeyCode::Enter), &users(), &links),
+            Action::DownloadFile {
+                name: "readme.txt.LNK".into(),
+                save_as: "readme.txt".into(),
+                start: Start::Ask,
+            }
+        );
     }
 
     #[test]

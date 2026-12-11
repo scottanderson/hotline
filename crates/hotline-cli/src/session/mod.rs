@@ -31,7 +31,7 @@ pub use mode::Mode;
 pub use request::{Next, Pending, failure};
 use running::RunningTransfer;
 pub use threaded_news::{ArticleText, NewsFolder, NewsFolderNode, NewsTarget, NewsThread};
-pub use transfers::TransferLine;
+pub use transfers::{TransferLine, without_lnk};
 
 use crate::line::{Line, LineKind, Scrollback};
 

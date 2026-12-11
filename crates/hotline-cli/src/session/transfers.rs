@@ -156,7 +156,7 @@ impl ClientSession {
         lines: &UnboundedSender<TransferLine>,
     ) -> Pending<Option<Conflict>> {
         let started_at = Instant::now();
-        let root = self.download_dir.join(local_name(name));
+        let root = self.download_dir.join(local_name(without_lnk(name)));
         let client = client.clone();
         let path = self.file_path.clone();
         let name = name.to_string();
@@ -603,6 +603,17 @@ async fn send_folder(
     Ok((files, bytes))
 }
 
+/// `name` without a ".lnk" at its end, in any case, as the default name of
+/// a download. A name of only ".lnk" stays.
+pub fn without_lnk(name: &str) -> &str {
+    name.len()
+        .checked_sub(4)
+        .filter(|&split| split > 0)
+        .and_then(|split| name.split_at_checked(split))
+        .filter(|(_, ext)| ext.eq_ignore_ascii_case(".lnk"))
+        .map_or(name, |(stem, _)| stem)
+}
+
 /// The server file name `name` as one local path component.
 fn local_name(name: &str) -> String {
     let name = name.replace(['/', '\\', ':'], "_");
@@ -912,6 +923,17 @@ mod tests {
             partial_path(Path::new("dl/a.txt")),
             Path::new("dl/a.txt.hpf")
         );
+    }
+
+    #[test]
+    fn without_lnk_drops_the_lnk_of_a_name() {
+        assert_eq!(without_lnk("doom.wad.lnk"), "doom.wad");
+        assert_eq!(without_lnk("Doom.LNK"), "Doom");
+        assert_eq!(without_lnk("a.lnk"), "a");
+        assert_eq!(without_lnk(".lnk"), ".lnk");
+        assert_eq!(without_lnk("lnk"), "lnk");
+        assert_eq!(without_lnk("é.lnk"), "é");
+        assert_eq!(without_lnk("doom.wad"), "doom.wad");
     }
 
     #[test]
