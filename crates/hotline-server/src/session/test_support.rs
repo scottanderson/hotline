@@ -4,10 +4,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use hotline_proto::consts::Access;
-use hotline_proto::opcode::{Opcode, TransactionType};
 use hotline_proto::text_encoding::{self, EncodingHandle};
-use hotline_proto::transaction::Request;
-use hotline_proto::{Field, Received, Transaction};
+use hotline_proto::{Field, Opcode, Received, Request, Transaction, TransactionType};
 
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry, ActivityLog};

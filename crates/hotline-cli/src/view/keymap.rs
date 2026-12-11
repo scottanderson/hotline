@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::cmp::Reverse;
 
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rustc_hash::{FxHashMap, FxHashSet};
 

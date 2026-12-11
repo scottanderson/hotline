@@ -20,11 +20,10 @@ use std::path::PathBuf;
 
 use hotline_client::{Ban, ClientInfoText, ClientUserInfo, HotlineClient, UserAccount};
 use hotline_proto::FieldId;
-use hotline_proto::opcode::Opcode;
+use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{EncodingHandle, to_wire_lines};
-use hotline_proto::transaction::Request;
 use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserNameWithInfo};
-use hotline_proto::{Access, Field, Received, Transaction};
+use hotline_proto::{Field, Opcode, Received, Request, Transaction};
 
 use crate::line::{Line, LineKind, Scrollback};
 
@@ -631,7 +630,7 @@ mod tests {
 
     #[test]
     fn new_msg_adds_the_post_to_the_top_of_the_news() {
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         session.news = Some("From bob\rold".to_string());
@@ -650,7 +649,7 @@ mod tests {
 
     #[test]
     fn disconnect_msg_ends_the_session_with_the_reason() {
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         session.show_agreement("terms".into());
@@ -668,7 +667,7 @@ mod tests {
 
     #[test]
     fn disconnect_msg_without_text_changes_nothing() {
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let tx = test_support::push(Opcode::DisconnectMsg, vec![]);
@@ -691,7 +690,7 @@ mod tests {
 
     #[test]
     fn new_msg_counts_a_post_before_the_news_is_fetched() {
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let post = test_support::push(Opcode::NewMsg, vec![Field::string(FieldId::Data, "hi")]);
@@ -839,7 +838,7 @@ mod tests {
 
     #[test]
     fn chat_msg_shows_each_line_on_its_own() {
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let chat = test_support::push(
@@ -892,7 +891,7 @@ mod tests {
     #[test]
     fn chat_invite_push_is_recognized_despite_sharing_its_wire_value_with_a_client_opcode() {
         use hotline_proto::FieldId;
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let invite = test_support::push(
@@ -921,7 +920,7 @@ mod tests {
     #[test]
     fn notify_change_user_carries_admin_color_for_new_and_existing_users() {
         use hotline_proto::FieldId;
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let admin_change = test_support::push(
@@ -957,7 +956,7 @@ mod tests {
     #[test]
     fn notify_change_user_notes_a_rename() {
         use hotline_proto::FieldId;
-        use hotline_proto::opcode::Opcode;
+        use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let joined = test_support::push(

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 
 use super::{MenuItem, Tab, TextBox};
 

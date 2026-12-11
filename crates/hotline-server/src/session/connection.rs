@@ -20,11 +20,11 @@ use tokio_util::codec::Framed;
 use hotline_codec::{CodecError, Server, TransactionCodec};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::opcode::Opcode;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::transaction::Request;
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
-use hotline_proto::{ClientHandshake, Field, Received, ServerHandshake, Transaction};
+use hotline_proto::{
+    ClientHandshake, Field, Opcode, Received, Request, ServerHandshake, Transaction,
+};
 
 use crate::time::deadline;
 
@@ -1098,7 +1098,7 @@ mod tests {
     use crate::session::test_support::*;
     use hotline_codec::{Client, RequestSink};
     use hotline_proto::Built;
-    use hotline_proto::opcode::TransactionType;
+    use hotline_proto::TransactionType;
     use hotline_proto::text_encoding;
 
     #[test]

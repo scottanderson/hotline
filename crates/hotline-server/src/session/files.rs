@@ -5,10 +5,9 @@ use std::time::SystemTime;
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::htxf::{self, ResumedFork};
-use hotline_proto::transaction::Request;
+use hotline_proto::htxf::{self, ForkHeader, ResumedFork};
 use hotline_proto::types::{self, HlPath};
-use hotline_proto::{Field, ForkHeader, Received, Transaction};
+use hotline_proto::{Field, Received, Request, Transaction};
 
 use crate::account::AccessExtra;
 use crate::activity::Activity;
@@ -695,7 +694,7 @@ mod tests {
     use super::*;
     use crate::providers::Providers;
     use crate::session::test_support::*;
-    use hotline_proto::opcode::Opcode;
+    use hotline_proto::Opcode;
     use hotline_proto::text_encoding;
 
     #[tokio::test]
@@ -1035,7 +1034,7 @@ mod tests {
         };
         assert_eq!(
             push.r#type(),
-            hotline_proto::opcode::TransactionType::Request(Opcode::DownloadInfo)
+            hotline_proto::TransactionType::Request(Opcode::DownloadInfo)
         );
         assert_eq!(
             push.received(text_encoding::DEFAULT)

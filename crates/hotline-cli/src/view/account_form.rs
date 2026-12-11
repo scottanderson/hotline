@@ -1,5 +1,5 @@
 use hotline_client::{Password, UserAccount};
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextBox;

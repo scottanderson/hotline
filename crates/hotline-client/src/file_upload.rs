@@ -2,8 +2,7 @@
 
 use std::net::SocketAddr;
 
-use hotline_proto::htxf::FLAT_FILE_HEADER_LEN;
-use hotline_proto::{HtxfHeader, HtxfType};
+use hotline_proto::htxf::{FLAT_FILE_HEADER_LEN, HtxfHeader, HtxfType};
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
 use crate::client::open_transfer;

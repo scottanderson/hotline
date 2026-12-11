@@ -2,7 +2,8 @@
 
 use std::net::SocketAddr;
 
-use hotline_proto::{Encoding, HtxfHeader, HtxfType};
+use hotline_proto::htxf::{HtxfHeader, HtxfType};
+use hotline_proto::text_encoding::Encoding;
 
 use crate::client::open_transfer;
 use crate::error::Result;

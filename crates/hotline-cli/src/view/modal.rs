@@ -1,5 +1,5 @@
 use hotline_client::{ClientInfoText, FileInfo};
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 
 use super::{AccountForm, ConnectForm, OptionsForm, Palette, TextBox};
 use crate::config::Config;

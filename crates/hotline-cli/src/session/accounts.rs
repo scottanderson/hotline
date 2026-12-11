@@ -12,7 +12,7 @@
 //! [`myTran_SetUser`]: hotline_proto::Opcode::SetUser
 
 use hotline_client::{AccountChange, HotlineClient, UserAccount};
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 
 use super::{ClientSession, Pending};
 use crate::line::LineKind;

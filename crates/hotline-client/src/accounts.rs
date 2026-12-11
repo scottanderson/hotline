@@ -1,6 +1,7 @@
 //! Account administration requests.
 
-use hotline_proto::{Access, Built, Field, FieldId, FieldList, Opcode, Received};
+use hotline_proto::consts::Access;
+use hotline_proto::{Built, Field, FieldId, FieldList, Opcode, Received};
 
 use crate::client::HotlineClient;
 use crate::error::Result;

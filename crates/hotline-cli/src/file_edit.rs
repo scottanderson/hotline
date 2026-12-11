@@ -1,6 +1,6 @@
 //! The text a file operation asks for.
 
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 
 /// A file operation that takes one line of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

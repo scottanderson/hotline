@@ -2,8 +2,8 @@
 
 use std::io;
 
-use hotline_proto::Encoding;
 use hotline_proto::htxf::{FLAT_FILE_HEADER_LEN, FolderAction, FolderItemHeader};
+use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types::ResumeData;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

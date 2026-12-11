@@ -2,8 +2,7 @@
 
 use hotline_client::{HotlineClient, JoinedChat};
 use hotline_proto::text_encoding;
-use hotline_proto::transaction::Request;
-use hotline_proto::{Field, FieldId, Received, Transaction};
+use hotline_proto::{Field, FieldId, Received, Request, Transaction};
 
 use super::{ChatInvite, ChatRoom, ClientSession, Pending, display_text};
 use crate::line::LineKind;

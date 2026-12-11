@@ -14,14 +14,12 @@ use tokio_util::sync::CancellationToken;
 
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::{FlatFileInfo, HtxfType};
-use hotline_proto::opcode::Opcode;
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::transaction::Request;
 use hotline_proto::types::{
     FileNameWithInfo, HlDate, HlPath, NewsArticleListData, NewsArticleSummary,
     NewsCategoryListEntry, NewsFlavor,
 };
-use hotline_proto::{Built, Field, FieldId, Transaction};
+use hotline_proto::{Built, Field, FieldId, Opcode, Request, Transaction};
 
 use crate::account::{AccessExtra, Account, AccountProvider, AccountStores};
 use crate::activity::{ActivityEntry, ActivityLog};
@@ -2097,7 +2095,7 @@ mod tests {
             .received(hotline_proto::text_encoding::DEFAULT);
         assert_eq!(
             push.r#type(),
-            hotline_proto::opcode::TransactionType::Request(Opcode::DisconnectMsg)
+            hotline_proto::TransactionType::Request(Opcode::DisconnectMsg)
         );
         assert_eq!(push.string(FieldId::Data).as_deref(), Some("Back soon."));
     }

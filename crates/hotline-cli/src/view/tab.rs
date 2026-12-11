@@ -1,4 +1,4 @@
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 
 /// The screen shown in the main area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

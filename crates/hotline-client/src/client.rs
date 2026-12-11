@@ -13,10 +13,10 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use hotline_codec::{Client, RequestSink, TransactionCodec};
-use hotline_proto::transaction::{Reply, Request};
+use hotline_proto::htxf::HtxfHeader;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
-    Built, ClientHandshake, Field, FieldId, HtxfHeader, Opcode, Received, ServerHandshake,
+    Built, ClientHandshake, Field, FieldId, Opcode, Received, Reply, Request, ServerHandshake,
     Transaction,
 };
 
@@ -770,7 +770,7 @@ mod tests {
         let push = events.recv().await.unwrap();
         assert_eq!(
             push.r#type(),
-            hotline_proto::opcode::TransactionType::Request(Opcode::ServerMsg)
+            hotline_proto::TransactionType::Request(Opcode::ServerMsg)
         );
     }
 }

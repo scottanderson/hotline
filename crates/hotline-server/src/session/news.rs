@@ -2,10 +2,8 @@
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::opcode::Opcode;
-use hotline_proto::transaction::Request;
 use hotline_proto::types::HlPath;
-use hotline_proto::{Field, Received, Transaction};
+use hotline_proto::{Field, Opcode, Received, Request, Transaction};
 
 use crate::flood::FloodEvent;
 use crate::news::{PostError, body_from_wire, body_to_wire};
@@ -311,7 +309,7 @@ mod tests {
 
     use super::*;
     use crate::state::RecipientMessage;
-    use hotline_proto::opcode::TransactionType;
+    use hotline_proto::TransactionType;
     use hotline_proto::text_encoding;
 
     use crate::session::test_support::*;

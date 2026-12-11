@@ -3,8 +3,7 @@
 use std::future::Future;
 
 use futures::SinkExt;
-use hotline_proto::transaction::Request;
-use hotline_proto::{Built, Transaction};
+use hotline_proto::{Built, Request, Transaction};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::{Framed, FramedWrite};
 

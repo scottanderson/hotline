@@ -39,9 +39,8 @@ use file_edit::FileEdit;
 use futures::future::{BoxFuture, OptionFuture};
 use hotline_client::HotlineClient;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::transaction::Request;
 use hotline_proto::types::HlPath;
-use hotline_proto::{Received, Transaction};
+use hotline_proto::{Received, Request, Transaction};
 use session::{
     ClientSession, Disconnect, EventOutcome, KEEP_ALIVE, Mode, NewsFolder, NewsTarget, TransferLine,
 };

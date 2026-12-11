@@ -67,7 +67,7 @@ pub enum FieldId {
     ///
     /// Original: `myField_ChatOptions`.
     ChatOptions = 109,
-    /// 64-bit access privilege bitmap. See [`crate::Access`].
+    /// 64-bit access privilege bitmap. See [`Access`](crate::consts::Access).
     ///
     /// Original: `myField_UserAccess`.
     UserAccess = 110,

@@ -40,7 +40,7 @@ pub use header::TransactionHeader;
 pub use kind::{AnyKind, Kind, Reply, Request, Stamped};
 pub use trans_counter::TransCounter;
 
-use crate::Access;
+use crate::consts::Access;
 use crate::error::{ProtoError, Result};
 use crate::field::FieldId;
 use crate::field::{Built, Field, FieldList, Received};
@@ -51,8 +51,8 @@ use crate::wire::{ArrayWriter, Placeholder};
 
 /// A complete transaction: fixed fields plus its field list. `fields.len()`
 /// *is* the wire's `count`; there is no separate count to keep in sync.
-/// Assumes a single-part transaction (`total_size == data_size` on the wire); see the
-/// [module docs](self) for `total_size`/`data_size` and [`TransactionHeader`].
+/// Assumes a single-part transaction (`total_size == data_size` on the wire); see
+/// [`TransactionHeader`] for `total_size` and `data_size`.
 ///
 /// A [`Built`] transaction is one to send. A [`Received`] transaction was
 /// read off the wire. A built transaction gets its encoding at

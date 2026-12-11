@@ -1,5 +1,4 @@
-use hotline_proto::transaction::Request;
-use hotline_proto::{Built, Transaction};
+use hotline_proto::{Built, Request, Transaction};
 use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 

@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use hotline_client::Ban;
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 use hotline_proto::types::{FileNameWithInfo, UserNameWithInfo};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,

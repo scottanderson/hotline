@@ -2,9 +2,9 @@
 
 use std::io;
 
-use hotline_proto::ForkHeader;
 use hotline_proto::htxf::{
-    FLAT_FILE_PREFIX_LEN, FlatFileInfo, decode_flat_file_prefix, empty_info, flat_file_header,
+    FLAT_FILE_PREFIX_LEN, FlatFileInfo, ForkHeader, decode_flat_file_prefix, empty_info,
+    flat_file_header,
 };
 use hotline_proto::text_encoding::Encoding;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};

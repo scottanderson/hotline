@@ -11,8 +11,7 @@ use crate::transaction::Transaction;
 use crate::wire::ArrayReader;
 
 /// A transaction's raw 20-byte wire prefix, decoded before its fields are
-/// readable. See the [module docs](crate::transaction) for why this is a
-/// separate type from [`Transaction`].
+/// readable.
 #[derive(Debug)]
 pub struct TransactionHeader {
     pub(super) is_reply: bool,

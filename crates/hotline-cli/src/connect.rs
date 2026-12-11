@@ -2,8 +2,7 @@
 
 use hotline_client::{HotlineClient, LoginResult};
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::transaction::Request;
-use hotline_proto::{Received, Transaction};
+use hotline_proto::{Received, Request, Transaction};
 use tokio::sync::mpsc;
 
 /// The port of a server whose address names none.

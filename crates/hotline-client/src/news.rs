@@ -1,6 +1,6 @@
 //! Threaded news requests.
 
-use hotline_proto::transaction::Reply;
+use hotline_proto::Reply;
 use hotline_proto::types::{
     HlDate, HlPath, NewsArticleListData, NewsArticleSummary, NewsCategoryListEntry,
 };
@@ -205,8 +205,8 @@ impl HotlineClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hotline_proto::Request;
     use hotline_proto::text_encoding;
-    use hotline_proto::transaction::Request;
 
     fn reply(fields: Vec<Field>) -> Transaction<Received, Reply> {
         let reply = Transaction::request(Opcode::GetNewsCatNameList, vec![])

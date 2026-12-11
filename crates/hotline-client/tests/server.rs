@@ -13,11 +13,10 @@ use std::time::Duration;
 use hotline_client::{
     AccountChange, Ban, ClientError, ClientUserInfo, HotlineClient, Password, UserAccount,
 };
+use hotline_proto::consts::Access;
 use hotline_proto::htxf::FolderItemHeader;
-use hotline_proto::opcode::TransactionType;
-use hotline_proto::transaction::Request;
 use hotline_proto::types::{HlPath, UserChangeOptions};
-use hotline_proto::{Access, FieldId, Opcode, Received, Transaction};
+use hotline_proto::{FieldId, Opcode, Received, Request, Transaction, TransactionType};
 use hotline_server::{InMemoryFileProvider, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedReceiver;

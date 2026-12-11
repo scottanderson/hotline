@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 
 /// A key hint: the key, what it does, and the privileges that turn it on.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,9 +2,7 @@
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::opcode::Opcode;
-use hotline_proto::transaction::Request;
-use hotline_proto::{Field, FieldList, Received, Transaction};
+use hotline_proto::{Field, FieldList, Opcode, Received, Request, Transaction};
 
 use crate::account::{AccessExtra, Account};
 use crate::activity::{AccountAction, Activity};
@@ -477,7 +475,7 @@ mod tests {
     use crate::account::AccountProvider;
     use crate::policy::{OpenlinePolicy, ServerPolicy, TextLimits};
     use crate::state::{Inbox, RecipientMessage, UserEntry};
-    use hotline_proto::opcode::TransactionType;
+    use hotline_proto::TransactionType;
     use std::time::Instant;
 
     use crate::session::test_support::*;

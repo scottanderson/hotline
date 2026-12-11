@@ -8,28 +8,26 @@
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 pub mod consts;
-pub mod error;
-pub mod field;
-pub mod handshake;
+mod error;
+mod field;
+mod handshake;
 #[cfg(test)]
 mod hl_protocol_md;
 pub mod htxf;
 pub mod numbers;
-pub mod opcode;
+mod opcode;
 pub mod text_encoding;
-pub mod transaction;
+mod transaction;
 pub mod types;
 pub mod wire;
 
-pub use consts::Access;
 pub use error::{ProtoError, Result};
 pub use field::{Built, Field, FieldId, FieldList, FieldValue, Received};
 pub use handshake::{ClientHandshake, SUB_PROTOCOL_HOTLINE, ServerHandshake};
-pub use htxf::{ForkHeader, HtxfHeader, HtxfType};
 pub use opcode::{Opcode, TransactionType};
-pub use text_encoding::Encoding;
-pub use transaction::{TransCounter, Transaction, TransactionHeader};
-pub use wire::{ArrayWriter, PStringTooLong, VecWriter};
+pub use transaction::{
+    AnyKind, Kind, Reply, Request, Stamped, TransCounter, Transaction, TransactionHeader,
+};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

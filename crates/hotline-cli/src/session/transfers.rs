@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use futures::future::BoxFuture;
 use hotline_client::{FolderDownload, FolderUpload, HotlineClient};
-use hotline_proto::Access;
+use hotline_proto::consts::Access;
 use hotline_proto::htxf::FolderItemHeader;
 use hotline_proto::types::{FileNameWithInfo, HlPath};
 use tokio::fs::{File, OpenOptions};

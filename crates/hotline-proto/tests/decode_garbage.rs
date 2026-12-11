@@ -2,15 +2,13 @@
 
 #![allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
-use hotline_proto::htxf::{FolderItemHeader, decode_flat_file_prefix};
+use hotline_proto::htxf::{FolderItemHeader, ForkHeader, HtxfHeader, decode_flat_file_prefix};
 use hotline_proto::text_encoding::DEFAULT;
 use hotline_proto::types::{
     FileNameWithInfo, HlPath, NewsArticleListData, NewsCategoryListEntry, ResumeData,
     UserNameWithInfo,
 };
-use hotline_proto::{
-    ClientHandshake, Field, FieldList, ForkHeader, HtxfHeader, ServerHandshake, Transaction,
-};
+use hotline_proto::{ClientHandshake, Field, FieldList, ServerHandshake, Transaction};
 
 /// A fixed xorshift generator, so a failure repeats.
 struct Rng(u64);

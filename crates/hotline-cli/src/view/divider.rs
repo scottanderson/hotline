@@ -107,7 +107,7 @@ impl View {
 mod tests {
     use std::time::Instant;
 
-    use hotline_proto::Access;
+    use hotline_proto::consts::Access;
     use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 

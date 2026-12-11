@@ -10,8 +10,7 @@ use std::marker::PhantomData;
 
 use bytes::{Buf, BytesMut};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
-use hotline_proto::transaction::{Kind, Stamped};
-use hotline_proto::{Built, Received, TransCounter, Transaction, TransactionHeader};
+use hotline_proto::{Built, Kind, Received, Stamped, TransCounter, Transaction, TransactionHeader};
 use tokio_util::codec::{Decoder, Encoder};
 
 use decode_state::DecodeState;
@@ -224,9 +223,8 @@ mod tests {
     use bytes::Bytes;
     use hotline_proto::Field;
     use hotline_proto::FieldId;
-    use hotline_proto::VecWriter;
-    use hotline_proto::opcode::{Opcode, TransactionType};
-    use hotline_proto::transaction::Request;
+    use hotline_proto::wire::VecWriter;
+    use hotline_proto::{Opcode, Request, TransactionType};
 
     #[test]
     fn server_codec_stamps_each_push_with_an_increasing_trans() {
@@ -281,7 +279,7 @@ mod tests {
 
     #[test]
     fn changing_the_encoding_handle_affects_the_very_next_decode_and_encode() {
-        let sjis = hotline_proto::Encoding::from_label("shift-jis").unwrap();
+        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis").unwrap();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"
 
         let handle = EncodingHandle::default();

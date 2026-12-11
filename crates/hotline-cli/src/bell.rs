@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 
-use hotline_proto::opcode::Opcode;
+use hotline_proto::Opcode;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

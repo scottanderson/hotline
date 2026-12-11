@@ -33,6 +33,10 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 - `Transaction` does not store the two length fields or the field
   count. `encode` calculates them. `TransactionHeader` is the 20-byte
   prefix, which a streaming decoder reads before the body.
+- Each type has one path. The core types, such as `Transaction`,
+  `Field` and `Opcode`, are at the crate root. The other types are in
+  their modules: `consts`, `htxf`, `numbers`, `text_encoding`, `types`
+  and `wire`.
 - Every text conversion takes the connection's `Encoding`.
   The default is Mac OS Roman.
 

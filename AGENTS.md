@@ -81,6 +81,10 @@ voice. This applies to replies, comments, docs, and commit messages.
   the form "You are not allowed to …". Where openline has its own text
   for a check, the check sends that text. The target checks for
   `/access` and `/0wn` in `console/` use mhxd's message.
+- Give each `hotline-proto` type one public path. Put a core type at
+  the crate root, and keep its module private. Keep a type that goes
+  with the other items of a public module, such as `wire` or `htxf`,
+  only in that module.
 - A fixed-size wire struct has a `pub const LEN`. Read it with
   `ArrayReader`. Write it with `ArrayWriter`, or `VecWriter` for a
   variable size.

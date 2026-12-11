@@ -2,10 +2,8 @@
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::opcode::Opcode;
-use hotline_proto::transaction::Request;
 use hotline_proto::types::UserNameWithInfo;
-use hotline_proto::{Field, Received, Transaction};
+use hotline_proto::{Field, Opcode, Received, Request, Transaction};
 
 use crate::account::AccessExtra;
 use crate::console::{ChatCommandActor, ConsoleReply};
@@ -517,7 +515,7 @@ mod tests {
     use super::*;
     use crate::session::connection::MsgOption;
     use crate::state::{ConsoleUpdate, RecipientMessage, UserEntry};
-    use hotline_proto::opcode::TransactionType;
+    use hotline_proto::TransactionType;
     use std::time::Instant;
 
     use crate::session::test_support::*;

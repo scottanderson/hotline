@@ -1,10 +1,10 @@
 //! Rendering, and the screen areas that mouse clicks hit.
 
 use hotline_client::FileInfo;
+use hotline_proto::consts::Access;
 use hotline_proto::text_encoding;
-use hotline_proto::transaction::Request;
 use hotline_proto::types::{FileNameWithInfo, UserFlags, UserNameWithInfo};
-use hotline_proto::{Access, Field, FieldId, Opcode, Received, Transaction};
+use hotline_proto::{Field, FieldId, Opcode, Received, Request, Transaction};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
