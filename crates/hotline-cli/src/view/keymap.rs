@@ -529,7 +529,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 29] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 30] = [
             (
                 ModalKind::Account,
                 &[
@@ -602,6 +602,7 @@ impl Default for Keymap {
             ),
             (ModalKind::Info, CLOSE),
             (ModalKind::FileInfo, CLOSE),
+            (ModalKind::Notice, CLOSE),
             (
                 ModalKind::Quit,
                 &[key(KeyCode::Char('y'), Intent::Quit), CANCEL],

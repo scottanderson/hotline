@@ -65,6 +65,8 @@ pub enum Modal {
     DeleteFile { name: Box<str> },
     /// The info of a file or folder.
     FileInfo(FileInfo),
+    /// A message to read.
+    Notice { title: Box<str>, text: Box<str> },
     /// A new local name for the download of `name`.
     SaveAs { name: Box<str>, input: TextBox },
     /// An invitation to a private chat room.
@@ -123,6 +125,7 @@ impl Modal {
             Self::DeleteBookmark { .. } => ModalKind::DeleteBookmark,
             Self::DeleteFile { .. } => ModalKind::DeleteFile,
             Self::FileInfo(_) => ModalKind::FileInfo,
+            Self::Notice { .. } => ModalKind::Notice,
             Self::SaveAs { .. } => ModalKind::SaveAs,
             Self::Invite(_) => ModalKind::Invite,
             Self::Subject { .. } => ModalKind::Subject,
@@ -224,6 +227,7 @@ pub enum ModalKind {
     DeleteBookmark,
     DeleteFile,
     FileInfo,
+    Notice,
     SaveAs,
     Invite,
     Subject,

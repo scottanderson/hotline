@@ -47,6 +47,11 @@ use crate::ui::{self, Areas};
 /// The longest gap between the two clicks of a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
+/// The text of the box for the download of a broken alias.
+const BAD_ALIAS: &str = "The item you tried to download is an alias, however, the original item \
+                         (the item that the alias points to) cannot be found, so you cannot \
+                         download it.";
+
 /// Whether `key` is a character with Ctrl or Alt.
 fn is_modified_char(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Char(_))
@@ -1302,7 +1307,9 @@ impl View {
                         return self.choose(user_id, item, users);
                     }
                 }
-                Modal::Info(_) | Modal::FileInfo(_) | Modal::Article(_) => self.modal = None,
+                Modal::Info(_) | Modal::FileInfo(_) | Modal::Article(_) | Modal::Notice { .. } => {
+                    self.modal = None;
+                }
                 Modal::InstantMsg { .. }
                 | Modal::Disconnect { .. }
                 | Modal::FileEdit { .. }
@@ -1408,16 +1415,16 @@ impl View {
 
     /// Open the folder at `index`, or download the file there, if the user
     /// may.
-    fn open_file(&self, index: usize, files: &[FileNameWithInfo]) -> Action {
+    fn open_file(&mut self, index: usize, files: &[FileNameWithInfo]) -> Action {
         match files.get(index) {
             Some(file) if file.is_folder() => Action::OpenFolder(file.name.clone()),
-            Some(file) if self.may(Access::DOWNLOAD_FILE) => download_file(file),
+            Some(file) if self.may(Access::DOWNLOAD_FILE) => self.start_download(file),
             _ => Action::None,
         }
     }
 
     /// Download the file or folder at `index`, if the user may.
-    fn download(&self, index: usize, files: &[FileNameWithInfo]) -> Action {
+    fn download(&mut self, index: usize, files: &[FileNameWithInfo]) -> Action {
         match files.get(index) {
             Some(file) if file.is_folder() && self.may(Access::DOWNLOAD_FOLDER) => {
                 Action::DownloadFolder {
@@ -1426,10 +1433,22 @@ impl View {
                 }
             }
             Some(file) if !file.is_folder() && self.may(Access::DOWNLOAD_FILE) => {
-                download_file(file)
+                self.start_download(file)
             }
             _ => Action::None,
         }
+    }
+
+    /// Download `file`, or say why a broken alias has no download.
+    fn start_download(&mut self, file: &FileNameWithInfo) -> Action {
+        if &file.file_type == b"alis" {
+            self.modal = Some(Modal::Notice {
+                title: "Cannot Download Alias".into(),
+                text: BAD_ALIAS.into(),
+            });
+            return Action::None;
+        }
+        download_file(file)
     }
 
     /// Select the file at `index`, or open it on the second click of a double click.
@@ -2790,6 +2809,25 @@ mod tests {
                 start: Start::Ask,
             }
         );
+    }
+
+    #[test]
+    fn download_of_a_broken_alias_says_why_and_sends_nothing() {
+        let alias = [FileNameWithInfo {
+            file_type: *b"alis",
+            creator: [0; 4],
+            size: 0,
+            name: "readme.txt".into(),
+        }];
+        for code in [KeyCode::Enter, KeyCode::Char('d')] {
+            let mut view = granted();
+            let _ = view.handle_key(key(KeyCode::F(3)), &users(), &files());
+            let action = view.handle_key(key(code), &users(), &alias);
+            assert_eq!(action, Action::None);
+            assert!(matches!(view.modal, Some(Modal::Notice { .. })));
+            let _ = view.handle_key(key(KeyCode::Esc), &users(), &alias);
+            assert_eq!(view.modal, None);
+        }
     }
 
     #[test]

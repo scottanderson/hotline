@@ -162,7 +162,8 @@ Backspace goes up. `d` downloads, `u` uploads a local file or folder,
 `n` creates a folder, `x` deletes, `i` shows info, `r` renames, `c`
 sets the comment, `m` moves, and `a` makes an alias. A download goes
 to `name.hpf` first. If one is there, `hlc` asks whether to resume it.
-A download of `name.lnk` saves as `name`.
+A download of `name.lnk` saves as `name`. A broken alias has no
+download, and `hlc` says so.
 
 Each row of the file list starts with an emoji for the file's Mac
 type, such as 📁 for a folder, 📝 for text, and 📷 for an image. The

@@ -998,6 +998,9 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &Modal, access: Access) {
             let text = file_info_lines(info).join("\n");
             draw_text_modal(frame, screen, 70, format!("info for {}", info.name), text);
         }
+        Modal::Notice { title, text } => {
+            draw_text_modal(frame, screen, 60, title.to_string(), text.to_string());
+        }
         Modal::Invite(invite) => {
             let text = format!("{} invites you to a private chat.", invite.from);
             draw_question(frame, screen, "private chat", text);
@@ -1609,6 +1612,13 @@ mod tests {
         })?;
         assert!(text.contains("broadcast to every user"));
         assert!(text.contains("hello"));
+
+        let text = draw_to_text(&Modal::Notice {
+            title: "Cannot Download Alias".into(),
+            text: "The item".into(),
+        })?;
+        assert!(text.contains("Cannot Download Alias"));
+        assert!(text.contains("The item"));
         Ok(())
     }
 
