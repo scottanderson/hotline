@@ -87,9 +87,7 @@ mod tests {
             .u16(0)
             .with_encoding(encoding)
             .pstring("Test Server")
-            .unwrap()
             .pstring("A description")
-            .unwrap()
             .finish();
 
         let (server, consumed) = TrackedServer::decode(&buf, encoding).unwrap();

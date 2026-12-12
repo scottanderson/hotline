@@ -108,7 +108,6 @@ mod tests {
             .u32(0x9abc_def0)
             .with_encoding(encoding)
             .pstring("caf\u{e9}")
-            .unwrap()
             .bytes(b"xy")
             .finish();
 

@@ -200,7 +200,7 @@ async fn main() -> anyhow::Result<()> {
             .map(String::as_str)
             .map(TrackerTarget::parse)
             .collect();
-        tracker::check(&targets, &args.name, &args.tracker_description)?;
+        tracker::check(&args.name)?;
         let pass_id = match args.tracker_id {
             Some(pass_id) => pass_id,
             None => tracker::load_pass_id(Path::new(&args.tracker_id_file)).await?,

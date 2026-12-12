@@ -1,4 +1,3 @@
-use hotline_proto::wire::PStringTooLong;
 use thiserror::Error;
 
 /// Result alias for this crate.
@@ -29,7 +28,4 @@ pub enum TrackerError {
     /// A reply chunk carried a message type this crate doesn't know.
     #[error("unexpected tracker message type {0}")]
     UnexpectedMessageType(u16),
-    /// A name/description/password was too long to encode.
-    #[error(transparent)]
-    StringTooLong(#[from] PStringTooLong),
 }

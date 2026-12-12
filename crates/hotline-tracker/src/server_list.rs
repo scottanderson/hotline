@@ -130,9 +130,7 @@ mod tests {
                     .u16(0)
                     .with_encoding(encoding)
                     .pstring(name)
-                    .unwrap()
                     .pstring(description)
-                    .unwrap()
                     .finish(),
             );
         }

@@ -2,8 +2,6 @@
 
 use thiserror::Error;
 
-use crate::wire::PStringTooLong;
-
 /// Convenience alias for results returned by `hotline-proto` decoders.
 pub type Result<T> = std::result::Result<T, ProtoError>;
 
@@ -33,11 +31,6 @@ pub enum ProtoError {
     /// The server (or client) rejected the handshake / login.
     #[error("protocol rejected the connection with error code {0}")]
     Rejected(u32),
-
-    /// A string was too long to encode into a 1-byte-length-prefixed
-    /// field (e.g. an `HlPath` component).
-    #[error(transparent)]
-    StringTooLong(#[from] PStringTooLong),
 
     /// A field's data, or a transaction's field count, exceeded what a
     /// `u16` length prefix can represent (65535). Reachable with

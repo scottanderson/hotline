@@ -30,7 +30,7 @@ let beacon = ServerBeacon {
     description: "A Hotline server".into(),
     password: "".into(),
 };
-let datagram = beacon.encode(encoding).unwrap();
+let datagram = beacon.encode(encoding);
 assert!(!datagram.is_empty());
 ```
 

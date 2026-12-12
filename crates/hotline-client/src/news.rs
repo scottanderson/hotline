@@ -235,7 +235,7 @@ mod tests {
         let entries = category_entries(&reply(vec![
             Field::bytes(
                 FieldId::NewsCatListData15,
-                category.encode(text_encoding::DEFAULT).unwrap(),
+                category.encode(text_encoding::DEFAULT),
             ),
             Field::bytes(FieldId::NewsCatListData, b"\x01Old".to_vec()),
         ]))

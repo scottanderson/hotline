@@ -39,8 +39,7 @@ impl HlPath {
     /// Encode to bytes suitable for a [`myField_FilePath`] (202) or [`myField_NewsPath`] (325)
     /// field.
     ///
-    /// Fails if any component name is longer than 255 bytes, since each
-    /// is written with a 1-byte length prefix.
+    /// Cuts each component name at a whole character to 255 bytes.
     ///
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
@@ -49,7 +48,7 @@ impl HlPath {
             .u16(self.components.len() as u16)
             .with_encoding(encoding);
         for name in &self.components {
-            w = w.u16(0).pstring(name)?;
+            w = w.u16(0).pstring(name);
         }
         Ok(w.finish())
     }
@@ -108,13 +107,14 @@ mod tests {
     }
 
     #[test]
-    fn path_encode_rejects_an_oversized_component() {
+    fn path_encode_cuts_a_component_to_255_bytes() {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::new(["x".repeat(256)]);
-        assert!(matches!(
-            path.encode(encoding),
-            Err(ProtoError::StringTooLong(_))
-        ));
+        let bytes = path.encode(encoding).unwrap();
+        assert_eq!(
+            HlPath::decode(&bytes, encoding).unwrap(),
+            HlPath::new(["x".repeat(255)])
+        );
     }
 
     #[test]

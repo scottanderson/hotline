@@ -47,10 +47,10 @@ impl NewsArticleSummary {
             .u32(self.flags)
             .u16(flavor_count)
             .with_encoding(encoding)
-            .pstring(&self.title)?
-            .pstring(&self.poster)?;
+            .pstring(&self.title)
+            .pstring(&self.poster);
         for flavor in &self.flavors {
-            w = w.pstring(&flavor.mime_type)?.u16(flavor.size);
+            w = w.pstring(&flavor.mime_type).u16(flavor.size);
         }
         Ok(w.finish())
     }

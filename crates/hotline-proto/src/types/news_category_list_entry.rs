@@ -59,13 +59,13 @@ pub enum NewsCategoryListEntry {
 
 impl NewsCategoryListEntry {
     /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        Ok(match self {
+    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        match self {
             Self::Bundle { count, name } => VecWriter::new()
                 .u16(NewsItemType::Bundle.into())
                 .u16(*count)
                 .with_encoding(encoding)
-                .pstring(name)?
+                .pstring(name)
                 .finish(),
             Self::Category {
                 count,
@@ -80,9 +80,9 @@ impl NewsCategoryListEntry {
                 .u32(*add_sn)
                 .u32(*del_sn)
                 .with_encoding(encoding)
-                .pstring(name)?
+                .pstring(name)
                 .finish(),
-        })
+        }
     }
 
     /// Encode as a [`myField_NewsCatListData`] (320) entry: a type byte,
@@ -203,7 +203,7 @@ mod tests {
             },
         ];
         for entry in entries {
-            let buf = entry.encode(encoding).unwrap();
+            let buf = entry.encode(encoding);
             assert_eq!(
                 NewsCategoryListEntry::decode(&buf, encoding).unwrap(),
                 entry

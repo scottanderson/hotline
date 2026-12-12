@@ -105,10 +105,10 @@ impl Session {
                 ));
                 continue;
             }
-            match entry.encode(encoding) {
-                Ok(bytes) => fields.push(Field::bytes(FieldId::NewsCatListData15, bytes)),
-                Err(_) => Err("news listing too large to encode")?,
-            }
+            fields.push(Field::bytes(
+                FieldId::NewsCatListData15,
+                entry.encode(encoding),
+            ));
         }
         Ok(vec![Outgoing::from(tx.reply(fields))])
     }

@@ -1,8 +1,6 @@
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::wire::VecWriter;
 
-use crate::Result;
-
 /// Message type for a beacon that registers or refreshes a server.
 const TYPE_ADD: u16 = 1;
 
@@ -25,27 +23,26 @@ pub struct ServerBeacon {
 }
 
 impl ServerBeacon {
-    /// Encode the UDP payload sent to the tracker. Fails if any of
-    /// `name`/`description`/`password` is longer than 255 bytes.
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        Ok(VecWriter::new()
+    /// Encode the UDP payload sent to the tracker. Cuts each of
+    /// `name`/`description`/`password` to 255 bytes.
+    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        VecWriter::new()
             .u16(TYPE_ADD)
             .u16(self.port)
             .u16(self.user_count)
             .u16(0) // flags
             .u32(self.pass_id)
             .with_encoding(encoding)
-            .pstring(&self.name)?
-            .pstring(&self.description)?
-            .pstring(&self.password)?
-            .finish())
+            .pstring(&self.name)
+            .pstring(&self.description)
+            .pstring(&self.password)
+            .finish()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TrackerError;
     use hotline_proto::text_encoding;
 
     /// A beacon is `type | port | userCount | flags | passID`, then three
@@ -61,7 +58,7 @@ mod tests {
             password: "pw".into(),
         };
 
-        let bytes = beacon.encode(text_encoding::DEFAULT).unwrap();
+        let bytes = beacon.encode(text_encoding::DEFAULT);
 
         let mut expected = vec![
             0x00, 0x01, // type: add
@@ -77,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn server_beacon_encode_rejects_an_oversized_field() {
+    fn server_beacon_encode_cuts_a_field_to_255_bytes() {
         let encoding = text_encoding::DEFAULT;
         let beacon = ServerBeacon {
             port: 0,
@@ -87,9 +84,8 @@ mod tests {
             description: Box::default(),
             password: Box::default(),
         };
-        assert!(matches!(
-            beacon.encode(encoding),
-            Err(TrackerError::StringTooLong(_))
-        ));
+        let bytes = beacon.encode(encoding);
+        assert_eq!(bytes[12], 255);
+        assert_eq!(bytes.len(), 12 + 256 + 1 + 1);
     }
 }

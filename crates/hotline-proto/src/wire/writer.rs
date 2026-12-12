@@ -2,7 +2,7 @@
 //! docs](crate::wire).
 
 use crate::text_encoding;
-use crate::wire::{Fixed, Growable, NoEncoding, PStringTooLong, Storage, WithEncoding};
+use crate::wire::{Fixed, Growable, NoEncoding, Storage, WithEncoding};
 
 /// A sequential, consuming-builder-style writer: `w.u32(x).u16(y).finish()`
 /// rather than `&mut self` methods, so a chain reads top-to-bottom as the
@@ -75,13 +75,12 @@ impl<S: Storage> Writer<S, NoEncoding> {
 impl<S: Storage> Writer<S, WithEncoding> {
     /// Write a Pascal-style string: a 1-byte length prefix followed by
     /// `s` encoded as the encoding [`Writer::with_encoding`]
-    /// attached. Fails if the encoded bytes are longer than 255 bytes.
-    pub fn pstring(self, s: &str) -> Result<Self, PStringTooLong> {
-        let encoding = self.encoding.0;
-        let bytes = encoding.encode(s);
-        let len = bytes.len();
-        let len = u8::try_from(len).map_err(|_| PStringTooLong { len })?;
-        Ok(self.u8(len).bytes(&bytes))
+    /// attached, and cut at a whole character to at most 255 bytes.
+    pub fn pstring(self, s: &str) -> Self {
+        let mut bytes = self.encoding.0.encode_truncated(s, u8::MAX.into());
+        let len = u8::try_from(bytes.len()).unwrap_or(u8::MAX);
+        bytes.truncate(len.into());
+        self.u8(len).bytes(&bytes)
     }
 }
 
@@ -152,7 +151,7 @@ impl<E> Writer<Growable, E> {
 #[cfg(test)]
 mod tests {
     use crate::text_encoding;
-    use crate::wire::{ArrayWriter, PStringTooLong, VecWriter};
+    use crate::wire::{ArrayWriter, VecWriter};
 
     #[test]
     fn writes_fields_in_order() {
@@ -206,9 +205,7 @@ mod tests {
             .u16(0)
             .with_encoding(encoding)
             .pstring("Test Server")
-            .unwrap()
             .pstring("A description")
-            .unwrap()
             .finish();
 
         assert_eq!(&buf[0..4], &[127, 0, 0, 1]);
@@ -218,27 +215,23 @@ mod tests {
     }
 
     #[test]
-    fn pstring_rejects_a_string_over_255_bytes() {
-        let encoding = text_encoding::DEFAULT;
-        let too_long = "x".repeat(256);
-        assert_eq!(
-            VecWriter::new()
-                .with_encoding(encoding)
-                .pstring(&too_long)
-                .unwrap_err(),
-            PStringTooLong { len: 256 }
-        );
+    fn pstring_cuts_a_string_at_a_whole_character_to_255_bytes() {
+        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
+        let s = format!("{}\u{e9}", "x".repeat(254));
+        let buf = VecWriter::new().with_encoding(utf8).pstring(&s).finish();
+        assert_eq!(buf[0], 254);
+        assert_eq!(buf.len(), 255);
     }
 
     #[test]
     fn pstring_accepts_exactly_255_bytes() {
         let encoding = text_encoding::DEFAULT;
         let exactly_max = "x".repeat(255);
-        assert!(
-            VecWriter::new()
-                .with_encoding(encoding)
-                .pstring(&exactly_max)
-                .is_ok()
-        );
+        let buf = VecWriter::new()
+            .with_encoding(encoding)
+            .pstring(&exactly_max)
+            .finish();
+        assert_eq!(buf[0], 255);
+        assert_eq!(buf.len(), 256);
     }
 }

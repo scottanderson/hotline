@@ -35,15 +35,10 @@ impl TrackerTarget {
     }
 }
 
-/// Fail if `name` is empty or any target's beacon does not encode.
-pub fn check(targets: &[TrackerTarget], name: &str, description: &str) -> anyhow::Result<()> {
+/// Fail if `name` is empty.
+pub fn check(name: &str) -> anyhow::Result<()> {
     if name.is_empty() {
         bail!("a tracker registration needs a non-empty --name");
-    }
-    for target in targets {
-        beacon(target, name, description, 0, 0, 0)
-            .encode(text_encoding::DEFAULT)
-            .with_context(|| format!("tracker beacon for {} does not fit", target.address))?;
     }
     Ok(())
 }
@@ -87,14 +82,6 @@ pub async fn run_beacon(
         for target in &targets {
             let payload = beacon(target, &name, &description, port, user_count, pass_id)
                 .encode(text_encoding::DEFAULT);
-            let payload = match payload {
-                Ok(payload) => payload,
-                // `check` already ruled this out at startup.
-                Err(error) => {
-                    tracing::warn!(target = %target.address, %error, "skipping tracker beacon");
-                    continue;
-                }
-            };
             match socket.send_to(&payload, &*target.address).await {
                 Ok(_) => tracing::debug!(target = %target.address, user_count, "beaconed"),
                 Err(error) => {
@@ -162,35 +149,14 @@ mod tests {
     #[test]
     fn the_tracker_id_is_the_pass_id() {
         let target = TrackerTarget::parse("tracker.example");
-        let bytes = beacon(&target, "Test", "", 5500, 0, 0x7a69)
-            .encode(text_encoding::DEFAULT)
-            .unwrap();
+        let bytes = beacon(&target, "Test", "", 5500, 0, 0x7a69).encode(text_encoding::DEFAULT);
         assert_eq!(bytes[8..12], 0x7a69u32.to_be_bytes());
     }
 
     #[test]
     fn an_empty_name_is_refused() {
-        let targets = [TrackerTarget::parse("tracker.example")];
-        let error = check(&targets, "", "").unwrap_err();
+        let error = check("").unwrap_err();
         assert!(error.to_string().contains("non-empty --name"), "{error}");
-    }
-
-    #[test]
-    fn an_oversized_field_is_refused() {
-        let targets = [TrackerTarget::parse("tracker.example")];
-        assert!(check(&targets, &"x".repeat(256), "").is_err());
-        assert!(check(&targets, "ok", &"x".repeat(256)).is_err());
-        assert!(check(&targets, "ok", "").is_ok());
-    }
-
-    #[test]
-    fn an_oversized_password_names_its_own_target() {
-        let targets = [TrackerTarget::parse(&format!(
-            "{}@tracker.example",
-            "x".repeat(256)
-        ))];
-        let error = check(&targets, "ok", "").unwrap_err();
-        assert!(error.to_string().contains("tracker.example"), "{error}");
     }
 
     /// A `password@host` target splits at the last `@`, so an `@` inside

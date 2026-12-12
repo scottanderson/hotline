@@ -22,8 +22,8 @@ impl NewsArticleListData {
             .u32(0) // category ID, unused by the client
             .u32(self.articles.len() as u32)
             .with_encoding(encoding)
-            .pstring("")? // name, unused by the client
-            .pstring("")?; // description, unused by the client
+            .pstring("") // name, unused by the client
+            .pstring(""); // description, unused by the client
         for article in &self.articles {
             w = w.bytes(&article.encode(encoding)?);
         }
