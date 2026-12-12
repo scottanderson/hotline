@@ -77,7 +77,7 @@ pub struct Transaction<K: Kind> {
     /// Bit 0 is the error flag; the rest is reserved on the wire.
     error: u32,
     /// The fields themselves.
-    pub fields: Vec<Field<K::Fields>>,
+    pub fields: Vec<Field<K::FieldState>>,
 }
 
 impl<'a> Transaction<OutgoingRequest<'a>> {
@@ -113,7 +113,7 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
     }
 }
 
-impl<'a, K: Kind<Fields = Built<'a>>> Transaction<K> {
+impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
     /// Append the full transaction to `out`: 20-byte fixed prefix, then
     /// [`Fields::encode`]'s output as the body.
     ///
@@ -182,12 +182,12 @@ impl<K: Kind> Transaction<K> {
     }
 
     /// Find the first field with the given ID, if present.
-    pub fn field(&self, id: FieldId) -> Option<&Field<K::Fields>> {
+    pub fn field(&self, id: FieldId) -> Option<&Field<K::FieldState>> {
         Fields(&self.fields).field(id)
     }
 
     /// Find all fields with the given ID.
-    pub fn fields(&self, id: FieldId) -> impl Iterator<Item = &Field<K::Fields>> {
+    pub fn fields(&self, id: FieldId) -> impl Iterator<Item = &Field<K::FieldState>> {
         Fields(&self.fields).fields(id)
     }
 }
@@ -226,7 +226,7 @@ impl Transaction<IncomingRequest> {
     }
 }
 
-impl<K: Kind<Fields = Received>> Transaction<K> {
+impl<K: Kind<FieldState = Received>> Transaction<K> {
     /// `id`'s field as text, if present.
     pub fn string(&self, id: FieldId) -> Option<String> {
         Fields(&self.fields).string(id)

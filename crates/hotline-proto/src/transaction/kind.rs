@@ -11,7 +11,7 @@ use crate::opcode::Opcode;
 pub trait Kind: sealed::Sealed {
     /// The state of the fields: [`Built`] to send, or [`Received`] off
     /// the wire.
-    type Fields: Clone + fmt::Debug + Eq;
+    type FieldState: Clone + fmt::Debug + Eq;
 }
 
 /// A request read off the wire.
@@ -35,7 +35,7 @@ pub struct StampedRequest<'a>(PhantomData<Built<'a>>);
 pub enum OutgoingReply {}
 
 impl Kind for IncomingRequest {
-    type Fields = Received;
+    type FieldState = Received;
 }
 
 impl sealed::Sealed for IncomingRequest {
@@ -44,7 +44,7 @@ impl sealed::Sealed for IncomingRequest {
 }
 
 impl Kind for IncomingReply {
-    type Fields = Received;
+    type FieldState = Received;
 }
 
 impl sealed::Sealed for IncomingReply {
@@ -53,7 +53,7 @@ impl sealed::Sealed for IncomingReply {
 }
 
 impl<'a> Kind for OutgoingRequest<'a> {
-    type Fields = Built<'a>;
+    type FieldState = Built<'a>;
 }
 
 impl sealed::Sealed for OutgoingRequest<'_> {
@@ -62,7 +62,7 @@ impl sealed::Sealed for OutgoingRequest<'_> {
 }
 
 impl<'a> Kind for StampedRequest<'a> {
-    type Fields = Built<'a>;
+    type FieldState = Built<'a>;
 }
 
 impl sealed::Sealed for StampedRequest<'_> {
@@ -71,7 +71,7 @@ impl sealed::Sealed for StampedRequest<'_> {
 }
 
 impl Kind for OutgoingReply {
-    type Fields = Built<'static>;
+    type FieldState = Built<'static>;
 }
 
 impl sealed::Sealed for OutgoingReply {
@@ -117,6 +117,6 @@ pub(super) mod sealed {
         type Type: WireType;
 
         /// The kind of this transaction as a peer reads it.
-        type Incoming: super::Kind<Fields = Received> + Sealed<Type = Self::Type>;
+        type Incoming: super::Kind<FieldState = Received> + Sealed<Type = Self::Type>;
     }
 }

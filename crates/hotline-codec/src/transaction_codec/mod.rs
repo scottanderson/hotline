@@ -185,7 +185,7 @@ impl<R: Role> TransactionCodec<R> {
     /// Encode `item` into `dst`, or leave `dst` as it is on an error.
     fn encode_frame<'a>(
         &mut self,
-        item: &Transaction<impl Kind<Fields = Built<'a>>>,
+        item: &Transaction<impl Kind<FieldState = Built<'a>>>,
         dst: &mut BytesMut,
     ) -> Result<(), CodecError> {
         self.scratch.clear();
@@ -458,7 +458,7 @@ mod tests {
     /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
     fn encode_as_parts<'a>(
-        tx: &Transaction<impl Kind<Fields = Built<'a>, Type = Opcode>>,
+        tx: &Transaction<impl Kind<FieldState = Built<'a>, Type = Opcode>>,
         chunk_sizes: &[usize],
     ) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
