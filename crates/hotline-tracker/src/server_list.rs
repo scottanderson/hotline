@@ -1,5 +1,5 @@
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::wire::ArrayReader;
+use hotline_proto::wire::{ArrayReader, SliceReader};
 
 use crate::{REPLY_HEADER_LEN, Result, TrackedServer, TrackerError, decode_reply_header};
 
@@ -88,22 +88,21 @@ pub fn decode_server_list(buf: &[u8], encoding: Encoding) -> Result<ServerList> 
         let end = offset
             .saturating_add(DATA_SIZE_END)
             .saturating_add(usize::from(header.data_size));
-        let mut entries = buf
+        let entries = buf
             .get(offset.saturating_add(CHUNK_HEADER_LEN)..end)
             .ok_or(TrackerError::UnexpectedEof {
                 needed: end,
                 available: buf.len(),
             })?;
 
+        let mut r = SliceReader::new(entries).with_encoding(encoding);
         for _ in 0..header.chunk_servers {
-            let (server, consumed) = TrackedServer::decode(entries, encoding).map_err(|_| {
-                TrackerError::MalformedChunk {
+            let server =
+                TrackedServer::decode(&mut r).map_err(|_| TrackerError::MalformedChunk {
                     declared: header.data_size,
                     servers: header.chunk_servers,
-                }
-            })?;
+                })?;
             servers.push(server);
-            entries = entries.get(consumed..).unwrap_or_default();
         }
         offset = end;
     }

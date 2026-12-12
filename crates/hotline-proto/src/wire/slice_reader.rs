@@ -48,7 +48,7 @@ impl<'a, E> SliceReader<'a, E> {
     }
 
     /// Read exactly `N` bytes.
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
+    pub fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
         let end = self.pos.saturating_add(N);
         let array = self.rest().first_chunk().ok_or_else(|| self.eof(end))?;
         self.pos = end;
@@ -61,7 +61,7 @@ impl<'a, E> SliceReader<'a, E> {
     }
 
     /// Read a big-endian `u16`.
-    pub(crate) fn u16(&mut self) -> Result<u16> {
+    pub fn u16(&mut self) -> Result<u16> {
         self.array().map(u16::from_be_bytes)
     }
 

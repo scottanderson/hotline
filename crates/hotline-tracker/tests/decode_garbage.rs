@@ -1,6 +1,7 @@
 //! Every decoder returns an error, and does not panic, on any input.
 
 use hotline_proto::text_encoding::DEFAULT;
+use hotline_proto::wire::SliceReader;
 use hotline_tracker::{TrackedServer, decode_reply_header, decode_server_list};
 
 /// A fixed xorshift generator, so a failure repeats.
@@ -38,6 +39,7 @@ fn decoders_reject_garbage_without_panicking() {
         let buf = rng.buffer();
         let _ = decode_reply_header(&buf);
         let _ = decode_server_list(&buf, DEFAULT);
-        let _ = TrackedServer::decode(&buf, DEFAULT);
+        let mut r = SliceReader::new(&buf).with_encoding(DEFAULT);
+        let _ = TrackedServer::decode(&mut r);
     }
 }
