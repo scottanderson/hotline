@@ -30,7 +30,7 @@ mod summary;
 mod view;
 
 pub use article::NewsArticle;
-pub use body::{body_from_wire, body_to_wire};
+pub use body::{body_from_wire, body_to_wire, body_wire_len};
 pub use bundle::NewsBundle;
 pub use category::NewsCategory;
 pub use detail::NewsArticleDetail;

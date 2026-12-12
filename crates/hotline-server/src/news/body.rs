@@ -26,6 +26,15 @@ pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: Encoding) -> Vec<u8>
     }
 }
 
+/// The length of [`body_to_wire`]'s output.
+pub fn body_wire_len(mime_type: &str, data: &[u8], encoding: Encoding) -> usize {
+    if is_text(mime_type) {
+        encoding.encoded_len(&String::from_utf8_lossy(data))
+    } else {
+        data.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use hotline_proto::text_encoding;
@@ -48,5 +57,18 @@ mod tests {
     fn body_to_wire_encodes_text_in_the_connection_encoding() {
         let wire = body_to_wire("text/plain", "caf\u{e9}".as_bytes(), text_encoding::DEFAULT);
         assert_eq!(wire, b"caf\x8e");
+    }
+
+    #[test]
+    fn body_wire_len_counts_the_body_on_the_wire() {
+        let encoding = text_encoding::DEFAULT;
+        for (mime_type, data) in [
+            ("text/plain", "caf\u{e9}".as_bytes()),
+            ("text/plain", b"\xff".as_slice()),
+            ("image/gif", b"\x8e\x8e".as_slice()),
+        ] {
+            let wire = body_to_wire(mime_type, data, encoding);
+            assert_eq!(body_wire_len(mime_type, data, encoding), wire.len());
+        }
     }
 }

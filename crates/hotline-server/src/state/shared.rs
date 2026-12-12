@@ -38,7 +38,7 @@ use crate::file::{
 use crate::flood::{FloodDecision, FloodEvent, FloodPolicy};
 use crate::news::{
     FlatNewsProvider, NewsArticleDetail, NewsItemKind, NewsListKind, PostError,
-    ThreadedNewsProvider, body_to_wire,
+    ThreadedNewsProvider, body_wire_len,
 };
 use crate::policy::{ChatRooms, ServerPolicy, Silent, TakenLogin};
 use crate::providers::Providers;
@@ -1459,7 +1459,7 @@ impl SharedState {
                         .iter()
                         .map(|(mime_type, data)| NewsFlavor {
                             mime_type: (**mime_type).into(),
-                            size: u16::try_from(body_to_wire(mime_type, data, encoding).len())
+                            size: u16::try_from(body_wire_len(mime_type, data, encoding))
                                 .unwrap_or(u16::MAX),
                         })
                         .collect(),
