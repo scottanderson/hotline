@@ -49,7 +49,7 @@ pub use trans_counter::TransCounter;
 use crate::consts::Access;
 use crate::error::{ProtoError, Result};
 use crate::field::FieldId;
-use crate::field::{Built, Field, FieldList, Received};
+use crate::field::{Built, Field, Fields, Received};
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
 use crate::types::{FileNameWithInfo, HlPath, UserFlags, UserNameWithInfo};
@@ -77,7 +77,7 @@ pub struct Transaction<K: Kind> {
     /// Bit 0 is the error flag; the rest is reserved on the wire.
     error: u32,
     /// The fields themselves.
-    pub fields: FieldList<K::Fields>,
+    pub fields: Vec<Field<K::Fields>>,
 }
 
 impl<'a> Transaction<OutgoingRequest<'a>> {
@@ -87,7 +87,7 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
             r#type: opcode,
             id: 0,
             error: 0,
-            fields: FieldList::new(fields),
+            fields,
         }
     }
 
@@ -115,7 +115,7 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
 
 impl<'a, K: Kind<Fields = Built<'a>>> Transaction<K> {
     /// Append the full transaction to `out`: 20-byte fixed prefix, then
-    /// [`FieldList::encode`]'s output as the body.
+    /// [`Fields::encode`]'s output as the body.
     ///
     /// Fails if `fields.len()` or any field's data exceeds a `u16`
     /// (65535), reachable with attacker-controlled input. On `Err`, `out`
@@ -123,7 +123,9 @@ impl<'a, K: Kind<Fields = Built<'a>>> Transaction<K> {
     pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
-        FieldList::encode_into(&self.fields, encoding, out).inspect_err(|_| out.truncate(start))?;
+        Fields(&self.fields)
+            .encode_into(encoding, out)
+            .inspect_err(|_| out.truncate(start))?;
         let len = prefix.body_len(out);
         let len = u32::try_from(len).map_err(|_| {
             out.truncate(start);
@@ -162,7 +164,7 @@ impl<'a, K: Kind<Fields = Built<'a>>> Transaction<K> {
             r#type: self.r#type,
             id: self.id,
             error: self.error,
-            fields: self.fields.received(encoding),
+            fields: Fields(&self.fields).received(encoding),
         }
     }
 }
@@ -181,12 +183,12 @@ impl<K: Kind> Transaction<K> {
 
     /// Find the first field with the given ID, if present.
     pub fn field(&self, id: FieldId) -> Option<&Field<K::Fields>> {
-        self.fields.field(id)
+        Fields(&self.fields).field(id)
     }
 
     /// Find all fields with the given ID.
     pub fn fields(&self, id: FieldId) -> impl Iterator<Item = &Field<K::Fields>> {
-        self.fields.fields(id)
+        Fields(&self.fields).fields(id)
     }
 }
 
@@ -204,7 +206,7 @@ impl Transaction<IncomingRequest> {
             r#type: (),
             id: self.id,
             error: 0,
-            fields: FieldList::new(fields),
+            fields,
         }
     }
 
@@ -219,7 +221,7 @@ impl Transaction<IncomingRequest> {
             r#type: (),
             id: self.id,
             error: 1,
-            fields: FieldList::new(vec![Field::string(FieldId::ErrorText, message)]),
+            fields: vec![Field::string(FieldId::ErrorText, message)],
         }
     }
 }
@@ -227,13 +229,13 @@ impl Transaction<IncomingRequest> {
 impl<K: Kind<Fields = Received>> Transaction<K> {
     /// `id`'s field as text, if present.
     pub fn string(&self, id: FieldId) -> Option<String> {
-        self.fields.string(id)
+        Fields(&self.fields).string(id)
     }
 
     /// `id`'s field as text plus its byte length, if present.
     /// See [`Field::as_string_len`].
     pub fn string_len(&self, id: FieldId) -> Option<(String, usize)> {
-        self.fields.string_len(id)
+        Fields(&self.fields).string_len(id)
     }
 
     /// The first [`myField_UserNameWithInfo`] (300) field, decoded (`None` if

@@ -1,7 +1,7 @@
 //! Account administration requests.
 
 use hotline_proto::consts::Access;
-use hotline_proto::{Built, Field, FieldId, FieldList, Opcode, Received};
+use hotline_proto::{Built, Field, FieldId, Fields, Opcode, Received};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
@@ -49,7 +49,8 @@ impl UserAccount {
     ///
     /// [`myTran_GetUser`]: hotline_proto::Opcode::GetUser
     /// [`myTran_GetUserList`]: hotline_proto::Opcode::GetUserList
-    fn from_fields(fields: &FieldList<Received>) -> Self {
+    fn from_fields(fields: &[Field<Received>]) -> Self {
+        let fields = Fields(fields);
         let has_password = fields
             .field(FieldId::UserPassword)
             .is_some_and(|f| !f.as_bytes().is_empty());
@@ -133,7 +134,7 @@ impl HotlineClient {
         let encoding = self.encoding().get();
         let fields = changes
             .iter()
-            .map(|change| FieldList::encode(&change.fields(), encoding))
+            .map(|change| Fields(&change.fields()).encode(encoding))
             .map(|record| record.map(|r| Field::bytes(FieldId::Data, r)))
             .collect::<hotline_proto::Result<_>>()?;
         self.request(Opcode::SetUserList, fields).await?;
@@ -191,8 +192,8 @@ mod tests {
             access,
         };
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let record = FieldList::encode(&account.fields(), encoding).unwrap();
-        let fields = FieldList::decode(&record, encoding).unwrap();
+        let record = Fields(&account.fields()).encode(encoding).unwrap();
+        let fields = Fields::decode(&record, encoding).unwrap();
 
         assert_eq!(UserAccount::from_fields(&fields).access, access);
     }

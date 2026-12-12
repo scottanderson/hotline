@@ -2,7 +2,7 @@
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::{Field, FieldList, IncomingRequest, Opcode, Outgoing, Received, Transaction};
+use hotline_proto::{Field, Fields, IncomingRequest, Opcode, Outgoing, Received, Transaction};
 
 use crate::account::{AccessExtra, Account};
 use crate::activity::{AccountAction, Activity};
@@ -220,15 +220,13 @@ impl Session {
             .await
             .into_iter()
             .filter_map(|(login, account)| {
-                FieldList::encode(
-                    &[
-                        Field::string(FieldId::UserName, account.name.into_string()),
-                        Field::obfuscated_string(FieldId::UserLogin, login.into_string()),
-                        Self::redacted_password_field(&account.password),
-                        Field::u64(FieldId::UserAccess, account.access.bits()),
-                    ],
-                    encoding,
-                )
+                Fields(&[
+                    Field::string(FieldId::UserName, account.name.into_string()),
+                    Field::obfuscated_string(FieldId::UserLogin, login.into_string()),
+                    Self::redacted_password_field(&account.password),
+                    Field::u64(FieldId::UserAccess, account.access.bits()),
+                ])
+                .encode(encoding)
                 .ok()
             })
             .map(|record| Field::bytes(FieldId::Data, record))
@@ -304,9 +302,10 @@ impl Session {
     /// [`myField_UserLogin`]: hotline_proto::FieldId::UserLogin
     pub(super) async fn apply_user_list_record(
         &self,
-        record: &FieldList<Received>,
+        record: &[Field<Received>],
         state: &SharedState,
     ) -> Result<bool, &'static str> {
+        let record = Fields(record);
         let as_deobfuscated_string = |f: &Field<Received>| f.as_deobfuscated_string();
         let limits = state.policy().text_limits();
         let old_login = record
@@ -1223,7 +1222,7 @@ mod tests {
         }
         fields.push(password);
         fields.push(Field::u64(FieldId::UserAccess, access.bits()));
-        Field::bytes(FieldId::Data, FieldList::encode(&fields, encoding).unwrap())
+        Field::bytes(FieldId::Data, Fields(&fields).encode(encoding).unwrap())
     }
 
     #[tokio::test]
@@ -1271,8 +1270,9 @@ mod tests {
         let bob = records
             .iter()
             .map(|f| f.as_field_list().unwrap())
-            .find(|fields| fields.string(FieldId::UserName).as_deref() == Some("Bob"))
+            .find(|fields| Fields(fields).string(FieldId::UserName).as_deref() == Some("Bob"))
             .expect("bob's record");
+        let bob = Fields(&bob);
         let login = bob
             .field(FieldId::UserLogin)
             .unwrap()

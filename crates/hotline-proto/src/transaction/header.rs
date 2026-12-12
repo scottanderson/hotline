@@ -4,7 +4,7 @@
 //! from [`crate::transaction::Transaction`].
 
 use crate::error::Result;
-use crate::field::FieldList;
+use crate::field::Fields;
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
 use crate::transaction::{Incoming, Transaction};
@@ -82,7 +82,7 @@ impl TransactionHeader {
     /// Text fields keep `encoding`. A header with `is_reply` set gives a
     /// reply, whatever its `type`.
     pub fn finish_decode(self, body: &[u8], encoding: Encoding) -> Result<Incoming> {
-        let fields = FieldList::decode(body, encoding)?;
+        let fields = Fields::decode(body, encoding)?;
         Ok(if self.is_reply {
             Incoming::Reply(Transaction {
                 r#type: (),

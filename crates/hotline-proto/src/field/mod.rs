@@ -20,7 +20,7 @@ use crate::wire::{ArrayReader, ArrayWriter, Placeholder};
 mod field_list;
 mod id;
 mod value;
-pub use field_list::FieldList;
+pub use field_list::Fields;
 pub use id::FieldId;
 pub use value::FieldValue;
 
@@ -220,9 +220,9 @@ impl Field<Received> {
         &self.state.bytes
     }
 
-    /// Interpret this field's data as a nested [`FieldList`].
-    pub fn as_field_list(&self) -> Result<FieldList<Received>> {
-        FieldList::decode(self.as_bytes(), self.encoding())
+    /// Interpret this field's data as a nested [`Fields`] list.
+    pub fn as_field_list(&self) -> Result<Vec<Self>> {
+        Fields::decode(self.as_bytes(), self.encoding())
     }
 
     /// Decode one field from the front of `buf`, returning the field and

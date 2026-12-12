@@ -1,7 +1,7 @@
 //! [`Incoming`]: a transaction read off the wire.
 
 use crate::error::{ProtoError, Result};
-use crate::field::{Field, FieldId, Received};
+use crate::field::{Field, FieldId, Fields, Received};
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
 
@@ -77,7 +77,7 @@ impl Incoming {
             Self::Request(request) => &request.fields,
             Self::Reply(reply) => &reply.fields,
         };
-        fields.fields(id)
+        Fields(fields).fields(id)
     }
 
     /// `id`'s field as text, if present.

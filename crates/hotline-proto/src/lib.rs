@@ -22,7 +22,7 @@ pub mod types;
 pub mod wire;
 
 pub use error::{ProtoError, Result};
-pub use field::{Built, Field, FieldId, FieldList, FieldValue, Received};
+pub use field::{Built, Field, FieldId, FieldValue, Fields, Received};
 pub use handshake::{ClientHandshake, SUB_PROTOCOL_HOTLINE, ServerHandshake};
 pub use opcode::Opcode;
 pub use transaction::{
