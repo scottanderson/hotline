@@ -1,8 +1,9 @@
 //! [`Writer`]: the writer of wire buffers. See the [module
 //! docs](crate::wire).
 
+use crate::error::{ProtoError, Result};
 use crate::text_encoding;
-use crate::wire::{Fixed, Growable, NoEncoding, Storage, WithEncoding};
+use crate::wire::{Fixed, Growable, NoEncoding, Placeholder, Storage, WithEncoding};
 
 /// A sequential, consuming-builder-style writer: `w.u32(x).u16(y).finish()`
 /// rather than `&mut self` methods, so a chain reads top-to-bottom as the
@@ -166,10 +167,31 @@ impl<E> Writer<Growable, E> {
     pub fn finish(self) -> Vec<u8> {
         self.storage.0
     }
+
+    /// Write the `u16` byte length of the block that `block` writes, then
+    /// the block.
+    ///
+    /// # Errors
+    ///
+    /// The error of `block`, or [`ProtoError::TooLong`] for `what` if the
+    /// block is longer than `u16::MAX` bytes.
+    pub fn len_prefixed_block(
+        mut self,
+        what: &'static str,
+        block: impl FnOnce(Self) -> Result<Self>,
+    ) -> Result<Self> {
+        let prefix = Placeholder::<2>::new(&mut self.storage.0);
+        let mut w = block(self)?;
+        let len = prefix.body_len(&w.storage.0);
+        let len = u16::try_from(len).map_err(|_| ProtoError::TooLong { what, len })?;
+        prefix.fill(&mut w.storage.0, len.to_be_bytes());
+        Ok(w)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::ProtoError;
     use crate::text_encoding;
     use crate::wire::{ArrayWriter, VecWriter};
 
@@ -271,5 +293,39 @@ mod tests {
             .wstring("a\u{e9}", 2)
             .finish();
         assert_eq!(buf, [0, 1, b'a']);
+    }
+
+    #[test]
+    fn len_prefixed_block_writes_the_length_of_the_block_before_it() {
+        let buf = VecWriter::new()
+            .u8(9)
+            .len_prefixed_block("outer", |w| {
+                w.u16(1).len_prefixed_block("inner", |w| Ok(w.bytes(b"ab")))
+            })
+            .unwrap()
+            .finish();
+        assert_eq!(buf, [9, 0, 6, 0, 1, 0, 2, b'a', b'b']);
+    }
+
+    #[test]
+    fn len_prefixed_block_keeps_the_encoding_in_the_block() {
+        let buf = VecWriter::new()
+            .with_encoding(text_encoding::DEFAULT)
+            .len_prefixed_block("block", |w| Ok(w.pstring("ab")))
+            .unwrap()
+            .finish();
+        assert_eq!(buf, [0, 3, 2, b'a', b'b']);
+    }
+
+    #[test]
+    fn len_prefixed_block_refuses_a_block_too_long_for_a_u16() {
+        let result = VecWriter::new().len_prefixed_block("block", |w| Ok(w.bytes(&[0; 65_536])));
+        assert!(matches!(
+            result,
+            Err(ProtoError::TooLong {
+                what: "block",
+                len: 65_536
+            })
+        ));
     }
 }

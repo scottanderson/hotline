@@ -138,14 +138,13 @@ mod tests {
     }
 
     fn chunk(total: u16, servers: &[(&str, &str)]) -> Vec<u8> {
-        let body = entries(servers);
-        let data_size = u16::try_from(4 + body.len()).unwrap();
         VecWriter::new()
             .u16(TYPE_SERVER_LIST)
-            .u16(data_size)
-            .u16(total)
-            .u16(u16::try_from(servers.len()).unwrap())
-            .bytes(&body)
+            .len_prefixed_block("chunk", |w| {
+                let count = servers.len() as u16; // len_prefixed_block fails before this wraps
+                Ok(w.u16(total).u16(count).bytes(&entries(servers)))
+            })
+            .unwrap()
             .finish()
     }
 
@@ -221,16 +220,17 @@ mod tests {
     #[test]
     fn padding_after_a_chunks_entries_is_skipped() {
         let encoding = text_encoding::DEFAULT;
-        let body = entries(&[("One", "first")]);
         let buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
             .u16(TYPE_SERVER_LIST)
-            .u16(u16::try_from(4 + body.len() + 3).unwrap())
-            .u16(2)
-            .u16(1)
-            .bytes(&body)
-            .bytes(&[0; 3]) // padding
+            .len_prefixed_block("chunk", |w| {
+                Ok(w.u16(2)
+                    .u16(1)
+                    .bytes(&entries(&[("One", "first")]))
+                    .bytes(&[0; 3])) // padding
+            })
+            .unwrap()
             .bytes(&chunk(2, &[("Two", "second")]))
             .finish();
 
@@ -245,15 +245,16 @@ mod tests {
     #[test]
     fn entries_overrunning_their_chunk_are_rejected() {
         let encoding = text_encoding::DEFAULT;
-        let body = entries(&[("One", "first")]);
         let buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
             .u16(TYPE_SERVER_LIST)
-            .u16(u16::try_from(4 + body.len()).unwrap())
-            .u16(2)
-            .u16(2) // one more entry than the chunk holds
-            .bytes(&body)
+            .len_prefixed_block("chunk", |w| {
+                Ok(w.u16(2)
+                    .u16(2) // one more entry than the chunk holds
+                    .bytes(&entries(&[("One", "first")])))
+            })
+            .unwrap()
             .finish();
 
         assert!(matches!(

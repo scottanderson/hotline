@@ -102,6 +102,7 @@ pub fn format_list(list: &ServerList) -> String {
 mod tests {
     use super::*;
     use hotline_proto::text_encoding;
+    use hotline_proto::wire::VecWriter;
     use hotline_tracker::TrackedServer;
     use tokio::net::TcpListener;
 
@@ -124,22 +125,25 @@ mod tests {
     }
 
     fn chunk(total: u16, names: &[&str]) -> Vec<u8> {
-        let mut body = Vec::new();
-        for name in names {
-            body.extend([10, 0, 0, 1]);
-            body.extend(5500u16.to_be_bytes());
-            body.extend(0u16.to_be_bytes());
-            body.extend(0u16.to_be_bytes());
-            body.push(u8::try_from(name.len()).unwrap());
-            body.extend(name.as_bytes());
-            body.push(0); // empty description
-        }
-        let mut out = 1u16.to_be_bytes().to_vec();
-        out.extend(u16::try_from(4 + body.len()).unwrap().to_be_bytes());
-        out.extend(total.to_be_bytes());
-        out.extend(u16::try_from(names.len()).unwrap().to_be_bytes());
-        out.extend(body);
-        out
+        VecWriter::new()
+            .with_encoding(text_encoding::DEFAULT)
+            .u16(1)
+            .len_prefixed_block("chunk", |w| {
+                let count = names.len() as u16; // len_prefixed_block fails before this wraps
+                let mut w = w.u16(total).u16(count);
+                for name in names {
+                    w = w
+                        .bytes(&[10, 0, 0, 1])
+                        .u16(5500)
+                        .u16(0)
+                        .u16(0)
+                        .pstring(name)
+                        .pstring(""); // empty description
+                }
+                Ok(w)
+            })
+            .unwrap()
+            .finish()
     }
 
     /// The `HTRK` header alone decodes as a valid empty list, so a
