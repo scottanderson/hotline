@@ -357,6 +357,18 @@ impl Intent {
             _ => Access::empty(),
         }
     }
+
+    /// The lines that a text scrolls down, or `None` for an intent that
+    /// does not scroll.
+    pub const fn scroll_lines(self) -> Option<i16> {
+        match self {
+            Self::ScrollUp => Some(-1),
+            Self::ScrollDown => Some(1),
+            Self::PageUp => Some(-10),
+            Self::PageDown => Some(10),
+            _ => None,
+        }
+    }
 }
 
 /// Where a binding works.

@@ -1207,11 +1207,10 @@ impl View {
             (Pane::Accounts, _) => return self.accounts_intent(intent),
             (Pane::NewsFolders, _) => return self.news_folders_intent(intent),
             (Pane::NewsThreads, _) => return self.news_threads_intent(intent),
-            (Pane::NewsPreview, Intent::ScrollUp) => self.scroll_preview(-1),
-            (Pane::NewsPreview, Intent::ScrollDown) => self.scroll_preview(1),
-            (Pane::NewsPreview, Intent::PageUp) => self.scroll_preview(-10),
-            (Pane::NewsPreview, Intent::PageDown) => self.scroll_preview(10),
             (Pane::NewsPreview, Intent::Post) => return Action::NewPost,
+            (Pane::NewsPreview, _) if let Some(lines) = intent.scroll_lines() => {
+                self.scroll_preview(lines);
+            }
             (Pane::Tasks, _) => return self.tasks_intent(intent),
             _ => {}
         }
@@ -1221,17 +1220,8 @@ impl View {
     /// Do `intent` in the input line of the tab.
     fn input_intent(&mut self, intent: Intent) -> Action {
         let tab = self.tab;
-        if let (
-            Tab::News,
-            Intent::ScrollUp | Intent::ScrollDown | Intent::PageUp | Intent::PageDown,
-        ) = (tab, intent)
-        {
-            self.scroll_news(match intent {
-                Intent::ScrollUp => -1,
-                Intent::ScrollDown => 1,
-                Intent::PageUp => -10,
-                _ => 10,
-            });
+        if let (Tab::News, Some(lines)) = (tab, intent.scroll_lines()) {
+            self.scroll_news(lines);
             return Action::None;
         }
         let Some(input) = self.input_mut() else {
