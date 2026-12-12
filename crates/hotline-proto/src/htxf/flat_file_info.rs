@@ -1,12 +1,14 @@
 //! [`FlatFileInfo`]: the `INFO` fork of a flattened file object.
 
+use std::borrow::Cow;
+
 use crate::text_encoding::Encoding;
 use crate::types::HlDate;
 use crate::wire::{ArrayReader, VecWriter};
 
 /// The `INFO` fork's data: a file's Finder info, dates, name, and comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FlatFileInfo {
+pub struct FlatFileInfo<'a> {
     /// The sender's operating system, `AMAC` or `MWIN`.
     pub platform: [u8; 4],
     /// The Mac file type.
@@ -20,12 +22,12 @@ pub struct FlatFileInfo {
     /// When the file last changed.
     pub modified: HlDate,
     /// The file's name.
-    pub name: String,
+    pub name: Cow<'a, str>,
     /// The file's comment.
-    pub comment: String,
+    pub comment: Cow<'a, str>,
 }
 
-impl Default for FlatFileInfo {
+impl Default for FlatFileInfo<'_> {
     fn default() -> Self {
         Self {
             platform: *b"AMAC",
@@ -34,13 +36,13 @@ impl Default for FlatFileInfo {
             platform_flags: 0,
             created: HlDate::default(),
             modified: HlDate::default(),
-            name: String::new(),
-            comment: String::new(),
+            name: Cow::default(),
+            comment: Cow::default(),
         }
     }
 }
 
-impl FlatFileInfo {
+impl FlatFileInfo<'_> {
     /// Byte length of the fields before the name: platform through name size.
     pub const FIXED_LEN: usize = 72;
 
@@ -125,8 +127,8 @@ impl FlatFileInfo {
             platform_flags,
             created,
             modified,
-            name: encoding.decode(name),
-            comment: encoding.decode(comment),
+            name: Cow::Owned(encoding.decode(name)),
+            comment: Cow::Owned(encoding.decode(comment)),
         }
     }
 }
@@ -137,7 +139,7 @@ mod tests {
     use crate::htxf::empty_info;
     use crate::text_encoding::DEFAULT;
 
-    fn sample() -> FlatFileInfo {
+    fn sample() -> FlatFileInfo<'static> {
         FlatFileInfo {
             platform: *b"AMAC",
             file_type: *b"TEXT",
@@ -174,8 +176,8 @@ mod tests {
     #[test]
     fn encode_cuts_the_name_and_the_comment() {
         let info = FlatFileInfo {
-            name: "n".repeat(100),
-            comment: "c".repeat(300),
+            name: Cow::Owned("n".repeat(100)),
+            comment: Cow::Owned("c".repeat(300)),
             ..FlatFileInfo::default()
         };
         let decoded = FlatFileInfo::decode(&info.encode(DEFAULT), DEFAULT);

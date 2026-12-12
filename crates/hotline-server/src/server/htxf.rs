@@ -355,7 +355,7 @@ async fn receive_flat_file(
     out: &mut (impl AsyncWrite + Unpin),
     encoding: Encoding,
     resource: ResourceSink<'_>,
-) -> Result<Option<FlatFileInfo>> {
+) -> Result<Option<FlatFileInfo<'static>>> {
     let mut prefix = [0u8; htxf::FLAT_FILE_PREFIX_LEN];
     stream.read_exact(&mut prefix).await?;
     let fork_count = htxf::decode_flat_file_prefix(&prefix)?;

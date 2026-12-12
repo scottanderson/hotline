@@ -86,6 +86,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use hotline_proto::text_encoding;
     use hotline_proto::wire::VecWriter;
 
@@ -102,19 +104,14 @@ mod tests {
     }
 
     fn info_data() -> Vec<u8> {
-        VecWriter::with_capacity(80)
-            .bytes(b"AMAC")
-            .bytes(b"APPL")
-            .bytes(b"HTLC")
-            .u32(0)
-            .u32(0)
-            .bytes(&[0; 32])
-            .bytes(&[0; 16])
-            .u16(0)
-            .u16(7)
-            .bytes(b"Hotline")
-            .u16(0)
-            .finish()
+        FlatFileInfo {
+            platform: *b"AMAC",
+            file_type: *b"APPL",
+            creator: *b"HTLC",
+            name: Cow::Borrowed("Hotline"),
+            ..FlatFileInfo::default()
+        }
+        .encode(text_encoding::DEFAULT)
     }
 
     fn flat(forks: &[Vec<u8>]) -> Vec<u8> {

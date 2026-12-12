@@ -366,8 +366,8 @@ mod tests {
                 let flavor = VecWriter::new()
                     .u32(0)
                     .u32(body.len() as u32)
-                    .u8(mime_type.len() as u8)
-                    .bytes(mime_type.as_bytes())
+                    .with_encoding(text_encoding::DEFAULT)
+                    .pstring(mime_type)
                     .align(4)
                     .bytes(body)
                     .finish();

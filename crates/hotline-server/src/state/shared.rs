@@ -1286,8 +1286,8 @@ impl SharedState {
             platform_flags: flags.into(),
             created: self.wire_date(times.created),
             modified: self.wire_date(times.modified),
-            name: name.into(),
-            comment: comment.unwrap_or_default(),
+            name: Cow::Borrowed(name),
+            comment: comment.map(Cow::Owned).unwrap_or_default(),
             ..FlatFileInfo::default()
         }
         .encode(encoding)
@@ -1302,7 +1302,7 @@ impl SharedState {
         requester: FileRequester<'_>,
         dir: &HlPath,
         name: &str,
-        info: &FlatFileInfo,
+        info: &FlatFileInfo<'_>,
     ) {
         let finder_info = FinderInfo {
             file_type: info.file_type,

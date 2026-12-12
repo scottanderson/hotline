@@ -31,7 +31,7 @@ pub struct FileDownload {
 pub struct ReceivedFile {
     /// The `INFO` fork: type, creator, dates, name and comment. `None`
     /// when the server sent no `INFO` fork.
-    pub info: Option<FlatFileInfo>,
+    pub info: Option<FlatFileInfo<'static>>,
     /// Bytes written from the `DATA` fork.
     pub data_len: u64,
     /// Bytes written from the `MACR` (resource) fork.
