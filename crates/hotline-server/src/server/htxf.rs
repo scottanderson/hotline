@@ -638,12 +638,8 @@ async fn receive_folder_item(
         return Ok(false);
     };
     if resume {
-        let resume_data = ResumeData { data, resource }.encode();
-        write_folder_action(stream, FolderAction::ResumeFile).await?;
-        stream
-            .write_all(&(resume_data.len() as u16).to_be_bytes())
-            .await?;
-        stream.write_all(&resume_data).await?;
+        let action = FolderAction::encode_resume_data(ResumeData { data, resource });
+        stream.write_all(&action).await?;
     } else {
         write_folder_action(stream, FolderAction::SendFile).await?;
     }

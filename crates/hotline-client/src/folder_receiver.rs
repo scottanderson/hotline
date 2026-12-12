@@ -5,7 +5,6 @@ use std::io;
 use hotline_proto::htxf::{FolderAction, FolderItemHeader};
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types;
-use hotline_proto::wire::{VecWriter, Writer};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -69,13 +68,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FolderReceiver<S> {
         let resume_data = types::ResumeData {
             data: offset,
             resource: 0,
-        }
-        .encode();
-        let request = VecWriter::new()
-            .u16(FolderAction::ResumeFile.into())
-            .u16(resume_data.len() as u16)
-            .bytes(&resume_data)
-            .finish();
+        };
+        let request = FolderAction::encode_resume_data(resume_data);
         self.request_file(&request, out).await
     }
 

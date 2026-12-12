@@ -10,8 +10,8 @@ use num_enum::{FromPrimitive, IntoPrimitive};
 use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
-use crate::types::HlPath;
-use crate::wire::{ArrayReader, SliceReader, TextWriter, Writer};
+use crate::types::{HlPath, ResumeData};
+use crate::wire::{ArrayReader, ArrayWriter, SliceReader, TextWriter, Writer};
 
 /// Action a folder transfer's receiver sends to control what the sender
 /// does with the item it was just told about.
@@ -31,6 +31,23 @@ pub enum FolderAction {
     /// Not recognized by this build.
     #[num_enum(catch_all)]
     Unknown(u16),
+}
+
+impl FolderAction {
+    /// Encode a [`Self::ResumeFile`] action and the data that follows it:
+    /// `action(2) | size(2) | resume_data`.
+    #[must_use]
+    pub fn encode_resume_data(resume_data: ResumeData) -> [u8; 4 + ResumeData::LEN] {
+        let size = const {
+            assert!(ResumeData::LEN <= u16::MAX as usize);
+            ResumeData::LEN as u16
+        };
+        ArrayWriter::new()
+            .u16(Self::ResumeFile.into())
+            .u16(size)
+            .bytes(&resume_data.encode())
+            .finish()
+    }
 }
 
 /// One item's header on a folder transfer connection: a folder flag and
