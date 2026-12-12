@@ -832,7 +832,6 @@ impl View {
             (Modal::Connect(form), Intent::PrevRow) => form.previous_row(),
             (Modal::Connect(form), Intent::Connect) => {
                 if let Some((host, port)) = form.server() {
-                    let _ = self.set_tab(Tab::Chat);
                     return Action::Connect {
                         host,
                         port,
@@ -876,10 +875,7 @@ impl View {
             (Modal::Bookmarks { selected, rows }, intent) if *selected < rows.len() => {
                 let index = *selected;
                 match intent {
-                    Intent::Connect => {
-                        let _ = self.set_tab(Tab::Chat);
-                        return Action::ConnectBookmark(index);
-                    }
+                    Intent::Connect => return Action::ConnectBookmark(index),
                     Intent::EditBookmark => return Action::EditBookmark(index),
                     Intent::AutoConnect => return Action::ToggleAutoConnect(index),
                     Intent::Delete => {
@@ -1537,6 +1533,11 @@ impl View {
                 Action::None
             }
         }
+    }
+
+    /// Show the public chat, as a new connection does.
+    pub fn show_chat(&mut self) {
+        let _ = self.set_tab(Tab::Chat);
     }
 
     fn set_tab(&mut self, tab: Tab) -> Action {
@@ -3479,7 +3480,7 @@ mod tests {
     }
 
     #[test]
-    fn bookmarks_enter_connects_and_shows_the_public_chat() {
+    fn bookmarks_enter_connects() {
         let mut view = View::default();
         let _ = view.handle_key(key(KeyCode::F(4)), &users(), &files());
         view.modal = Some(Modal::bookmarks(&bookmarks_config(), 0));
@@ -3487,7 +3488,15 @@ mod tests {
             view.handle_key(key(KeyCode::Enter), &users(), &files()),
             Action::ConnectBookmark(0)
         );
-        assert_eq!((view.tab, view.modal.is_none()), (Tab::Chat, true));
+        assert_eq!((view.tab, view.modal.is_none()), (Tab::Tasks, true));
+    }
+
+    #[test]
+    fn show_chat_leaves_the_other_tab() {
+        let mut view = View::default();
+        let _ = view.handle_key(key(KeyCode::F(4)), &users(), &files());
+        view.show_chat();
+        assert_eq!(view.tab, Tab::Chat);
     }
 
     #[test]

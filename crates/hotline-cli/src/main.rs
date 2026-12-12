@@ -333,6 +333,7 @@ async fn run(
                     events = None;
                     disconnect(&client, session, &mut tasks).await;
                 }
+                view.show_chat();
                 let new = Target {
                     name,
                     host,
