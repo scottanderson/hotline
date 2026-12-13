@@ -157,10 +157,11 @@ impl FileProvider for DiskFileProvider {
             } else {
                 let stored = self.fork_store.finder_info(&entry.path()).await;
                 let (file_type, creator) = file_type_and_creator(stored, &name);
+                let resource_size = self.fork_store.resource_fork_size(&entry.path()).await;
                 FileNameWithInfo {
                     file_type,
                     creator,
-                    size: metadata.len() as u32,
+                    size: metadata.len().wrapping_add(resource_size) as u32,
                     name: name.into(),
                 }
             });
@@ -312,10 +313,11 @@ impl FileProvider for DiskFileProvider {
         }
         let stored = self.fork_store.finder_info(&path).await;
         let (file_type, creator) = file_type_and_creator(stored, name);
+        let resource_size = self.fork_store.resource_fork_size(&path).await;
         Some(FileNameWithInfo {
             file_type,
             creator,
-            size: metadata.len() as u32,
+            size: metadata.len().wrapping_add(resource_size) as u32,
             name: name.into(),
         })
     }
@@ -942,6 +944,30 @@ mod tests {
         let mut fork = Vec::new();
         reader.read_to_end(&mut fork).await.unwrap();
         assert_eq!(fork, b"rsrc");
+    }
+
+    #[tokio::test]
+    async fn list_and_info_count_the_resource_fork_in_the_size() {
+        use tokio::io::AsyncWriteExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        tokio::fs::write(dir.path().join("a.txt"), b"hello")
+            .await
+            .unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let root = HlPath::default();
+        let mut writer = provider
+            .fork_store
+            .open_resource_write(&dir.path().join("a.txt"), 0)
+            .await
+            .unwrap();
+        writer.write_all(b"rsrc").await.unwrap();
+        writer.shutdown().await.unwrap();
+
+        let entries = provider.list(requester(), &root).await.unwrap();
+        assert_eq!(entries[0].size, 9);
+        let info = provider.info(requester(), &root, "a.txt").await.unwrap();
+        assert_eq!(info.size, 9);
     }
 
     #[tokio::test]
