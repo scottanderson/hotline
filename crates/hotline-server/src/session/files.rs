@@ -137,7 +137,10 @@ impl Session {
         // `myField_FileXferOptions` (204) == 2 requests the raw file bytes with
         // no resume support.
         let raw = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(2);
-        if raw && data_size == 0 {
+        let resource_fork_size = store.resource_fork_size(requester, &dir, &name).await;
+        // The size of both forks, in the low 32 bits of the sum.
+        let file_size = data_size.wrapping_add(resource_fork_size) as u32;
+        if raw && file_size == 0 {
             return Ok(vec![Outgoing::from(
                 tx.reply(vec![Field::u32(FieldId::TransferSize, 0)]),
             )]);
@@ -149,11 +152,7 @@ impl Session {
                 .info_fork(&*store, requester, &dir, &name, self.encoding())
                 .await
         };
-        let resource_size = if raw {
-            0
-        } else {
-            store.resource_fork_size(requester, &dir, &name).await
-        };
+        let resource_size = if raw { 0 } else { resource_fork_size };
         let (data, resource) = match tx.field(FieldId::FileResumeData) {
             Some(field) if !raw => match types::ResumeData::decode(field.as_bytes()) {
                 Ok(resume) => (
@@ -190,7 +189,7 @@ impl Session {
         });
         let mut fields = vec![
             Field::u32(FieldId::TransferSize, total_size as u32),
-            Field::u32(FieldId::FileSize, data_size as u32),
+            Field::u32(FieldId::FileSize, file_size),
         ];
         fields.extend(
             self.register_download(kind, data_size, data.offset, state)
@@ -1141,6 +1140,8 @@ mod tests {
         let reply = reply.received(text_encoding::DEFAULT);
         let total_size = reply.field(FieldId::TransferSize).map(Field::as_u32);
         assert_eq!(total_size, Some(5 + A_TXT_HEADER_LEN + 3));
+        let file_size = reply.field(FieldId::FileSize).map(Field::as_u32);
+        assert_eq!(file_size, Some(15));
         let reference = reply.field(FieldId::RefNum).map(Field::as_u32);
         let transfer = state
             .take_transfer(TransferRef(reference.unwrap()))

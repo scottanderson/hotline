@@ -28,7 +28,8 @@ pub trait FileProvider: Send + Sync {
     }
 
     /// List a directory as seen by `requester`. `None` if it doesn't
-    /// exist (or isn't visible to `requester`).
+    /// exist (or isn't visible to `requester`). A file's size is the
+    /// length of its data fork plus its resource fork.
     async fn list(
         &self,
         requester: FileRequester<'_>,

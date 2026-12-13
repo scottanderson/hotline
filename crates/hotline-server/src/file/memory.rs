@@ -71,6 +71,13 @@ fn file_type_and_creator(
     }
 }
 
+/// The length of the resource fork of `dir`/`name`, or 0 when it has none.
+fn resource_fork_len(resource_forks: &ItemMap<Vec<u8>>, dir: &[String], name: &str) -> usize {
+    resource_forks
+        .get(&(dir.to_vec(), name.to_string()))
+        .map_or(0, Vec::len)
+}
+
 /// A [`FileProvider`] that keeps files in memory only, the same tree for
 /// every login; nothing survives a restart. Used as
 /// [`crate::state::SharedState`]'s default and by this crate's own
@@ -128,6 +135,7 @@ impl FileProvider for InMemoryFileProvider {
         let root = lock(&self.store.root);
         let d = root.get_dir(&dir.components)?;
         let finder_infos = lock(&self.finder_infos);
+        let resource_forks = lock(&self.store.resource_forks);
         let mut entries: Vec<FileNameWithInfo> = d
             .entries
             .iter()
@@ -137,7 +145,13 @@ impl FileProvider for InMemoryFileProvider {
                     Node::File(f) => {
                         let (file_type, creator) =
                             file_type_and_creator(&finder_infos, &dir.components, name);
-                        (file_type, creator, f.len() as u32)
+                        let resource_size =
+                            resource_fork_len(&resource_forks, &dir.components, name);
+                        (
+                            file_type,
+                            creator,
+                            f.len().wrapping_add(resource_size) as u32,
+                        )
                     }
                 };
                 FileNameWithInfo {
@@ -262,10 +276,12 @@ impl FileProvider for InMemoryFileProvider {
                 let finder_infos = lock(&self.finder_infos);
                 let (file_type, creator) =
                     file_type_and_creator(&finder_infos, &dir.components, name);
+                let resource_forks = lock(&self.store.resource_forks);
+                let resource_size = resource_fork_len(&resource_forks, &dir.components, name);
                 FileNameWithInfo {
                     file_type,
                     creator,
-                    size: data.len() as u32,
+                    size: data.len().wrapping_add(resource_size) as u32,
                     name: name.into(),
                 }
             }
@@ -311,10 +327,7 @@ impl FileProvider for InMemoryFileProvider {
         dir: &HlPath,
         name: &str,
     ) -> u64 {
-        let key = (dir.components.clone(), name.to_string());
-        lock(&self.store.resource_forks)
-            .get(&key)
-            .map_or(0, |fork| fork.len() as u64)
+        resource_fork_len(&lock(&self.store.resource_forks), &dir.components, name) as u64
     }
 
     async fn open_resource_read(
@@ -568,6 +581,19 @@ mod tests {
             .unwrap();
         assert_eq!(&*entries[0].name, "Top");
         assert_eq!(entries[0].size, 2);
+    }
+
+    #[tokio::test]
+    async fn list_and_info_count_the_resource_fork_in_the_size() {
+        let provider = InMemoryFileProvider::default();
+        let root = HlPath::default();
+        provider.seed(&root, "a.txt", *b"hello");
+        provider.seed_resource_fork(&root, "a.txt", *b"rsrc");
+
+        let entries = provider.list(requester(), &root).await.unwrap();
+        assert_eq!(entries[0].size, 9);
+        let info = provider.info(requester(), &root, "a.txt").await.unwrap();
+        assert_eq!(info.size, 9);
     }
 
     #[tokio::test]
