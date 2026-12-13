@@ -252,8 +252,7 @@ mod tests {
     #[test]
     fn decode_old_keeps_255_bytes_of_the_name() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = vec![1];
-        buf.extend([b'a'; 300]);
+        let buf = VecWriter::new().u8(1).bytes(&[b'a'; 300]).finish();
         let entry = NewsCategoryListEntry::decode_old(&buf, encoding)
             .unwrap()
             .unwrap();

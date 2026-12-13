@@ -265,17 +265,19 @@ fn read_hlnz(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use hotline_proto::text_encoding;
+    use hotline_proto::wire::VecWriter;
 
     use super::*;
 
     /// An `HLNZ` file with no articles.
     fn empty_category() -> Vec<u8> {
-        let mut bytes = HLNZ_MAGIC.to_vec();
-        bytes.extend(2u32.to_be_bytes());
-        bytes.extend([0; 16 + 8]);
-        bytes.extend(256u32.to_be_bytes());
-        bytes.resize(512, 0);
-        bytes
+        VecWriter::new()
+            .bytes(HLNZ_MAGIC)
+            .u32(2)
+            .bytes(&[0; 16 + 8])
+            .u32(256)
+            .pad_to(512)
+            .finish()
     }
 
     #[test]

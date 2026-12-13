@@ -59,6 +59,16 @@ impl<S: Storage, E> Writer<S, E> {
         self.storage.zeros(at.saturating_sub(written));
         self
     }
+
+    /// The number of bytes written.
+    pub fn len(&self) -> usize {
+        self.storage.written()
+    }
+
+    /// Whether no byte is written yet.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl<S: Storage> Writer<S, NoEncoding> {
@@ -183,6 +193,14 @@ mod tests {
     #[should_panic]
     fn finishing_early_panics_in_debug_builds() {
         let _ = ArrayWriter::<4>::new().u16(1).finish(); // only 2 of 4 bytes written
+    }
+
+    #[test]
+    fn len_counts_the_bytes_written() {
+        let w = VecWriter::new();
+        assert!(w.is_empty());
+        let w = w.u8(1).u16(2);
+        assert_eq!((w.len(), w.is_empty()), (3, false));
     }
 
     #[test]

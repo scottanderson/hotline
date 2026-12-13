@@ -110,8 +110,10 @@ mod tests {
     #[test]
     fn folder_item_header_treats_an_even_flag_as_a_file() {
         let encoding = text_encoding::DEFAULT;
-        let mut body = 2u16.to_be_bytes().to_vec();
-        body.extend(HlPath::new(["a.txt"]).encode(encoding).unwrap());
+        let body = VecWriter::new()
+            .u16(2)
+            .bytes(&HlPath::new(["a.txt"]).encode(encoding).unwrap())
+            .finish();
         let decoded = FolderItemHeader::decode_body(&body, encoding).unwrap();
         assert!(!decoded.is_folder);
     }

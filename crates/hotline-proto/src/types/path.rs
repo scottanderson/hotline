@@ -124,8 +124,10 @@ mod tests {
     #[test]
     fn path_decode_rejects_too_many_components() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = ((HlPath::MAX_COMPONENTS + 1) as u16).to_be_bytes().to_vec();
-        buf.extend(std::iter::repeat_n(0u8, HlPath::MAX_COMPONENTS + 1));
+        let buf = VecWriter::new()
+            .u16((HlPath::MAX_COMPONENTS + 1) as u16)
+            .bytes(&[0; HlPath::MAX_COMPONENTS + 1])
+            .finish();
         assert!(matches!(
             HlPath::decode(&buf, encoding),
             Err(ProtoError::Malformed(_))

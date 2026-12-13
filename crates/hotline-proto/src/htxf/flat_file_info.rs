@@ -211,11 +211,14 @@ mod tests {
     #[test]
     fn decode_reads_at_most_max_len_bytes() {
         let name_len = FlatFileInfo::MAX_LEN - FlatFileInfo::FIXED_LEN;
-        let mut buf = sample().encode(DEFAULT);
-        buf.truncate(FlatFileInfo::FIXED_LEN - 2);
-        buf.extend_from_slice(&(name_len as u16).to_be_bytes());
-        buf.extend(std::iter::repeat_n(b'n', name_len));
-        buf.extend_from_slice(b"\0\x05hello");
+        let mut fixed = sample().encode(DEFAULT);
+        fixed.truncate(FlatFileInfo::FIXED_LEN - 2);
+        let buf = VecWriter::new()
+            .bytes(&fixed)
+            .u16(name_len as u16)
+            .bytes(&b"n".repeat(name_len))
+            .bytes(b"\0\x05hello")
+            .finish();
         let decoded = FlatFileInfo::decode(&buf, DEFAULT);
         assert_eq!(decoded.name.len(), name_len);
         assert_eq!(decoded.comment, "");

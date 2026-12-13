@@ -152,8 +152,11 @@ mod tests {
     #[test]
     fn a_single_chunk_reply_decodes() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(chunk(2, &[("One", "first"), ("Two", "second")]));
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .bytes(&chunk(2, &[("One", "first"), ("Two", "second")]))
+            .finish();
 
         let list = decode_server_list(&buf, encoding).unwrap();
 
@@ -168,9 +171,12 @@ mod tests {
     #[test]
     fn a_split_reply_decodes_every_chunk() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(chunk(3, &[("One", "first")]));
-        buf.extend(chunk(3, &[("Two", "second"), ("Three", "third")]));
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .bytes(&chunk(3, &[("One", "first")]))
+            .bytes(&chunk(3, &[("Two", "second"), ("Three", "third")]))
+            .finish();
 
         let list = decode_server_list(&buf, encoding).unwrap();
 
@@ -182,8 +188,11 @@ mod tests {
     #[test]
     fn an_empty_list_decodes_to_no_servers() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(chunk(0, &[]));
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .bytes(&chunk(0, &[]))
+            .finish();
 
         let list = decode_server_list(&buf, encoding).unwrap();
 
@@ -194,8 +203,11 @@ mod tests {
     #[test]
     fn a_truncated_entry_is_rejected() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(chunk(1, &[("One", "first")]));
+        let mut buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .bytes(&chunk(1, &[("One", "first")]))
+            .finish();
         buf.truncate(buf.len() - 3);
 
         assert!(matches!(
@@ -210,18 +222,17 @@ mod tests {
     fn padding_after_a_chunks_entries_is_skipped() {
         let encoding = text_encoding::DEFAULT;
         let body = entries(&[("One", "first")]);
-        let mut padded = VecWriter::new()
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
             .u16(TYPE_SERVER_LIST)
             .u16(u16::try_from(4 + body.len() + 3).unwrap())
             .u16(2)
             .u16(1)
             .bytes(&body)
+            .bytes(&[0; 3]) // padding
+            .bytes(&chunk(2, &[("Two", "second")]))
             .finish();
-        padded.extend([0, 0, 0]);
-
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(padded);
-        buf.extend(chunk(2, &[("Two", "second")]));
 
         let list = decode_server_list(&buf, encoding).unwrap();
 
@@ -235,16 +246,15 @@ mod tests {
     fn entries_overrunning_their_chunk_are_rejected() {
         let encoding = text_encoding::DEFAULT;
         let body = entries(&[("One", "first")]);
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(
-            VecWriter::new()
-                .u16(TYPE_SERVER_LIST)
-                .u16(u16::try_from(4 + body.len()).unwrap())
-                .u16(2)
-                .u16(2) // one more entry than the chunk holds
-                .bytes(&body)
-                .finish(),
-        );
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .u16(TYPE_SERVER_LIST)
+            .u16(u16::try_from(4 + body.len()).unwrap())
+            .u16(2)
+            .u16(2) // one more entry than the chunk holds
+            .bytes(&body)
+            .finish();
 
         assert!(matches!(
             decode_server_list(&buf, encoding),
@@ -257,15 +267,14 @@ mod tests {
     #[test]
     fn a_chunk_declaring_less_than_its_own_header_is_rejected() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(
-            VecWriter::new()
-                .u16(TYPE_SERVER_LIST)
-                .u16(0)
-                .u16(1)
-                .u16(1)
-                .finish(),
-        );
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .u16(TYPE_SERVER_LIST)
+            .u16(0)
+            .u16(1)
+            .u16(1)
+            .finish();
 
         assert!(matches!(
             decode_server_list(&buf, encoding),
@@ -303,8 +312,14 @@ mod tests {
     #[test]
     fn an_unknown_message_type_is_rejected() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = b"HTRK\x00\x01".to_vec();
-        buf.extend(VecWriter::new().u16(9).u16(4).u16(0).u16(0).finish());
+        let buf = VecWriter::new()
+            .bytes(b"HTRK")
+            .u16(1)
+            .u16(9)
+            .u16(4)
+            .u16(0)
+            .u16(0)
+            .finish();
 
         assert!(matches!(
             decode_server_list(&buf, encoding),

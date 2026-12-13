@@ -1,6 +1,8 @@
 //! A binary property list (`bplist00`) that holds one string, as macOS
 //! keeps a Finder comment.
 
+use hotline_proto::wire::VecWriter;
+
 /// The magic number and version at the start of the list.
 const MAGIC: &[u8; 8] = b"bplist00";
 /// The length of the trailer at the end of the list.
@@ -9,48 +11,40 @@ const TRAILER_LEN: usize = 32;
 /// `s` as a property list. An ASCII string is one byte for each
 /// character, and another string is UTF-16BE.
 pub fn encode_string(s: &str) -> Vec<u8> {
-    let mut list = MAGIC.to_vec();
-    if s.is_ascii() {
-        push_marker(&mut list, 0x50, s.len());
-        list.extend_from_slice(s.as_bytes());
+    let list = VecWriter::new().bytes(MAGIC);
+    let list = if s.is_ascii() {
+        write_marker(list, 0x50, s.len()).bytes(s.as_bytes())
     } else {
         let units: Vec<u16> = s.encode_utf16().collect();
-        push_marker(&mut list, 0x60, units.len());
-        list.extend(units.iter().flat_map(|unit| unit.to_be_bytes()));
-    }
+        let mut list = write_marker(list, 0x60, units.len());
+        for unit in units {
+            list = list.u16(unit);
+        }
+        list
+    };
     let table_at = list.len() as u64;
     // The offset table: the one object starts after the magic number.
-    list.push(MAGIC.len() as u8);
-    list.extend_from_slice(&[0; 6]);
-    list.extend_from_slice(&[1, 1]);
-    list.extend_from_slice(&1u64.to_be_bytes());
-    list.extend_from_slice(&0u64.to_be_bytes());
-    list.extend_from_slice(&table_at.to_be_bytes());
-    list
+    list.u8(MAGIC.len() as u8)
+        .bytes(&[0; 6])
+        .bytes(&[1, 1])
+        .u64(1)
+        .u64(0)
+        .u64(table_at)
+        .finish()
 }
 
-/// Push the marker of an object of `kind` with `count` units. A count of
+/// Write the marker of an object of `kind` with `count` units. A count of
 /// 15 or more follows the marker as an integer object.
-fn push_marker(list: &mut Vec<u8>, kind: u8, count: usize) {
+fn write_marker(list: VecWriter, kind: u8, count: usize) -> VecWriter {
     if count < 15 {
-        list.push(kind | count as u8);
-        return;
+        return list.u8(kind | count as u8);
     }
-    list.push(kind | 0x0F);
+    let list = list.u8(kind | 0x0F);
     match count {
-        0..=0xFF => list.extend_from_slice(&[0x10, count as u8]),
-        0x100..=0xFFFF => {
-            list.push(0x11);
-            list.extend_from_slice(&(count as u16).to_be_bytes());
-        }
-        0x1_0000..=0xFFFF_FFFF => {
-            list.push(0x12);
-            list.extend_from_slice(&(count as u32).to_be_bytes());
-        }
-        _ => {
-            list.push(0x13);
-            list.extend_from_slice(&(count as u64).to_be_bytes());
-        }
+        0..=0xFF => list.u8(0x10).u8(count as u8),
+        0x100..=0xFFFF => list.u8(0x11).u16(count as u16),
+        0x1_0000..=0xFFFF_FFFF => list.u8(0x12).u32(count as u32),
+        _ => list.u8(0x13).u64(count as u64),
     }
 }
 
@@ -116,11 +110,13 @@ mod tests {
 
     #[test]
     fn an_ascii_string_is_one_byte_for_each_character() {
-        let mut expected = b"bplist00\x56a note\x08".to_vec();
-        expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 1, 1]);
-        expected.extend_from_slice(&1u64.to_be_bytes());
-        expected.extend_from_slice(&0u64.to_be_bytes());
-        expected.extend_from_slice(&15u64.to_be_bytes());
+        let expected = VecWriter::new()
+            .bytes(b"bplist00\x56a note\x08")
+            .bytes(&[0, 0, 0, 0, 0, 0, 1, 1])
+            .u64(1)
+            .u64(0)
+            .u64(15)
+            .finish();
         assert_eq!(encode_string("a note"), expected);
         assert_eq!(decode_string(&expected).as_deref(), Some("a note"));
     }

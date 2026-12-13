@@ -435,12 +435,11 @@ pub async fn read(item: &Path) -> io::Result<Sidecar> {
 /// the rest of its Finder info. A Finder info of all zero removes it.
 pub async fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
     let mut bytes = read(item).await?.finder_info;
-    let fields = [
-        info.file_type.as_slice(),
-        &info.creator,
-        &info.flags.to_be_bytes(),
-    ]
-    .concat();
+    let fields = ArrayWriter::<10>::new()
+        .bytes(&info.file_type)
+        .bytes(&info.creator)
+        .u16(info.flags)
+        .finish();
     put(&mut bytes, 0, &fields)?;
     if bytes == [0; FINDER_INFO_LEN as usize] {
         return ignore_no_attr(remove_attr(item, AttrName::FinderInfo).await);
@@ -1513,12 +1512,6 @@ mod tests {
     /// A sidecar as macOS writes it: the Finder info at 50 with `attrs`,
     /// and `fork` at 3810.
     fn macos_sidecar(attrs: &[(&str, &[u8])], fork: &[u8]) -> Vec<u8> {
-        let mut file = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \x00\x02".to_vec();
-        file.extend_from_slice(&[0, 0, 0, 9, 0, 0, 0, 50, 0, 0, 0x0E, 0xB0]);
-        file.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0x0E, 0xE2]);
-        file.extend_from_slice(&(fork.len() as u32).to_be_bytes());
-        file.extend_from_slice(b"TEXTttxt");
-        file.resize(84, 0);
         let names: Vec<Vec<u8>> = attrs.iter().map(|(name, _)| nul_terminated(name)).collect();
         let entries_len: usize = names
             .iter()
@@ -1526,30 +1519,44 @@ mod tests {
             .sum();
         let data_start = 120 + entries_len;
         let data_len: usize = attrs.iter().map(|(_, value)| value.len()).sum();
-        file.extend_from_slice(b"ATTR");
-        file.extend_from_slice(&7u32.to_be_bytes());
-        file.extend_from_slice(&3810u32.to_be_bytes());
-        file.extend_from_slice(&(data_start as u32).to_be_bytes());
-        file.extend_from_slice(&(data_len as u32).to_be_bytes());
-        file.extend_from_slice(&[0; 12]);
-        file.extend_from_slice(&[0, 0]);
-        file.extend_from_slice(&(attrs.len() as u16).to_be_bytes());
+        let mut file = VecWriter::new()
+            .u32(0x0005_1607)
+            .u32(0x0002_0000)
+            .bytes(b"Mac OS X        ")
+            .u16(2)
+            .u32(9)
+            .u32(50)
+            .u32(0x0EB0)
+            .u32(2)
+            .u32(0x0EE2)
+            .u32(fork.len() as u32)
+            .bytes(b"TEXTttxt")
+            .pad_to(84)
+            .bytes(b"ATTR")
+            .u32(7)
+            .u32(3810)
+            .u32(data_start as u32)
+            .u32(data_len as u32)
+            .bytes(&[0; 12])
+            .u16(0)
+            .u16(attrs.len() as u16);
         let mut offset = data_start;
         for (name, (_, value)) in names.iter().zip(attrs) {
-            file.extend_from_slice(&(offset as u32).to_be_bytes());
-            file.extend_from_slice(&(value.len() as u32).to_be_bytes());
-            file.extend_from_slice(&[0, 0, name.len() as u8]);
-            file.extend_from_slice(name);
-            file.resize(file.len().next_multiple_of(4), 0);
+            file = file
+                .u32(offset as u32)
+                .u32(value.len() as u32)
+                .u16(0)
+                .u8(name.len() as u8)
+                .bytes(name);
+            let end = file.len().next_multiple_of(4);
+            file = file.pad_to(end);
             offset += value.len();
         }
         assert_eq!(file.len(), data_start);
         for (_, value) in attrs {
-            file.extend_from_slice(value);
+            file = file.bytes(value);
         }
-        file.resize(3810, 0);
-        file.extend_from_slice(fork);
-        file
+        file.pad_to(3810).bytes(fork).finish()
     }
 
     /// The attributes of `file` as xnu reads them: two entries, the Finder
@@ -1840,12 +1847,21 @@ mod tests {
     #[tokio::test]
     async fn an_old_layout_gets_room_for_the_attributes() {
         let (_dir, item) = item();
-        let mut file = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \x00\x02".to_vec();
-        file.extend_from_slice(&[0, 0, 0, 9, 0, 0, 0, 50, 0, 0, 0, 32]);
-        file.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 82, 0, 0, 0, 40]);
-        file.extend_from_slice(b"TEXTttxt");
-        file.resize(82, 0);
-        file.extend_from_slice(&[5; 40]);
+        let file = VecWriter::new()
+            .u32(0x0005_1607)
+            .u32(0x0002_0000)
+            .bytes(b"Mac OS X        ")
+            .u16(2)
+            .u32(9)
+            .u32(50)
+            .u32(32)
+            .u32(2)
+            .u32(82)
+            .u32(40)
+            .bytes(b"TEXTttxt")
+            .pad_to(82)
+            .bytes(&[5; 40])
+            .finish();
         std::fs::write(path_of(&item), &file).unwrap();
         // The first change sees only the bytes read before the layout grew.
         let error = set_comment(&item, "a note").await.unwrap_err();
@@ -1912,28 +1928,47 @@ mod tests {
 
     #[tokio::test]
     async fn attributes_with_the_finder_info_away_from_50_are_not_valid() {
-        let mut file = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \x00\x03".to_vec();
-        file.extend_from_slice(&[0, 0, 0, 9, 0, 0, 0, 62, 0, 0, 0, 36]);
-        file.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 98, 0, 0, 0, 1]);
-        file.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 99, 0, 0, 0, 0]);
-        file.extend_from_slice(b"TEXTttxt");
-        file.resize(99, 0);
+        let file = VecWriter::new()
+            .u32(0x0005_1607)
+            .u32(0x0002_0000)
+            .bytes(b"Mac OS X        ")
+            .u16(3)
+            .u32(9)
+            .u32(62)
+            .u32(36)
+            .u32(4)
+            .u32(98)
+            .u32(1)
+            .u32(2)
+            .u32(99)
+            .u32(0)
+            .bytes(b"TEXTttxt")
+            .pad_to(99)
+            .finish();
         assert_not_valid(&file).await;
     }
 
     /// A sidecar in the order of RFC 1740: a comment entry, the Finder info
     /// at 122, and an empty resource fork.
     fn rfc_sidecar() -> Vec<u8> {
-        let mut file = b"\x00\x05\x16\x07\x00\x02\x00\x00".to_vec();
-        file.extend_from_slice(&[0; 16]);
-        file.extend_from_slice(&[0, 3]);
-        file.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 62, 0, 0, 0, 60]);
-        file.extend_from_slice(&[0, 0, 0, 9, 0, 0, 0, 122, 0, 0, 0, 32]);
-        file.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 154, 0, 0, 0, 0]);
-        file.resize(122, b'c');
-        file.extend_from_slice(b"TEXTttxt");
-        file.resize(154, 0);
-        file
+        VecWriter::new()
+            .u32(0x0005_1607)
+            .u32(0x0002_0000)
+            .bytes(&[0; 16])
+            .u16(3)
+            .u32(4)
+            .u32(62)
+            .u32(60)
+            .u32(9)
+            .u32(122)
+            .u32(32)
+            .u32(2)
+            .u32(154)
+            .u32(0)
+            .bytes(&[b'c'; 60])
+            .bytes(b"TEXTttxt")
+            .pad_to(154)
+            .finish()
     }
 
     #[tokio::test]
@@ -1954,13 +1989,20 @@ mod tests {
     #[tokio::test]
     async fn a_fork_before_another_entry_is_not_written() {
         let (_dir, item) = item();
-        let mut file = b"\x00\x05\x16\x07\x00\x02\x00\x00".to_vec();
-        file.extend_from_slice(&[0; 16]);
-        file.extend_from_slice(&[0, 2]);
-        file.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 50, 0, 0, 0, 4]);
-        file.extend_from_slice(&[0, 0, 0, 9, 0, 0, 0, 54, 0, 0, 0, 32]);
-        file.extend_from_slice(b"rsrcTEXTttxt");
-        file.resize(86, 0);
+        let file = VecWriter::new()
+            .u32(0x0005_1607)
+            .u32(0x0002_0000)
+            .bytes(&[0; 16])
+            .u16(2)
+            .u32(2)
+            .u32(50)
+            .u32(4)
+            .u32(9)
+            .u32(54)
+            .u32(32)
+            .bytes(b"rsrcTEXTttxt")
+            .pad_to(86)
+            .finish();
         std::fs::write(path_of(&item), &file).unwrap();
         for at in [0, 4] {
             let error = open_resource_write(&item, at, claim(&item))
@@ -1975,15 +2017,26 @@ mod tests {
     #[tokio::test]
     async fn attributes_do_not_grow_over_another_entry() {
         let (_dir, item) = item();
-        let mut file = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \x00\x02".to_vec();
-        file.extend_from_slice(&[0, 0, 0, 9, 0, 0, 0, 50, 0, 0, 0, 70]);
-        file.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 120, 0, 0, 0, 64]);
-        file.extend_from_slice(b"TEXTttxt");
-        file.resize(84, 0);
-        file.extend_from_slice(b"ATTR");
-        file.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 120, 0, 0, 0, 120]);
-        // A comment entry long enough to hold the new attribute entry.
-        file.resize(184, 0);
+        let file = VecWriter::new()
+            .u32(0x0005_1607)
+            .u32(0x0002_0000)
+            .bytes(b"Mac OS X        ")
+            .u16(2)
+            .u32(9)
+            .u32(50)
+            .u32(70)
+            .u32(4)
+            .u32(120)
+            .u32(64)
+            .bytes(b"TEXTttxt")
+            .pad_to(84)
+            .bytes(b"ATTR")
+            .u32(0)
+            .u32(120)
+            .u32(120)
+            // A comment entry long enough to hold the new attribute entry.
+            .pad_to(184)
+            .finish();
         std::fs::write(path_of(&item), &file).unwrap();
         let error = set_comment(&item, "a note").await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
