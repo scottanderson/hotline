@@ -92,25 +92,30 @@ impl<S: Storage> Writer<S, NoEncoding> {
     }
 }
 
-impl<S: Storage> Writer<S, WithEncoding> {
+impl Writer<Growable, WithEncoding> {
     /// Write a Pascal-style string: a 1-byte length prefix followed by
     /// `s` encoded as the encoding [`Writer::with_encoding`]
     /// attached, and cut at a whole character to at most 255 bytes.
-    pub fn pstring(self, s: &str) -> Self {
-        let mut bytes = self.encoding.0.encode_truncated(s, u8::MAX.into());
-        let len = u8::try_from(bytes.len()).unwrap_or(u8::MAX);
-        bytes.truncate(len.into());
-        self.u8(len).bytes(&bytes)
+    pub fn pstring(mut self, s: &str) -> Self {
+        let out = &mut self.storage.0;
+        let prefix = Placeholder::new(out);
+        let max = u8::MAX;
+        self.encoding.0.encode_truncated_into(s, max.into(), out);
+        let len = u8::try_from(prefix.body_len(out)).unwrap_or(max);
+        prefix.fill(out, [len]);
+        self
     }
 
     /// Write `s` with a 2-byte length prefix, encoded as the encoding
     /// [`Writer::with_encoding`] attached, and cut at a whole character to
     /// at most `max` bytes.
-    pub fn wstring(self, s: &str, max: u16) -> Self {
-        let mut bytes = self.encoding.0.encode_truncated(s, max.into());
-        let len = u16::try_from(bytes.len()).unwrap_or(max);
-        bytes.truncate(len.into());
-        self.u16(len).bytes(&bytes)
+    pub fn wstring(mut self, s: &str, max: u16) -> Self {
+        let out = &mut self.storage.0;
+        let prefix = Placeholder::new(out);
+        self.encoding.0.encode_truncated_into(s, max.into(), out);
+        let len = u16::try_from(prefix.body_len(out)).unwrap_or(max);
+        prefix.fill(out, len.to_be_bytes());
+        self
     }
 }
 

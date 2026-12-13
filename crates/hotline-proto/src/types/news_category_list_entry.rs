@@ -95,7 +95,7 @@ impl NewsCategoryListEntry {
             Self::Category { name, .. } => (OldNewsItemType::Category, name),
         };
         let mut out = vec![u8::from(kind)];
-        encoding.encode_into(encoding.cut(name, 255), &mut out);
+        encoding.encode_truncated_into(name, 255, &mut out);
         out
     }
 

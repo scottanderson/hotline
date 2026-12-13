@@ -66,7 +66,7 @@ impl Encoding {
     /// The longest start of `s` that encodes to at most `max` bytes, cut
     /// at a character boundary.
     pub fn cut(self, s: &str, max: usize) -> &str {
-        self.encode_start(s, max).1
+        self.encode_start_into(s, max, &mut Vec::new())
     }
 
     /// Encode `s`. An unmappable codepoint becomes a single
@@ -122,16 +122,24 @@ impl Encoding {
     /// Encode `s` as [`Encoding::encode`] does, cut at a whole character to
     /// at most `max` bytes.
     pub fn encode_truncated(self, s: &str, max: usize) -> Vec<u8> {
-        self.encode_start(s, max).0
+        let mut out = Vec::new();
+        self.encode_truncated_into(s, max, &mut out);
+        out
     }
 
-    /// The longest start of `s` that encodes to at most `max` bytes, and
-    /// its bytes.
-    fn encode_start(self, s: &str, max: usize) -> (Vec<u8>, &str) {
+    /// Append `s` to `out`, encoded as [`Encoding::encode_truncated`] does.
+    pub fn encode_truncated_into(self, s: &str, max: usize, out: &mut Vec<u8>) {
+        self.encode_start_into(s, max, out);
+    }
+
+    /// Append the bytes of the longest start of `s` that encodes to at most
+    /// `max` bytes to `out`, and give that start.
+    fn encode_start_into<'s>(self, s: &'s str, max: usize, out: &mut Vec<u8>) -> &'s str {
+        let base = out.len();
         let mut encoder = self.0.new_encoder();
         let len = encoder.max_buffer_length_from_utf8_without_replacement(s.len());
-        let mut out = vec![0; len.map_or(max, |len| len.min(max))];
-        let mut written = 0_usize;
+        out.resize(base.saturating_add(len.map_or(max, |len| len.min(max))), 0);
+        let mut written = base;
         let mut read = 0_usize;
         let full = loop {
             let rest = out.get_mut(written..).unwrap_or_default();
@@ -165,7 +173,7 @@ impl Encoding {
                 );
                 let fallback = matches!(result, encoding_rs::EncoderResult::Unmappable(_));
                 let len = w.saturating_add(usize::from(fallback));
-                if out.len().saturating_add(len) > max {
+                if out.len().saturating_sub(base).saturating_add(len) > max {
                     // The encoder state now includes a character that is not in `out`.
                     pending = was_pending;
                     break;
@@ -180,14 +188,16 @@ impl Encoding {
         let mut start = s.get(..read).unwrap_or_default();
         // A stateful encoding needs an end sequence after a character in a non-ASCII state.
         if pending || encoder.has_pending_state() {
-            out = self.encode(start);
-            while out.len() > max {
+            out.truncate(base);
+            self.encode_into(start, out);
+            while out.len().saturating_sub(base) > max {
                 let end = start.char_indices().next_back().map_or(0, |(i, _)| i);
                 start = start.get(..end).unwrap_or_default();
-                out = self.encode(start);
+                out.truncate(base);
+                self.encode_into(start, out);
             }
         }
-        (out, start)
+        start
     }
 }
 
@@ -445,6 +455,21 @@ mod tests {
     fn encode_truncated_keeps_a_fallback_byte_that_fits_in_shift_jis() {
         let sjis = Encoding(encoding_rs::SHIFT_JIS);
         assert_eq!(sjis.encode_truncated("caf\u{e9}s", 4), b"caf?");
+    }
+
+    #[test]
+    fn encode_truncated_into_counts_only_the_bytes_it_appends() {
+        let mut out = vec![1, 2, 3];
+        DEFAULT.encode_truncated_into("abcdef", 4, &mut out);
+        assert_eq!(out, b"\x01\x02\x03abcd");
+    }
+
+    #[test]
+    fn encode_truncated_into_ends_iso_2022_jp_in_ascii_after_the_bytes_in_out() {
+        let jp = Encoding(encoding_rs::ISO_2022_JP);
+        let mut out = vec![7];
+        jp.encode_truncated_into("\u{3042}\u{3044}\u{3046}", 11, &mut out);
+        assert_eq!(out, [&[7][..], &jp.encode("\u{3042}\u{3044}")].concat());
     }
 
     #[test]
