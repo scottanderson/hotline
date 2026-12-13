@@ -201,9 +201,9 @@ async fn run(
             ev = term_events.next() => Wake::Terminal(ev),
         };
         match wake {
-            Wake::Transfer(TransferLine::Started(line)) => session.lines.push(&line),
+            Wake::Transfer(TransferLine::Started(line)) => session.lines.push(line),
             Wake::Transfer(TransferLine::Ended(line)) => {
-                session.lines.push(&line);
+                session.lines.push(line);
                 happened = Bell::TRANSFER;
             }
             Wake::Reply(step) => step(session, &mut view, &mut tasks),
