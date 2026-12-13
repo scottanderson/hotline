@@ -7,7 +7,7 @@
 
 use num_enum::{FromPrimitive, IntoPrimitive};
 
-use crate::error::{ProtoError, Result};
+use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::HlPath;
 use crate::wire::{ArrayReader, SliceReader, VecWriter};
@@ -51,16 +51,11 @@ impl FolderItemHeader {
     /// `size` covering everything after itself. Fails if the path does
     /// not encode, or if `size` is over 65535.
     pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let path_bytes = self.path.encode(encoding)?;
-        let body_len = path_bytes.len().saturating_add(Self::LEN);
-        let size = u16::try_from(body_len).map_err(|_| ProtoError::TooLong {
-            what: "folder item",
-            len: body_len,
-        })?;
-        let w = VecWriter::with_capacity(body_len.saturating_add(2))
-            .u16(size)
-            .u16(u16::from(self.is_folder))
-            .bytes(&path_bytes);
+        let w = VecWriter::new()
+            .with_encoding(encoding)
+            .len_prefixed_block("folder item", |w| {
+                w.u16(self.is_folder.into()).path(&self.path)
+            })?;
         Ok(w.finish())
     }
 
@@ -79,6 +74,7 @@ impl FolderItemHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ProtoError;
     use crate::text_encoding;
 
     #[test]
