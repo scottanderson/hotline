@@ -61,6 +61,15 @@ impl<S: Storage, E> Writer<S, E> {
         self
     }
 
+    /// Write zero bytes up to the next multiple of `n` bytes.
+    ///
+    /// # Panics
+    /// If `n` is zero, or past the end of a fixed buffer.
+    pub fn align(self, n: usize) -> Self {
+        let at = self.len().next_multiple_of(n);
+        self.pad_to(at)
+    }
+
     /// The number of bytes written.
     pub fn len(&self) -> usize {
         self.storage.written()
@@ -243,6 +252,12 @@ mod tests {
     #[should_panic]
     fn pad_to_panics_past_the_end_of_an_array() {
         let _ = ArrayWriter::<2>::new().pad_to(3);
+    }
+
+    #[test]
+    fn align_writes_zeros_up_to_a_multiple() {
+        let buf = VecWriter::new().u8(1).align(4).u32(2).align(4).finish();
+        assert_eq!(buf, [1, 0, 0, 0, 0, 0, 0, 2]);
     }
 
     #[test]

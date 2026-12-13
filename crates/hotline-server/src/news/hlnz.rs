@@ -368,9 +368,7 @@ mod tests {
                     .u32(body.len() as u32)
                     .u8(mime_type.len() as u8)
                     .bytes(mime_type.as_bytes())
-                    .bytes(
-                        &[0; 3][..(mime_type.len() + 1).next_multiple_of(4) - mime_type.len() - 1],
-                    )
+                    .align(4)
                     .bytes(body)
                     .finish();
                 let flavor = self.put(&flavor);

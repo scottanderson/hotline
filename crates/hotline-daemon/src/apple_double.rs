@@ -1547,9 +1547,8 @@ mod tests {
                 .u32(value.len() as u32)
                 .u16(0)
                 .u8(name.len() as u8)
-                .bytes(name);
-            let end = file.len().next_multiple_of(4);
-            file = file.pad_to(end);
+                .bytes(name)
+                .align(4);
             offset += value.len();
         }
         assert_eq!(file.len(), data_start);
