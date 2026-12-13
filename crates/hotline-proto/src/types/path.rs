@@ -2,7 +2,7 @@
 
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
-use crate::wire::{SliceReader, VecWriter};
+use crate::wire::{SliceReader, VecWriter, WithEncoding};
 
 /// A file/news path: a sequence of directory-level names from root to leaf.
 /// Wire shape per the older guide: `levels(2)` then, per level,
@@ -45,15 +45,7 @@ impl HlPath {
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
     pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let count = self.components.len();
-        let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
-            what: "path components",
-            len: count,
-        })?;
-        let mut w = VecWriter::new().u16(count).with_encoding(encoding);
-        for name in &self.components {
-            w = w.u16(0).pstring(name);
-        }
+        let w = VecWriter::new().with_encoding(encoding).path(self)?;
         Ok(w.finish())
     }
 
@@ -74,6 +66,22 @@ impl HlPath {
             components.push(encoding.decode(r.bytes(name_len.into())?));
         }
         Ok(Self { components })
+    }
+}
+
+impl VecWriter<WithEncoding> {
+    /// Write `path` in the [`HlPath::encode`] form.
+    pub(crate) fn path(self, path: &HlPath) -> Result<Self> {
+        let count = path.components.len();
+        let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
+            what: "path components",
+            len: count,
+        })?;
+        let mut w = self.u16(count);
+        for name in &path.components {
+            w = w.u16(0).pstring(name);
+        }
+        Ok(w)
     }
 }
 
