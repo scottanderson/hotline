@@ -123,7 +123,8 @@ class AreaMatchesFiles(CommitRule):
             return None
         if area == "workspace":
             areas = {crate_of(f)[0] for f in files} - {None}
-            areas |= {own for own, owns in OWN.items() if any(map(owns, files))}
+            loose = [f for f in files if not crate_of(f)[0] and f not in SHARED]
+            areas |= {own for own, owns in OWN.items() if any(map(owns, loose))}
             if len(areas) < 2 and not WORKSPACE & set(files):
                 return "Area 'workspace' is for a change to more than one area or the workspace files"
             return None
