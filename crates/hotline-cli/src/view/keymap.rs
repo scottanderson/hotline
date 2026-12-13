@@ -1060,7 +1060,7 @@ mod tests {
                     .replace("Alt-", "⌥")
                     .replace("Shift-", "⇧")
             })
-            .map(Cow::from)
+            .map(Cow::Owned)
             .collect()
     }
 

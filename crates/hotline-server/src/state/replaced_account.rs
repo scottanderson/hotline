@@ -24,13 +24,13 @@ pub(crate) struct NotReplaced {
 
 impl From<&'static str> for NotReplaced {
     fn from(reason: &'static str) -> Self {
-        Cow::from(reason).into()
+        Cow::Borrowed(reason).into()
     }
 }
 
 impl From<String> for NotReplaced {
     fn from(reason: String) -> Self {
-        Cow::<'static, str>::from(reason).into()
+        Cow::<'static, str>::Owned(reason).into()
     }
 }
 
