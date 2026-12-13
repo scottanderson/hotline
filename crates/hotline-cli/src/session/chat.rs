@@ -20,22 +20,22 @@ impl ClientSession {
         self.rooms.iter_mut().find(|room| room.id == chat_id)
     }
 
-    /// A push's [`myField_ChatID`] (114), if it names a room this client is in.
+    /// A request's [`myField_ChatID`] (114), if it names a room this client is in.
     ///
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
-    fn push_room(&mut self, tx: &Transaction<IncomingRequest>) -> Option<&mut ChatRoom> {
+    fn request_room(&mut self, tx: &Transaction<IncomingRequest>) -> Option<&mut ChatRoom> {
         let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32)?;
         self.room_mut(chat_id)
     }
 
     /// [`myTran_ChatMsg`] (106) with a [`myField_ChatID`] (114): one room's chat.
-    /// `false` if the push names no room this client is in.
+    /// `false` if the request names no room this client is in.
     ///
     /// [`myTran_ChatMsg`]: hotline_proto::Opcode::ChatMsg
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     pub(super) fn room_chat_msg(&mut self, tx: &Transaction<IncomingRequest>) -> bool {
         let text = tx.string(FieldId::Data).unwrap_or_default();
-        let Some(room) = self.push_room(tx) else {
+        let Some(room) = self.request_room(tx) else {
             return false;
         };
         for line in display_text(&text).split('\r') {
@@ -77,7 +77,7 @@ impl ClientSession {
         let Some(user) = tx.user_entry() else {
             return;
         };
-        let Some(room) = self.push_room(tx) else {
+        let Some(room) = self.request_room(tx) else {
             return;
         };
         match room.users.iter_mut().find(|u| u.user_id == user.user_id) {
@@ -96,7 +96,7 @@ impl ClientSession {
         let Some(user_id) = tx.field(FieldId::UserID).map(Field::as_u16) else {
             return;
         };
-        let Some(room) = self.push_room(tx) else {
+        let Some(room) = self.request_room(tx) else {
             return;
         };
         if let Some(pos) = room.users.iter().position(|u| u.user_id == user_id) {
@@ -112,7 +112,7 @@ impl ClientSession {
         let Some(subject) = tx.string(FieldId::ChatSubject) else {
             return;
         };
-        match self.push_room(tx) {
+        match self.request_room(tx) {
             Some(room) => {
                 room.push(format!("subject: {subject}"), LineKind::System);
                 room.subject = subject.into();
@@ -236,20 +236,20 @@ mod tests {
         session
     }
 
-    fn room_push(
+    fn room_request(
         opcode: Opcode,
         chat_id: u32,
         mut fields: Vec<Field>,
     ) -> Transaction<IncomingRequest> {
         fields.push(Field::u32(FieldId::ChatID, chat_id));
-        test_support::push(opcode, fields)
+        test_support::request(opcode, fields)
     }
 
     #[test]
     fn invite_to_chat_queues_one_invitation_per_room() {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let invite = |chat_id| {
-            test_support::push(
+            test_support::request(
                 Opcode::InviteToChat,
                 vec![
                     Field::u32(FieldId::ChatID, chat_id),
@@ -271,7 +271,7 @@ mod tests {
     fn chat_msg_with_a_chat_id_goes_to_the_room() {
         let mut session = session_in_room(7);
         let before = session.lines.len();
-        let msg = room_push(
+        let msg = room_request(
             Opcode::ChatMsg,
             7,
             vec![Field::string(FieldId::Data, "\rAlice: hi")],
@@ -285,7 +285,7 @@ mod tests {
     ///
     /// [`myTran_NotifyChatChangeUser`]: hotline_proto::Opcode::NotifyChatChangeUser
     fn alice_joins() -> Transaction<IncomingRequest> {
-        room_push(
+        room_request(
             Opcode::NotifyChatChangeUser,
             7,
             vec![
@@ -308,7 +308,7 @@ mod tests {
     fn notify_chat_delete_user_removes_the_member() {
         let mut session = session_in_room(7);
         let _ = session.apply_server_event(&alice_joins());
-        let leave = room_push(
+        let leave = room_request(
             Opcode::NotifyChatDeleteUser,
             7,
             vec![Field::u16(FieldId::UserID, 2)],
@@ -323,7 +323,7 @@ mod tests {
     fn notify_chat_subject_renames_the_room() {
         let mut session = session_in_room(7);
         assert_eq!(session.rooms[0].label(), "Chat 7");
-        let subject = room_push(
+        let subject = room_request(
             Opcode::NotifyChatSubject,
             7,
             vec![Field::string(FieldId::ChatSubject, "plans")],
@@ -346,7 +346,7 @@ mod tests {
             .await
             .unwrap();
 
-        let invite = test_support::next_push(&mut bob_events, Opcode::InviteToChat).await;
+        let invite = test_support::next_request(&mut bob_events, Opcode::InviteToChat).await;
         let mut bob_session = ClientSession::new("bob", 0, bob.encoding());
         let _ = bob_session.apply_server_event(&invite);
         let invite = bob_session.invites.pop_front().unwrap();

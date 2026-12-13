@@ -863,8 +863,8 @@ mod tests {
         let delivered = target_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Msg push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Msg request");
         assert_eq!(
             delivered.received(encoding).string(FieldId::Data).unwrap(),
             "hi there"
@@ -898,8 +898,8 @@ mod tests {
         let delivered = target_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Msg push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Msg request");
         assert_eq!(
             delivered
                 .received(text_encoding::DEFAULT)
@@ -996,7 +996,7 @@ mod tests {
         let delivered = target_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
+            .and_then(RecipientMessage::into_request)
             .expect("automatic response still lets the message through");
         assert_eq!(
             delivered.received(encoding).string(FieldId::Data).unwrap(),
@@ -1057,8 +1057,8 @@ mod tests {
         let delivered = target_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ServerMsg push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ServerMsg request");
         assert_eq!(
             delivered
                 .received(utf8)
@@ -1089,8 +1089,8 @@ mod tests {
         let delivered = target_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ServerMsg push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ServerMsg request");
         assert!(delivered.field(FieldId::QuotingMsg).is_none());
     }
 
@@ -1124,8 +1124,8 @@ mod tests {
             let delivered = target_rx
                 .try_recv()
                 .ok()
-                .and_then(RecipientMessage::into_push)
-                .expect("expected a ServerMsg push");
+                .and_then(RecipientMessage::into_request)
+                .expect("expected a ServerMsg request");
             assert_eq!(
                 delivered
                     .received(encoding)
@@ -1162,8 +1162,8 @@ mod tests {
         let delivered = target_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ServerMsg push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ServerMsg request")
             .received(encoding);
         let limits = state.policy().text_limits();
         assert_eq!(
@@ -1296,8 +1296,8 @@ mod tests {
         let sent = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a UserBroadcast push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a UserBroadcast request");
         assert_eq!(
             sent.received(encoding).string(FieldId::Data).unwrap().len(),
             state.policy().text_limits().message.unwrap()
@@ -1332,8 +1332,8 @@ mod tests {
         let next = |rx: &mut crate::state::Inbox| {
             rx.try_recv()
                 .ok()
-                .and_then(RecipientMessage::into_push)
-                .expect("expected a UserBroadcast push")
+                .and_then(RecipientMessage::into_request)
+                .expect("expected a UserBroadcast request")
         };
         let to_sjis = next(&mut sjis_rx);
         let to_utf8 = next(&mut utf8_rx);
@@ -1369,8 +1369,8 @@ mod tests {
         let sent = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a UserBroadcast push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a UserBroadcast request");
         assert_eq!(sent.opcode(), Opcode::UserBroadcast);
         assert_eq!(
             sent.received(encoding)

@@ -36,10 +36,11 @@ voice. This applies to replies, comments, docs, and commit messages.
   `HLProtocol.md` constant: `myField_UserID` is `UserID`. If
   `HLProtocol.md` has no name, use openline's
   `HotlineClientServerCommon.h`, then mhxd's `HTLC_*`/`HTLS_*`.
-- A server handler is `on_` plus the snake_case variant. An `hlc` push
-  handler is `apply_` plus the snake_case variant. A handler's tests
-  start with the snake_case variant, without `on_` or `apply_`. A test
-  of more than one handler starts with the first handler.
+- A server handler is `on_` plus the snake_case variant. An `hlc`
+  handler of a server request is `apply_` plus the snake_case variant.
+  A handler's tests start with the snake_case variant, without `on_` or
+  `apply_`. A test of more than one handler starts with the first
+  handler.
 - A `select!` arm handler is `handle_` plus its event, such as
   `handle_frame`.
 - Cite an opcode or field with its decimal value: `myTran_Login` (107).
@@ -56,8 +57,8 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Sessions reach each other only through the `SharedState` channel for
   each recipient. The receiving session filters by privilege
   (`Session::may_receive`).
-- The server codec numbers every push. A reply echoes the `id` of
-  its request.
+- The server codec numbers every request that it sends. A reply echoes
+  the `id` of its request.
 - Put each handler in the `session/` file for its area.
 - Check a privilege at the top of its handler, not in the
   `Session::dispatch` `select!` loop.

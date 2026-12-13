@@ -381,7 +381,7 @@ impl SharedState {
     /// no-op if that user isn't connected.
     pub async fn send_to(&self, target_user_id: u16, tx: Transaction<OutgoingRequest<'static>>) {
         if let Some(recipient) = self.recipients.read().await.get(&target_user_id) {
-            recipient.try_send(RecipientMessage::Push(tx));
+            recipient.try_send(RecipientMessage::Request(tx));
         }
     }
 
@@ -414,9 +414,9 @@ impl SharedState {
         }
     }
 
-    /// Push `update` to every session; each one applies it if it is logged in
+    /// Send `update` to every session; each one applies it if it is logged in
     /// under `update.login`.
-    pub(crate) async fn push_access_update(&self, update: AccessUpdate) {
+    pub(crate) async fn send_access_update(&self, update: AccessUpdate) {
         for recipient in self.recipients.read().await.values() {
             recipient.try_send(RecipientMessage::AccessUpdate(update.clone()));
         }
@@ -1210,13 +1210,13 @@ impl SharedState {
         self.download_queue.wait_for_slot(reference).await
     }
 
-    /// Drop `reference`'s download, active or queued, and push
+    /// Drop `reference`'s download, active or queued, and send
     /// [`myTran_DownloadInfo`] (211) to each download it promotes or moves.
     ///
     /// [`myTran_DownloadInfo`]: hotline_proto::Opcode::DownloadInfo
     pub async fn release_download_slot(self: &Arc<Self>, reference: TransferRef) {
         let updates = self.download_queue.release(reference);
-        self.push_download_updates(updates).await;
+        self.send_download_updates(updates).await;
     }
 
     /// Cancel `user_id`'s download `reference`, queued or running. Another
@@ -1226,7 +1226,7 @@ impl SharedState {
             return;
         };
         self.take_transfer(reference).await;
-        self.push_download_updates(updates).await;
+        self.send_download_updates(updates).await;
     }
 
     /// `reference`'s cancel token, `None` once the download has left the
@@ -1242,14 +1242,14 @@ impl SharedState {
     /// and notifying any others that now fit.
     async fn release_downloads_for_user(self: &Arc<Self>, user_id: u16) {
         let updates = self.download_queue.remove_user(user_id);
-        self.push_download_updates(updates).await;
+        self.send_download_updates(updates).await;
     }
 
-    /// Push one [`myTran_DownloadInfo`] (211) per update, starting a freshly
+    /// Send one [`myTran_DownloadInfo`] (211) per update, starting a freshly
     /// promoted entry's idle timeout.
     ///
     /// [`myTran_DownloadInfo`]: hotline_proto::Opcode::DownloadInfo
-    async fn push_download_updates(self: &Arc<Self>, updates: Vec<QueueUpdate>) {
+    async fn send_download_updates(self: &Arc<Self>, updates: Vec<QueueUpdate>) {
         for QueueUpdate {
             user_id,
             reference,
@@ -1331,7 +1331,7 @@ impl SharedState {
     }
 
     /// The currently configured banner, for the login-time
-    /// [`myTran_ServerBanner`] (122) push.
+    /// [`myTran_ServerBanner`] (122) request.
     ///
     /// [`myTran_ServerBanner`]: hotline_proto::Opcode::ServerBanner
     pub async fn banner_kind(&self) -> Option<BannerKind> {
@@ -2119,14 +2119,17 @@ mod tests {
 
         state.announce_quit("Back soon.").await;
 
-        let push = rx
+        let disconnect = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
+            .and_then(RecipientMessage::into_request)
             .unwrap()
             .received(hotline_proto::text_encoding::DEFAULT);
-        assert_eq!(push.opcode(), Opcode::DisconnectMsg);
-        assert_eq!(push.string(FieldId::Data).as_deref(), Some("Back soon."));
+        assert_eq!(disconnect.opcode(), Opcode::DisconnectMsg);
+        assert_eq!(
+            disconnect.string(FieldId::Data).as_deref(),
+            Some("Back soon.")
+        );
     }
 
     #[tokio::test]

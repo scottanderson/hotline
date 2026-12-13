@@ -61,7 +61,7 @@ pub fn short_address(host: &str, port: u16) -> String {
 /// A connection that has logged in.
 pub struct Connection {
     pub client: HotlineClient,
-    /// The pushes of the server.
+    /// The requests of the server.
     pub events: mpsc::UnboundedReceiver<Transaction<IncomingRequest>>,
     pub login: LoginResult,
 }

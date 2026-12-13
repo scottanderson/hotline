@@ -8,7 +8,7 @@
 //! see [`crate::transaction`]'s module docs). The one exception is
 //! semantic, not structural: [`myField_Options`] (113) is a persisted-preference
 //! bitmap in a client request but tags a bounce reply's kind (refusal
-//! notice vs automatic response) in a server push; nothing in [`FieldId`]
+//! notice vs automatic response) in a server request; nothing in [`FieldId`]
 //! itself encodes that, callers interpret the raw bits per transaction.
 //!
 //! Each variant is the exact tail of its `myField_*` constant, so
@@ -81,7 +81,7 @@ pub enum FieldId {
     UserFlags = 112,
     /// Contextual options bitmap: a persisted-preference bitmap in a
     /// client request, or a private message/chat-invite bounce's kind
-    /// (refusal notice vs automatic response) in a server push. Also
+    /// (refusal notice vs automatic response) in a server request. Also
     /// reused as a kick-to-ban flag.
     ///
     /// Original: `myField_Options`.

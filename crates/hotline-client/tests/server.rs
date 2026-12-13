@@ -56,8 +56,8 @@ async fn start_server_config(config: ServerConfig, providers: Providers) -> Sock
     addr
 }
 
-/// The next push with `opcode`, skipping every other push.
-async fn next_push(
+/// The next request with `opcode`, skipping every other request.
+async fn next_request(
     events: &mut UnboundedReceiver<Transaction<IncomingRequest>>,
     opcode: Opcode,
 ) -> Transaction<IncomingRequest> {
@@ -70,7 +70,7 @@ async fn next_push(
         }
     })
     .await
-    .expect("push arrives")
+    .expect("request arrives")
 }
 
 /// Log in as `login` under `nick` and accept the agreement.
@@ -85,7 +85,7 @@ async fn join_as(
 ) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login(login, password).await.unwrap();
-    next_push(&mut events, Opcode::ShowAgreement).await;
+    next_request(&mut events, Opcode::ShowAgreement).await;
     client
         .agree(&ClientUserInfo {
             name: nick.into(),
@@ -126,7 +126,7 @@ async fn a_server_in_utf8_counts_a_nick_in_characters() {
         let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
         client.encoding().set(utf8);
         client.login("guest", "").await.unwrap();
-        next_push(&mut events, Opcode::ShowAgreement).await;
+        next_request(&mut events, Opcode::ShowAgreement).await;
         client
             .agree(&ClientUserInfo {
                 name: nick.into(),
@@ -139,7 +139,7 @@ async fn a_server_in_utf8_counts_a_nick_in_characters() {
 
     clients[0].0.send_chat("hi").await.unwrap();
 
-    let msg = next_push(&mut clients[1].1, Opcode::ChatMsg).await;
+    let msg = next_request(&mut clients[1].1, Opcode::ChatMsg).await;
     assert_eq!(
         msg.string(FieldId::Data),
         Some(format!("\r        {konnichiwa}:  hi"))
@@ -155,7 +155,7 @@ async fn send_instant_msg_reaches_its_target() {
     let bob_id = user_id(&alice, "bob").await;
     alice.send_instant_msg(bob_id, "hi bob").await.unwrap();
 
-    let msg = next_push(&mut bob_events, Opcode::ServerMsg).await;
+    let msg = next_request(&mut bob_events, Opcode::ServerMsg).await;
     assert_eq!(msg.string(FieldId::Data).as_deref(), Some("hi bob"));
     assert_eq!(msg.string(FieldId::UserName).as_deref(), Some("alice"));
 }
@@ -172,7 +172,7 @@ async fn disconnect_user_with_a_ban_tells_the_user_why() {
         .await
         .unwrap();
 
-    let msg = next_push(&mut bob_events, Opcode::ServerMsg).await;
+    let msg = next_request(&mut bob_events, Opcode::ServerMsg).await;
     assert_eq!(
         msg.string(FieldId::Data).as_deref(),
         Some("You are temporarily banned on this server.")
@@ -219,7 +219,7 @@ async fn user_broadcast_reaches_every_user() {
 
     admin.user_broadcast("server going down").await.unwrap();
 
-    let msg = next_push(&mut bob_events, Opcode::UserBroadcast).await;
+    let msg = next_request(&mut bob_events, Opcode::UserBroadcast).await;
     assert_eq!(
         msg.string(FieldId::Data).as_deref(),
         Some("server going down")
@@ -231,7 +231,7 @@ async fn set_client_user_info_renames_and_sets_the_automatic_response() {
     let addr = start_server().await;
     let (alice, mut alice_events) = join(addr, "alice").await;
     let (bob, _bob_events) = join(addr, "bob").await;
-    next_push(&mut alice_events, Opcode::NotifyChangeUser).await;
+    next_request(&mut alice_events, Opcode::NotifyChangeUser).await;
 
     let info = ClientUserInfo {
         name: "robert".into(),
@@ -240,12 +240,12 @@ async fn set_client_user_info_renames_and_sets_the_automatic_response() {
         automatic_response: "away".into(),
     };
     bob.set_client_user_info(&info).await.unwrap();
-    let change = next_push(&mut alice_events, Opcode::NotifyChangeUser).await;
+    let change = next_request(&mut alice_events, Opcode::NotifyChangeUser).await;
     let user = change.user_entry().unwrap();
     assert_eq!((&*user.name, user.icon), ("robert", 7));
 
     alice.send_instant_msg(user.user_id, "hi").await.unwrap();
-    let reply = next_push(&mut alice_events, Opcode::ServerMsg).await;
+    let reply = next_request(&mut alice_events, Opcode::ServerMsg).await;
     assert_eq!(reply.string(FieldId::Data).as_deref(), Some("away"));
 }
 
@@ -273,7 +273,7 @@ async fn old_post_news_reaches_readers_and_get_msgs() {
 
     alice.old_post_news("hello news").await.unwrap();
 
-    let post = next_push(&mut bob_events, Opcode::NewMsg).await;
+    let post = next_request(&mut bob_events, Opcode::NewMsg).await;
     let entry = post.string(FieldId::Data).unwrap();
     assert!(entry.contains("hello news"), "{entry:?}");
     assert!(alice.get_msgs().await.unwrap().contains("hello news"));
@@ -773,7 +773,7 @@ async fn a_private_chat_room_carries_chat_subject_and_leave() {
     let bob_id = user_id(&alice, "bob").await;
     let room = alice.invite_new_chat(bob_id).await.unwrap();
     assert_eq!(room.users.len(), 1);
-    let invite = next_push(&mut bob_events, Opcode::InviteToChat).await;
+    let invite = next_request(&mut bob_events, Opcode::InviteToChat).await;
     let chat_id = invite.field(FieldId::ChatID).unwrap().as_u32();
     assert_eq!(chat_id, room.id);
 
@@ -781,22 +781,22 @@ async fn a_private_chat_room_carries_chat_subject_and_leave() {
     let mut names: Vec<_> = joined.users.iter().map(|u| &*u.name).collect();
     names.sort_unstable();
     assert_eq!(names, ["alice", "bob"]);
-    next_push(&mut alice_events, Opcode::NotifyChatChangeUser).await;
+    next_request(&mut alice_events, Opcode::NotifyChatChangeUser).await;
 
     alice.send_room_chat(chat_id, "hi room").await.unwrap();
-    let msg = next_push(&mut bob_events, Opcode::ChatMsg).await;
+    let msg = next_request(&mut bob_events, Opcode::ChatMsg).await;
     assert_eq!(msg.field(FieldId::ChatID).unwrap().as_u32(), chat_id);
     let text = msg.string(FieldId::Data).unwrap();
     assert!(text.contains("hi room"), "{text:?}");
 
     alice.set_chat_subject(chat_id, "plans").await.unwrap();
-    let subject = next_push(&mut bob_events, Opcode::NotifyChatSubject).await;
+    let subject = next_request(&mut bob_events, Opcode::NotifyChatSubject).await;
     assert_eq!(
         subject.string(FieldId::ChatSubject).as_deref(),
         Some("plans")
     );
 
     bob.leave_chat(chat_id).await.unwrap();
-    let left = next_push(&mut alice_events, Opcode::NotifyChatDeleteUser).await;
+    let left = next_request(&mut alice_events, Opcode::NotifyChatDeleteUser).await;
     assert_eq!(left.field(FieldId::UserID).unwrap().as_u16(), bob_id);
 }

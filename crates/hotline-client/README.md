@@ -2,7 +2,7 @@
 
 An async [Hotline] client session on Tokio. `HotlineClient` connects,
 does the `TRTP` handshake, and logs in. Each request returns the
-server's reply. The server's pushes, such as chat and user changes,
+server's reply. The server's requests, such as chat and user changes,
 come through a channel.
 
 This crate is unstable. Each 0.x minor release can break its API.
@@ -24,8 +24,8 @@ async fn main() -> hotline_client::Result<()> {
     };
     client.agree(&info).await?;
     client.send_chat("Hello").await?;
-    while let Some(push) = events.recv().await {
-        println!("{push:?}");
+    while let Some(request) = events.recv().await {
+        println!("{request:?}");
     }
     Ok(())
 }

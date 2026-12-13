@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use super::BannerKind;
 use crate::file::BoxedReader;
 
-/// Server banner storage. `kind` answers the login-time push; `open_read`/
+/// Server banner storage. `kind` answers the login-time request; `open_read`/
 /// `size` serve the `HTXF` download for [`myTran_DownloadBanner`] (212), and
 /// are only ever called for a [`BannerKind::Image`] banner.
 ///

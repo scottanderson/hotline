@@ -129,7 +129,7 @@ impl HotlineClient {
 
     /// This connection's active text encoding, shared with the codec
     /// that reads/writes it and any caller (e.g. the event stream
-    /// consumer) that needs to interpret a pushed [`Transaction`] itself.
+    /// consumer) that needs to interpret a [`Transaction`] from the server itself.
     pub fn encoding(&self) -> EncodingHandle {
         self.encoding.clone()
     }
@@ -192,7 +192,7 @@ impl HotlineClient {
     /// before going on the wire.
     ///
     /// The server follows the reply with a [`myTran_ShowAgreement`] (109)
-    /// push on the event stream returned by [`Self::connect`], carrying
+    /// request on the event stream returned by [`Self::connect`], carrying
     /// either agreement text or a no-agreement marker. Call [`Self::agree`]
     /// with the caller's name/icon after handling it to complete login.
     ///
@@ -697,7 +697,7 @@ impl Shared {
     }
 }
 
-/// Forwards each push the server sends until the connection ends.
+/// Forwards each request the server sends until the connection ends.
 async fn read_loop(
     mut reader: FramedRead<OwnedReadHalf, TransactionCodec<Client>>,
     shared: Arc<Shared>,
@@ -706,8 +706,8 @@ async fn read_loop(
     while let Some(Ok(tx)) = reader.next().await {
         shared.touch();
         match tx {
-            Incoming::Request(push) => {
-                let _ = events.send(push);
+            Incoming::Request(request) => {
+                let _ = events.send(request);
             }
             Incoming::Reply(reply) => {
                 let sender = match &mut *shared.pending.lock().await {
@@ -763,7 +763,7 @@ mod tests {
             .await
             .unwrap();
 
-        let push = events.recv().await.unwrap();
-        assert_eq!(push.opcode(), Opcode::ServerMsg);
+        let server_msg = events.recv().await.unwrap();
+        assert_eq!(server_msg.opcode(), Opcode::ServerMsg);
     }
 }

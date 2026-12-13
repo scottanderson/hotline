@@ -272,7 +272,7 @@ impl Session {
     /// [`myTran_JoinChat`] (115): join a room, as the policy's
     /// [`ChatRooms`] lets it. The reply has the room's subject, if it has
     /// one, then each member with a name. The other members get a
-    /// [`myTran_NotifyChatChangeUser`] (117) push for a new member.
+    /// [`myTran_NotifyChatChangeUser`] (117) request for a new member.
     ///
     /// [`myTran_NotifyChatChangeUser`]: hotline_proto::Opcode::NotifyChatChangeUser
     ///
@@ -475,7 +475,7 @@ impl Session {
         Ok(vec![])
     }
 
-    /// Send a [`myTran_NotifyChatSubject`] (119) push carrying one changed
+    /// Send a [`myTran_NotifyChatSubject`] (119) request carrying one changed
     /// field (subject or password) to a room's members, or everyone for the
     /// main room.
     ///
@@ -576,8 +576,8 @@ mod tests {
         let text = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(encoding)
             .string(FieldId::Data)
             .unwrap();
@@ -609,8 +609,8 @@ mod tests {
         let text = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(encoding)
             .string(FieldId::Data)
             .unwrap();
@@ -636,8 +636,8 @@ mod tests {
         let relay = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(text_encoding::DEFAULT);
         let text = relay.string(FieldId::Data).unwrap();
         assert_eq!(text.len(), MAX_CHAT_LINE);
@@ -666,8 +666,8 @@ mod tests {
         let text = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(encoding)
             .string(FieldId::Data)
             .unwrap();
@@ -696,8 +696,8 @@ mod tests {
         let text = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(encoding)
             .string(FieldId::Data)
             .unwrap();
@@ -729,8 +729,8 @@ mod tests {
         let text = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(encoding)
             .string(FieldId::Data)
             .unwrap();
@@ -826,10 +826,10 @@ mod tests {
 
         assert!(reply.is_empty());
         let relayed = rx.try_recv().expect("relayed as ordinary chat");
-        let Some(push) = relayed.into_push() else {
-            panic!("expected a chat push");
+        let Some(chat) = relayed.into_request() else {
+            panic!("expected a chat request");
         };
-        let text = push
+        let text = chat
             .received(text_encoding::DEFAULT)
             .field(FieldId::Data)
             .unwrap()
@@ -901,8 +901,8 @@ mod tests {
         let relay = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request")
             .received(text_encoding::DEFAULT);
         assert_eq!(
             relay.string(FieldId::Data).as_deref(),
@@ -995,21 +995,23 @@ mod tests {
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.name, "Bobby");
 
-        let push = rx
+        let change = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a UserChange push");
-        assert_eq!(push.opcode(), Opcode::NotifyChangeUser);
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a UserChange request");
+        assert_eq!(change.opcode(), Opcode::NotifyChangeUser);
         assert_eq!(
-            push.received(text_encoding::DEFAULT)
+            change
+                .received(text_encoding::DEFAULT)
                 .field(FieldId::UserIconID)
                 .unwrap()
                 .as_u16(),
             7
         );
         assert_eq!(
-            push.received(text_encoding::DEFAULT)
+            change
+                .received(text_encoding::DEFAULT)
                 .string(FieldId::UserName),
             Some("Bobby".to_string())
         );
@@ -1120,8 +1122,8 @@ mod tests {
         let invite = bob_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected an InviteToChat push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected an InviteToChat request");
         assert_eq!(
             invite
                 .received(encoding)
@@ -1177,8 +1179,8 @@ mod tests {
         let delivered = creator_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a room-chat push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a room-chat request");
         assert_eq!(
             delivered.received(encoding).string(FieldId::Data).unwrap(),
             "\r        Alice:  room only"
@@ -1243,8 +1245,8 @@ mod tests {
         let notify = creator_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a NotifyChatDeleteUser push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a NotifyChatDeleteUser request");
         assert_eq!(
             notify
                 .received(text_encoding::DEFAULT)
@@ -1526,8 +1528,8 @@ mod tests {
         let notify = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ChatSubject push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ChatSubject request");
         assert_eq!(
             notify.received(encoding).string(FieldId::UserPassword),
             Some("hunter2".to_string())
@@ -1597,8 +1599,8 @@ mod tests {
         let notify = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ChatSubject push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ChatSubject request");
         assert_eq!(
             notify
                 .received(encoding)
@@ -1645,12 +1647,12 @@ mod tests {
 
         assert!(replies.is_ok());
         for rx in [&mut bob_rx, &mut carol_rx] {
-            let push = rx
+            let delivered = rx
                 .try_recv()
                 .ok()
-                .and_then(RecipientMessage::into_push)
-                .expect("expected an InviteToChat push");
-            assert_eq!(push.opcode(), Opcode::InviteToChat);
+                .and_then(RecipientMessage::into_request)
+                .expect("expected an InviteToChat request");
+            assert_eq!(delivered.opcode(), Opcode::InviteToChat);
         }
     }
 
@@ -1957,8 +1959,8 @@ mod tests {
         let notify = alice_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a Chat push notifying the room");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a Chat request notifying the room");
         assert_eq!(notify.opcode(), Opcode::ChatMsg);
         assert_eq!(
             notify.received(encoding).string(FieldId::Data).unwrap(),

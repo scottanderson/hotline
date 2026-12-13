@@ -15,7 +15,7 @@ use crate::sync::lock;
 struct Waiting {
     reference: TransferRef,
     user_id: u16,
-    /// [`myField_WaitingCount`] (116) last pushed, to skip unchanged updates.
+    /// [`myField_WaitingCount`] (116) last sent, to skip unchanged updates.
     ///
     /// [`myField_WaitingCount`]: hotline_proto::FieldId::WaitingCount
     last_reported: u32,
@@ -67,7 +67,7 @@ const fn ahead(count: usize, max: usize) -> u32 {
     count.saturating_add(1).saturating_sub(max) as u32
 }
 
-/// One promotion or position update to push as [`myTran_DownloadInfo`] (211).
+/// One promotion or position update to send as [`myTran_DownloadInfo`] (211).
 ///
 /// [`myTran_DownloadInfo`]: hotline_proto::Opcode::DownloadInfo
 #[derive(Debug, PartialEq, Eq)]

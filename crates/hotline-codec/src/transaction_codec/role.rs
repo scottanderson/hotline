@@ -1,7 +1,7 @@
 //! The end of the connection that a [`TransactionCodec`](super::TransactionCodec) serves.
 
 /// The end of the connection that a codec serves. A [`Client`] encodes
-/// requests. A [`Server`] encodes replies and pushes.
+/// requests. A [`Server`] encodes replies and requests.
 pub trait Role: sealed::Sealed {}
 
 /// The client's end of a connection.

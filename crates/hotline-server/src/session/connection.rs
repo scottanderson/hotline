@@ -411,7 +411,7 @@ impl Session {
         state: &SharedState,
     ) -> Result<ControlFlow<SessionEnd>> {
         match msg {
-            Some(RecipientMessage::Push(tx)) => {
+            Some(RecipientMessage::Request(tx)) => {
                 if self.may_receive(tx.opcode()) {
                     send_unless_ended(writer, tx, rx).await?;
                 }
@@ -443,7 +443,7 @@ impl Session {
         let mut messages = std::iter::from_fn(|| rx.try_recv().ok()).take(QUEUE_LEN);
         while kick.is_none() {
             match messages.next() {
-                Some(RecipientMessage::Push(tx)) if self.may_receive(tx.opcode()) => {
+                Some(RecipientMessage::Request(tx)) if self.may_receive(tx.opcode()) => {
                     queued.push(tx.into())
                 }
                 Some(RecipientMessage::Broadcast(tx))
@@ -502,8 +502,8 @@ impl Session {
         Ok(())
     }
 
-    /// Whether this session should receive a broadcast/announce push, based
-    /// on its own privileges. Pushes not listed here are unfiltered.
+    /// Whether this session should receive a broadcast/announce request, based
+    /// on its own privileges. Requests not listed here are unfiltered.
     const fn may_receive(&self, opcode: Opcode) -> bool {
         match opcode {
             Opcode::NotifyChangeUser | Opcode::NotifyDeleteUser => {
@@ -515,7 +515,7 @@ impl Session {
         }
     }
 
-    /// Whether this session should receive a push sent to every session:
+    /// Whether this session should receive a request sent to every session:
     /// only after login, and then as [`Self::may_receive`] says.
     const fn may_receive_broadcast(&self, opcode: Opcode) -> bool {
         matches!(self.state, SessionState::Joined) && self.may_receive(opcode)
@@ -752,7 +752,7 @@ impl Session {
         let selfinfo = self.complete_join(icon, state).await;
         self.record_activity(Activity::Connect, state).await;
         let mut replies = vec![Outgoing::from(tx.reply(vec![])), selfinfo];
-        if let Some(banner) = self.banner_push(state).await {
+        if let Some(banner) = self.banner_request(state).await {
             replies.push(banner);
         }
         Ok(replies)
@@ -760,7 +760,7 @@ impl Session {
 
     /// If a banner is configured and this client's reported version can display
     /// one ([`myField_Vers`] (160) >= 151), build the [`myTran_ServerBanner`] (122)
-    /// push: [`myField_ServerBannerType`] (152), plus [`myField_ServerBannerUrl`]
+    /// request: [`myField_ServerBannerType`] (152), plus [`myField_ServerBannerUrl`]
     /// (153) for a URL banner. An image banner sends no URL; the client is
     /// expected to follow up with [`myTran_DownloadBanner`] (212).
     ///
@@ -769,7 +769,7 @@ impl Session {
     /// [`myField_ServerBannerUrl`]: hotline_proto::FieldId::ServerBannerUrl
     /// [`myTran_ServerBanner`]: hotline_proto::Opcode::ServerBanner
     /// [`myTran_DownloadBanner`]: hotline_proto::Opcode::DownloadBanner
-    async fn banner_push(&self, state: &SharedState) -> Option<Outgoing> {
+    async fn banner_request(&self, state: &SharedState) -> Option<Outgoing> {
         if self.client_version.unwrap_or(0) < 151 {
             return None;
         }
@@ -785,7 +785,7 @@ impl Session {
     }
 
     /// Register name/icon, broadcast the join excluding self, mark this
-    /// session `Joined`, and build its own [`myTran_UserAccess`] (354) push.
+    /// session `Joined`, and build its own [`myTran_UserAccess`] (354) request.
     ///
     /// [`myTran_UserAccess`]: hotline_proto::Opcode::UserAccess
     async fn complete_join(&mut self, icon: u16, state: &SharedState) -> Outgoing {
@@ -893,7 +893,7 @@ impl Session {
     }
 
     /// Register this session's current name/icon and broadcast a
-    /// `UserChange` push. `exclude_self` skips echoing it to the sender.
+    /// `UserChange` request. `exclude_self` skips echoing it to the sender.
     async fn announce_user_change(&self, icon: u16, state: &SharedState, exclude_self: bool) {
         state
             .insert_user(UserEntry {
@@ -931,7 +931,7 @@ impl Session {
     }
 
     /// Applies a live account-modify change for this session's login. A
-    /// new access gets a [`myTran_UserAccess`] (354) push. The name becomes
+    /// new access gets a [`myTran_UserAccess`] (354) request. The name becomes
     /// the client's own with `ANY_NAME`, or the account's cut to
     /// [`TextLimits::user_name`] without it. Either one can be empty.
     ///
@@ -1240,7 +1240,7 @@ mod tests {
         let notify = observer
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
+            .and_then(RecipientMessage::into_request)
             .expect("login should announce a join");
         assert_eq!(
             notify.received(encoding).string(FieldId::UserName).unwrap(),
@@ -1733,7 +1733,7 @@ mod tests {
         let notify = bystander
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
+            .and_then(RecipientMessage::into_request)
             .expect("agreed should announce a join");
         assert_eq!(
             notify.received(encoding).string(FieldId::UserName).unwrap(),
@@ -1840,7 +1840,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agreed_push_carries_image_banner_type_with_no_url() {
+    async fn agreed_request_carries_image_banner_type_with_no_url() {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(TestImageBanner {
@@ -1865,7 +1865,7 @@ mod tests {
         let banner = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::ServerBanner))
-            .expect("expected a myTran_ServerBanner push");
+            .expect("expected a myTran_ServerBanner request");
         assert_eq!(
             banner
                 .received(encoding)
@@ -1878,7 +1878,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agreed_push_carries_url_banner_type_and_url() {
+    async fn agreed_request_carries_url_banner_type_and_url() {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(crate::banner::UrlBannerProvider::new(
@@ -1902,7 +1902,7 @@ mod tests {
         let banner = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::ServerBanner))
-            .expect("expected a myTran_ServerBanner push");
+            .expect("expected a myTran_ServerBanner request");
         assert_eq!(
             banner
                 .received(encoding)
@@ -1918,7 +1918,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agreed_push_omitted_below_client_version_151() {
+    async fn agreed_request_omitted_below_client_version_151() {
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(TestImageBanner {
             format: *b"JPEG",
@@ -1947,7 +1947,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agreed_push_omitted_when_no_banner_configured() {
+    async fn agreed_request_omitted_when_no_banner_configured() {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -2002,8 +2002,8 @@ mod tests {
     }
 
     /// The [`myField_NoServerAgreement`] (154) and [`myField_Data`] (101)
-    /// fields of the agreement push to a login with `vers` to an account
-    /// with `access`, or `None` with no push.
+    /// fields of the agreement request to a login with `vers` to an
+    /// account with `access`, or `None` with no request.
     ///
     /// [`myField_NoServerAgreement`]: hotline_proto::FieldId::NoServerAgreement
     /// [`myField_Data`]: hotline_proto::FieldId::Data
@@ -2081,7 +2081,7 @@ mod tests {
         let selfinfo = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
-            .expect("on_agreed should push UserAccess");
+            .expect("on_agreed should send UserAccess");
         let entry = selfinfo
             .received(encoding)
             .field(FieldId::UserNameWithInfo)
@@ -2231,7 +2231,7 @@ mod tests {
         let selfinfo = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
-            .expect("on_agreed should push UserAccess");
+            .expect("on_agreed should send UserAccess");
         assert_eq!(
             selfinfo
                 .received(text_encoding::DEFAULT)
@@ -2272,7 +2272,7 @@ mod tests {
         let notify = bystander
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
+            .and_then(RecipientMessage::into_request)
             .expect("login should announce a join");
         let color = notify
             .received(text_encoding::DEFAULT)
@@ -2313,8 +2313,8 @@ mod tests {
         let color = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a UserChange push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a UserChange request")
             .received(text_encoding::DEFAULT)
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
@@ -2326,8 +2326,8 @@ mod tests {
         let color = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a UserChange push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a UserChange request")
             .received(text_encoding::DEFAULT)
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
@@ -2689,10 +2689,10 @@ mod tests {
         let (server, mut client) = run_session(state.clone()).await;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "a".repeat(60_000))];
-        let push = Transaction::request(Opcode::ServerMsg, data);
+        let msg = Transaction::request(Opcode::ServerMsg, data);
         // More than the socket buffers hold, and less than the queue, so the notice waits.
         for _ in 0..250 {
-            state.send_to(1, push.clone()).await;
+            state.send_to(1, msg.clone()).await;
             tokio::task::yield_now().await;
         }
 
@@ -2742,10 +2742,10 @@ mod tests {
         let (server, mut client) = run_session(state.clone()).await;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "a".repeat(60_000))];
-        let push = Transaction::request(Opcode::ServerMsg, data);
+        let msg = Transaction::request(Opcode::ServerMsg, data);
         // Far more than the socket buffers and the queue hold, so a write blocks.
         for _ in 0..1_000 {
-            state.send_to(1, push.clone()).await;
+            state.send_to(1, msg.clone()).await;
             tokio::task::yield_now().await;
         }
 

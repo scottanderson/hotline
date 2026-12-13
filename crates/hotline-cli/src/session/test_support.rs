@@ -39,13 +39,13 @@ pub async fn start_server_config(config: ServerConfig, providers: Providers) -> 
     addr
 }
 
-/// A push as the client reads it in the default encoding.
-pub fn push(opcode: Opcode, fields: Vec<Field>) -> Transaction<IncomingRequest> {
+/// A request as the client reads it in the default encoding.
+pub fn request(opcode: Opcode, fields: Vec<Field>) -> Transaction<IncomingRequest> {
     Transaction::request(opcode, fields).received(text_encoding::DEFAULT)
 }
 
-/// The next push with `opcode`, skipping every other push.
-pub async fn next_push(
+/// The next request with `opcode`, skipping every other request.
+pub async fn next_request(
     events: &mut UnboundedReceiver<Transaction<IncomingRequest>>,
     opcode: Opcode,
 ) -> Transaction<IncomingRequest> {
@@ -58,7 +58,7 @@ pub async fn next_push(
         }
     })
     .await
-    .expect("push arrives")
+    .expect("request arrives")
 }
 
 /// Log in as `admin` under `name` and accept the agreement.
@@ -71,7 +71,7 @@ pub async fn join_admin(
 ) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login("admin", "admin").await.unwrap();
-    next_push(&mut events, Opcode::ShowAgreement).await;
+    next_request(&mut events, Opcode::ShowAgreement).await;
     client
         .agree(&ClientUserInfo {
             name: name.into(),

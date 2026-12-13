@@ -1,4 +1,4 @@
-//! Server banner, pushed to a client at login, [`myTran_ServerBanner`] (122),
+//! Server banner, sent to a client at login, [`myTran_ServerBanner`] (122),
 //! and, for an image banner, fetched over `HTXF` by
 //! [`myTran_DownloadBanner`] (212).
 //!

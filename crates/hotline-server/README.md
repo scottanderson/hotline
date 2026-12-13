@@ -72,7 +72,7 @@ account.
   see: a channel for each session and the transfers. It reaches the
   user list and the chat rooms through their providers.
 - A session reaches another session only through that channel. The
-  receiving session checks its own privileges before it sends a push.
+  receiving session checks its own privileges before it sends a request.
 - `ServerPolicy` holds the choices where Hotline servers differ.
   `OpenlinePolicy` matches openline.
 

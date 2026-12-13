@@ -36,8 +36,8 @@ impl Bell {
         .union(Self::INVITE)
         .union(Self::TRANSFER);
 
-    /// The event of a push with `opcode`.
-    pub const fn for_push(opcode: Opcode) -> Self {
+    /// The event of a request with `opcode`.
+    pub const fn for_request(opcode: Opcode) -> Self {
         match opcode {
             Opcode::ServerMsg | Opcode::UserBroadcast => Self::MESSAGE,
             Opcode::InviteToChat => Self::INVITE,
@@ -100,11 +100,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn for_push_names_the_message_and_invite_pushes() {
-        assert_eq!(Bell::for_push(Opcode::ServerMsg), Bell::MESSAGE);
-        assert_eq!(Bell::for_push(Opcode::UserBroadcast), Bell::MESSAGE);
-        assert_eq!(Bell::for_push(Opcode::InviteToChat), Bell::INVITE);
-        assert_eq!(Bell::for_push(Opcode::ChatMsg), Bell::empty());
+    fn for_request_names_the_message_and_invite_requests() {
+        assert_eq!(Bell::for_request(Opcode::ServerMsg), Bell::MESSAGE);
+        assert_eq!(Bell::for_request(Opcode::UserBroadcast), Bell::MESSAGE);
+        assert_eq!(Bell::for_request(Opcode::InviteToChat), Bell::INVITE);
+        assert_eq!(Bell::for_request(Opcode::ChatMsg), Bell::empty());
     }
 
     #[test]

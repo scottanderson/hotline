@@ -69,7 +69,7 @@ pub enum Opcode {
     /// Original: `myTran_InviteNewChat`.
     InviteNewChat = 112,
     /// Invite a user to a private chat room, client request and the
-    /// server's resulting push to the invitee (113).
+    /// server's resulting request to the invitee (113).
     /// Original: `myTran_InviteToChat`.
     InviteToChat = 113,
     /// Decline an invitation to a private chat room (114).
@@ -129,7 +129,7 @@ pub enum Opcode {
     /// Begin downloading a folder and its contents (210).
     /// Original: `myTran_DownloadFldr`.
     DownloadFldr = 210,
-    /// Server push: a queued download's position changed (211). Sent
+    /// Server request: a queued download's position changed (211). Sent
     /// while [`myField_WaitingCount`] (116) is nonzero.
     /// Original: `myTran_DownloadInfo`.
     ///
@@ -181,7 +181,7 @@ pub enum Opcode {
     /// Original: `myTran_UserAccess`.
     UserAccess = 354,
     /// Broadcast a message to every connected user, client request and
-    /// the resulting server push (355).
+    /// the resulting server request (355).
     /// Original: `myTran_UserBroadcast`.
     UserBroadcast = 355,
     /// List news categories at a path (370).

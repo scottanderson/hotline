@@ -166,7 +166,7 @@ async fn run(
     // `true` while the screen lags behind the state.
     let mut stale = false;
     let (lines_tx, mut lines_rx) = mpsc::unbounded_channel();
-    // The connection that logged in, and its pushes.
+    // The connection that logged in, and its requests.
     let mut client: Option<HotlineClient> = None;
     let mut events: Option<mpsc::UnboundedReceiver<Transaction<IncomingRequest>>> = None;
     let mut tasks = Tasks::default();
@@ -190,14 +190,14 @@ async fn run(
         // The reason that the connection ended.
         let mut ended: Option<Disconnect> = None;
         let keep_alive = tokio::time::sleep_until(keep_alive_at.into());
-        let push = OptionFuture::from(events.as_mut().map(|events| events.recv()));
+        let request = OptionFuture::from(events.as_mut().map(|events| events.recv()));
         let wake = tokio::select! {
             Some(line) = lines_rx.recv() => Wake::Transfer(line),
             Some(step) = tasks.next() => Wake::Reply(step),
             _ = tick.tick(), if tasks.is_busy() || !view.tasks.is_empty() => Wake::Tick,
             () = keep_alive, if client.is_some() => Wake::KeepAlive,
             Some(result) = OptionFuture::from(connecting.as_mut()) => Wake::Connected(result),
-            Some(tx) = push => Wake::Push(tx),
+            Some(tx) = request => Wake::Request(tx),
             ev = term_events.next() => Wake::Terminal(ev),
         };
         match wake {
@@ -231,10 +231,10 @@ async fn run(
                     }
                 }
             }
-            Wake::Push(None) => ended = Some(session.disconnect(Disconnect::Closed)),
-            Wake::Push(Some(tx)) => {
-                happened = Bell::for_push(tx.opcode());
-                if let Some(tab) = ui::push_tab(session, &tx) {
+            Wake::Request(None) => ended = Some(session.disconnect(Disconnect::Closed)),
+            Wake::Request(Some(tx)) => {
+                happened = Bell::for_request(tx.opcode());
+                if let Some(tab) = ui::request_tab(session, &tx) {
                     happened |= Bell::for_tab(tab, view.tab, focused);
                 }
                 match session.apply_server_event(&tx) {
@@ -389,7 +389,7 @@ enum Wake {
     Connected(anyhow::Result<Connection>),
     /// Server-initiated traffic, such as chat and user list changes. `None`
     /// when the server closes the connection.
-    Push(Option<Transaction<IncomingRequest>>),
+    Request(Option<Transaction<IncomingRequest>>),
     /// Terminal input. `None` or an error when the input ends.
     Terminal(Option<std::io::Result<Event>>),
 }

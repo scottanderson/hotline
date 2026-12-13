@@ -46,7 +46,7 @@ pub struct ClientSession {
     pub lines: Scrollback,
     /// The classic news, `None` until it is fetched.
     pub news: Option<String>,
-    /// The number of changes to [`Self::news`] and of news posts pushed.
+    /// The number of changes to [`Self::news`] and of news posts sent.
     pub news_revision: u64,
     /// The listing of the folder at `file_path`, `None` until it is fetched.
     pub files: Option<Vec<FileNameWithInfo>>,
@@ -450,7 +450,7 @@ impl ClientSession {
     }
 
     /// Send `line` as chat, reporting a failed send as a local error line
-    /// (a transport error may never come back as a server push).
+    /// (a transport error may never come back as a server request).
     pub async fn send_chat(&mut self, client: &HotlineClient, line: &str) {
         if let Err(e) = client.send_chat(&to_wire_lines(line)).await {
             self.push(format!("failed to send: {e}"), LineKind::Error);
@@ -634,7 +634,7 @@ mod tests {
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         session.news = Some("From bob\rold".to_string());
-        let post = test_support::push(
+        let post = test_support::request(
             Opcode::NewMsg,
             vec![Field::string(FieldId::Data, "From alice\rhello")],
         );
@@ -653,7 +653,7 @@ mod tests {
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         session.show_agreement("terms".into());
-        let tx = test_support::push(
+        let tx = test_support::request(
             Opcode::DisconnectMsg,
             vec![Field::string(FieldId::Data, "\rback soon")],
         );
@@ -670,7 +670,7 @@ mod tests {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let tx = test_support::push(Opcode::DisconnectMsg, vec![]);
+        let tx = test_support::request(Opcode::DisconnectMsg, vec![]);
         let outcome = session.apply_server_event(&tx);
         assert!(matches!(outcome, EventOutcome::Applied));
         assert!(session.lines.is_empty());
@@ -693,7 +693,7 @@ mod tests {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let post = test_support::push(Opcode::NewMsg, vec![Field::string(FieldId::Data, "hi")]);
+        let post = test_support::request(Opcode::NewMsg, vec![Field::string(FieldId::Data, "hi")]);
         let _ = session.apply_server_event(&post);
         assert_eq!((session.news.as_deref(), session.news_revision), (None, 1));
     }
@@ -710,7 +710,7 @@ mod tests {
     #[test]
     fn server_banner_shows_its_url() {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let banner = test_support::push(
+        let banner = test_support::request(
             Opcode::ServerBanner,
             vec![
                 Field::bytes(FieldId::ServerBannerType, b"URL ".to_vec()),
@@ -728,7 +728,7 @@ mod tests {
     fn server_banner_ignores_an_image_banner() {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let before = session.lines.len();
-        let banner = test_support::push(
+        let banner = test_support::request(
             Opcode::ServerBanner,
             vec![Field::bytes(FieldId::ServerBannerType, b"JPEG".to_vec())],
         );
@@ -739,7 +739,7 @@ mod tests {
     #[test]
     fn user_broadcast_names_the_sender() {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let broadcast = test_support::push(
+        let broadcast = test_support::request(
             Opcode::UserBroadcast,
             vec![
                 Field::u16(FieldId::UserID, 1),
@@ -757,7 +757,7 @@ mod tests {
     #[test]
     fn download_info_shows_the_place_in_the_queue() {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let info = test_support::push(
+        let info = test_support::request(
             Opcode::DownloadInfo,
             vec![
                 Field::u32(FieldId::RefNum, 9),
@@ -785,7 +785,7 @@ mod tests {
             task.abort_handle(),
             None,
         );
-        let info = test_support::push(
+        let info = test_support::request(
             Opcode::DownloadInfo,
             vec![
                 Field::u32(FieldId::RefNum, 9),
@@ -831,7 +831,7 @@ mod tests {
 
         session.set_client_user_info(&client, info.clone()).await;
         assert_eq!(session.user_info(), info);
-        let change = test_support::next_push(&mut events, Opcode::NotifyChangeUser).await;
+        let change = test_support::next_request(&mut events, Opcode::NotifyChangeUser).await;
         let user = change.user_entry().unwrap();
         assert_eq!((&*user.name, user.icon), ("you", 3));
     }
@@ -841,7 +841,7 @@ mod tests {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let chat = test_support::push(
+        let chat = test_support::request(
             Opcode::ChatMsg,
             vec![Field::string(FieldId::Data, "\rAlice: one\rtwo")],
         );
@@ -884,17 +884,17 @@ mod tests {
     }
 
     /// [`myTran_InviteToChat`] (113) is both the client's invite request
-    /// and the server's resulting push; a value-based classification
-    /// would misread this push and silently drop it here.
+    /// and the server's resulting request; a value-based classification
+    /// would misread this request and silently drop it here.
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
     #[test]
-    fn chat_invite_push_is_recognized_despite_sharing_its_wire_value_with_a_client_opcode() {
+    fn chat_invite_request_is_recognized_despite_sharing_its_wire_value_with_a_client_opcode() {
         use hotline_proto::FieldId;
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let invite = test_support::push(
+        let invite = test_support::request(
             Opcode::InviteToChat,
             vec![
                 Field::string(FieldId::UserName, "Alice"),
@@ -923,7 +923,7 @@ mod tests {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let admin_change = test_support::push(
+        let admin_change = test_support::request(
             Opcode::NotifyChangeUser,
             vec![
                 Field::u16(FieldId::UserID, 2),
@@ -939,7 +939,7 @@ mod tests {
         assert!(user.flags.contains(UserFlags::ADMIN));
 
         // Existing user: a later update should still reflect current flags.
-        let demoted = test_support::push(
+        let demoted = test_support::request(
             Opcode::NotifyChangeUser,
             vec![
                 Field::u16(FieldId::UserID, 2),
@@ -959,7 +959,7 @@ mod tests {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let joined = test_support::push(
+        let joined = test_support::request(
             Opcode::NotifyChangeUser,
             vec![
                 Field::u16(FieldId::UserID, 2),
@@ -970,7 +970,7 @@ mod tests {
         );
         let _ = session.apply_server_event(&joined);
 
-        let renamed = test_support::push(
+        let renamed = test_support::request(
             Opcode::NotifyChangeUser,
             vec![
                 Field::u16(FieldId::UserID, 2),

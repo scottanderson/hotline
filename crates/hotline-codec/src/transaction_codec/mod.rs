@@ -67,7 +67,7 @@ pub struct TransactionCodec<R: Role> {
 impl TransactionCodec<Client> {
     /// A codec for a client's connection: incoming bytes were sent by
     /// the server it's connected to (replies to this client's own
-    /// requests, or unsolicited pushes).
+    /// requests, or requests from the server).
     pub fn for_client(encoding: EncodingHandle) -> Self {
         Self {
             state: DecodeState::default(),
@@ -227,13 +227,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn server_codec_stamps_each_push_with_an_increasing_trans() {
-        let push = Transaction::request(Opcode::ChatMsg, vec![]);
+    fn server_codec_stamps_each_request_with_an_increasing_trans() {
+        let request = Transaction::request(Opcode::ChatMsg, vec![]);
 
         let mut buf = BytesMut::new();
         let mut server = TransactionCodec::for_server(EncodingHandle::default());
-        server.encode(push.clone(), &mut buf).unwrap();
-        server.encode(push, &mut buf).unwrap();
+        server.encode(request.clone(), &mut buf).unwrap();
+        server.encode(request, &mut buf).unwrap();
 
         let mut client = TransactionCodec::for_client(EncodingHandle::default());
         let first = client.decode(&mut buf).unwrap().unwrap();

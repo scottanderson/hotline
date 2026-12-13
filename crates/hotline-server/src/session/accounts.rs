@@ -154,7 +154,7 @@ impl Session {
             Err(NotReplaced { reason, .. }) => Err(reason)?,
         };
         state
-            .push_access_update(AccessUpdate {
+            .send_access_update(AccessUpdate {
                 login: login.clone(),
                 renamed_to: None,
                 access: account.access,
@@ -380,7 +380,7 @@ impl Session {
                     over_taken_login, ..
                 }) => {
                     state
-                        .push_access_update(AccessUpdate {
+                        .send_access_update(AccessUpdate {
                             login: old_login.clone(),
                             renamed_to: renamed.then(|| login.clone()),
                             access,
@@ -1027,8 +1027,8 @@ mod tests {
         let access = bob_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("the live update should push the new access");
+            .and_then(RecipientMessage::into_request)
+            .expect("the live update should send the new access");
         assert_eq!(access.opcode(), Opcode::UserAccess);
         assert_eq!(
             access
@@ -1040,8 +1040,8 @@ mod tests {
         let notify = bob_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("the live update should also push a UserChange");
+            .and_then(RecipientMessage::into_request)
+            .expect("the live update should also send a UserChange");
         assert_eq!(
             notify
                 .received(text_encoding::DEFAULT)
@@ -1969,8 +1969,8 @@ mod tests {
         let notice = admin_rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ServerMsg push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ServerMsg request")
             .received(text_encoding::DEFAULT);
         assert_eq!(notice.opcode(), Opcode::ServerMsg);
         assert_eq!(
@@ -2056,8 +2056,8 @@ mod tests {
         let notice = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ServerMsg push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ServerMsg request")
             .received(text_encoding::DEFAULT);
         assert_eq!(
             notice.string(FieldId::Data).unwrap(),
@@ -2086,8 +2086,8 @@ mod tests {
         let notice = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a ServerMsg push")
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a ServerMsg request")
             .received(text_encoding::DEFAULT);
         assert_eq!(notice.opcode(), Opcode::ServerMsg);
         assert_eq!(

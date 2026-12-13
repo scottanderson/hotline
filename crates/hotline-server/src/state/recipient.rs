@@ -11,7 +11,7 @@ pub(crate) const QUEUE_LEN: usize = 256;
 #[derive(Debug, Clone)]
 pub enum RecipientMessage {
     /// A wire transaction to forward as-is.
-    Push(Transaction<OutgoingRequest<'static>>),
+    Request(Transaction<OutgoingRequest<'static>>),
     /// A wire transaction sent to every session, forwarded only after login.
     Broadcast(Transaction<OutgoingRequest<'static>>),
     /// A live privilege change for this session's login to apply.
@@ -24,9 +24,9 @@ pub enum RecipientMessage {
 
 impl RecipientMessage {
     #[cfg(test)]
-    pub(crate) fn into_push(self) -> Option<Transaction<OutgoingRequest<'static>>> {
+    pub(crate) fn into_request(self) -> Option<Transaction<OutgoingRequest<'static>>> {
         match self {
-            Self::Push(transaction) | Self::Broadcast(transaction) => Some(transaction),
+            Self::Request(transaction) | Self::Broadcast(transaction) => Some(transaction),
             _ => None,
         }
     }
@@ -146,7 +146,7 @@ mod tests {
         let (recipient, inbox) = channel();
         let chat = Transaction::request(hotline_proto::Opcode::ChatMsg, Vec::new());
         for _ in 0..QUEUE_LEN + 1 {
-            recipient.try_send(RecipientMessage::Push(chat.clone()));
+            recipient.try_send(RecipientMessage::Request(chat.clone()));
         }
         recipient.end();
         assert!(inbox.is_ended());

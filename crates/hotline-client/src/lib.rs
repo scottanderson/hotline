@@ -20,8 +20,8 @@
 //! };
 //! client.agree(&info).await?;
 //! client.send_chat("Hello").await?;
-//! while let Some(push) = events.recv().await {
-//!     println!("{push:?}");
+//! while let Some(request) = events.recv().await {
+//!     println!("{request:?}");
 //! }
 //! # Ok(())
 //! # }

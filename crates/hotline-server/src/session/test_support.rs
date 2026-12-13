@@ -87,13 +87,13 @@ pub(super) fn test_user(user_id: u16, name: &str) -> UserEntry {
     }
 }
 
-/// Drains `rx` until an `AccessUpdate` arrives, skipping the pushes a
+/// Drains `rx` until an `AccessUpdate` arrives, skipping the requests a
 /// prior `apply_access_update` already queued.
 pub(super) fn next_access_update(rx: &mut Inbox) -> AccessUpdate {
     loop {
         match rx.try_recv().expect("expected an access update") {
             RecipientMessage::AccessUpdate(update) => return update,
-            RecipientMessage::Push(tx) | RecipientMessage::Broadcast(tx) => {
+            RecipientMessage::Request(tx) | RecipientMessage::Broadcast(tx) => {
                 assert!(matches!(
                     tx.opcode(),
                     Opcode::NotifyChangeUser | Opcode::UserAccess
@@ -175,7 +175,7 @@ pub(super) fn state_recording_activity(
 }
 
 /// A fixed-bytes [`crate::banner::BannerProvider`], for exercising the
-/// [`myTran_DownloadBanner`] (212) and [`myTran_ServerBanner`] (122) login push
+/// [`myTran_DownloadBanner`] (212) and [`myTran_ServerBanner`] (122) login request
 /// paths.
 ///
 /// [`myTran_DownloadBanner`]: hotline_proto::Opcode::DownloadBanner

@@ -394,8 +394,8 @@ mod tests {
         let notify = rx
             .try_recv()
             .ok()
-            .and_then(RecipientMessage::into_push)
-            .expect("expected a NewsfilePost push");
+            .and_then(RecipientMessage::into_request)
+            .expect("expected a NewsfilePost request");
         assert_eq!(notify.opcode(), Opcode::NewMsg);
         assert!(rx.try_recv().is_err(), "published only once");
     }

@@ -1030,19 +1030,19 @@ mod tests {
             .map(Field::as_u32)
             .unwrap();
 
-        let push = match second_recipient.recv().await.unwrap() {
-            crate::state::RecipientMessage::Push(tx) => tx,
-            other => panic!("expected a DownloadInfo push, got {other:?}"),
+        let info = match second_recipient.recv().await.unwrap() {
+            crate::state::RecipientMessage::Request(tx) => tx,
+            other => panic!("expected a DownloadInfo request, got {other:?}"),
         };
-        assert_eq!(push.opcode(), Opcode::DownloadInfo);
+        assert_eq!(info.opcode(), Opcode::DownloadInfo);
         assert_eq!(
-            push.received(text_encoding::DEFAULT)
+            info.received(text_encoding::DEFAULT)
                 .field(FieldId::RefNum)
                 .map(Field::as_u32),
             Some(second_reference)
         );
         assert_eq!(
-            push.received(text_encoding::DEFAULT)
+            info.received(text_encoding::DEFAULT)
                 .field(FieldId::WaitingCount)
                 .map(Field::as_u32),
             Some(0)

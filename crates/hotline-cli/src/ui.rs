@@ -229,8 +229,8 @@ pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Ta
     tab_columns(tabs, labels).find_map(|(tab, _, columns)| columns.contains(&x).then_some(tab))
 }
 
-/// The tab that gets a chat line or a news post from the push `tx`.
-pub fn push_tab(session: &ClientSession, tx: &Transaction<IncomingRequest>) -> Option<Tab> {
+/// The tab that gets a chat line or a news post from the request `tx`.
+pub fn request_tab(session: &ClientSession, tx: &Transaction<IncomingRequest>) -> Option<Tab> {
     match tx.opcode() {
         Opcode::ChatMsg => Some(
             tx.field(FieldId::ChatID)
@@ -1663,7 +1663,7 @@ mod tests {
     }
 
     #[test]
-    fn push_tab_names_the_tab_of_a_chat_line_or_a_news_post() {
+    fn request_tab_names_the_tab_of_a_chat_line_or_a_news_post() {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         session.rooms.push(
             JoinedChat {
@@ -1673,21 +1673,21 @@ mod tests {
             }
             .into(),
         );
-        let push =
+        let request =
             |opcode, fields| Transaction::request(opcode, fields).received(text_encoding::DEFAULT);
-        let chat = |chat_id| push(Opcode::ChatMsg, vec![Field::u32(FieldId::ChatID, chat_id)]);
-        assert_eq!(push_tab(&session, &chat(7)), Some(Tab::Room(7)));
-        assert_eq!(push_tab(&session, &chat(8)), Some(Tab::Chat));
+        let chat = |chat_id| request(Opcode::ChatMsg, vec![Field::u32(FieldId::ChatID, chat_id)]);
+        assert_eq!(request_tab(&session, &chat(7)), Some(Tab::Room(7)));
+        assert_eq!(request_tab(&session, &chat(8)), Some(Tab::Chat));
         assert_eq!(
-            push_tab(&session, &push(Opcode::ChatMsg, Vec::new())),
+            request_tab(&session, &request(Opcode::ChatMsg, Vec::new())),
             Some(Tab::Chat)
         );
         assert_eq!(
-            push_tab(&session, &push(Opcode::NewMsg, Vec::new())),
+            request_tab(&session, &request(Opcode::NewMsg, Vec::new())),
             Some(Tab::News)
         );
         assert_eq!(
-            push_tab(&session, &push(Opcode::NotifyChatChangeUser, Vec::new())),
+            request_tab(&session, &request(Opcode::NotifyChatChangeUser, Vec::new())),
             None
         );
     }
