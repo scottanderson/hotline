@@ -189,7 +189,7 @@ impl<E> Writer<Growable, E> {
         what: &'static str,
         block: impl FnOnce(Self) -> Result<Self>,
     ) -> Result<Self> {
-        let prefix = Placeholder::<2>::new(&mut self.storage.0);
+        let prefix = Placeholder::new(&mut self.storage.0);
         let mut w = block(self)?;
         let len = prefix.body_len(&w.storage.0);
         let len = u16::try_from(len).map_err(|_| ProtoError::TooLong { what, len })?;
