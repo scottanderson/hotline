@@ -195,7 +195,7 @@ async fn run(
             Some(line) = lines_rx.recv() => Wake::Transfer(line),
             Some(step) = tasks.next() => Wake::Reply(step),
             _ = tick.tick(), if tasks.is_busy() || !view.tasks.is_empty() => Wake::Tick,
-            () = keep_alive, if client.is_some() => Wake::KeepAlive,
+            () = keep_alive, if client.is_some() && matches!(session.mode, Mode::Chat) => Wake::KeepAlive,
             Some(result) = OptionFuture::from(connecting.as_mut()) => Wake::Connected(result),
             Some(tx) = request => Wake::Request(tx),
             ev = term_events.next() => Wake::Terminal(ev),
