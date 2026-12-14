@@ -224,6 +224,7 @@ impl<T: Into<Outgoing>> Encoder<T> for TransactionCodec<Server> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use bytes::Bytes;
     use hotline_proto::Field;
     use hotline_proto::FieldId;
@@ -233,23 +234,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn server_codec_stamps_each_request_with_an_increasing_trans() {
+    fn server_codec_stamps_each_request_with_an_increasing_trans() -> anyhow::Result<()> {
         let request = Transaction::request(Opcode::ChatMsg, vec![]);
 
         let mut buf = BytesMut::new();
         let mut server = TransactionCodec::for_server(EncodingHandle::default());
-        server.encode(request.clone(), &mut buf).unwrap();
-        server.encode(request, &mut buf).unwrap();
+        server.encode(request.clone(), &mut buf)?;
+        server.encode(request, &mut buf)?;
 
         let mut client = TransactionCodec::for_client(EncodingHandle::default());
-        let first = client.decode(&mut buf).unwrap().unwrap();
-        let second = client.decode(&mut buf).unwrap().unwrap();
+        let first = client.decode(&mut buf)?.context("no whole transaction")?;
+        let second = client.decode(&mut buf)?.context("no whole transaction")?;
         assert_eq!(first.id(), 1);
         assert_eq!(second.id(), 2);
+        Ok(())
     }
 
     #[test]
-    fn server_codec_keeps_the_id_of_a_reply() {
+    fn server_codec_keeps_the_id_of_a_reply() -> anyhow::Result<()> {
         let reply = Transaction::request(Opcode::Login, vec![])
             .with_id(42)
             .received(hotline_proto::text_encoding::DEFAULT)
@@ -257,16 +259,17 @@ mod tests {
 
         let mut buf = BytesMut::new();
         let mut server = TransactionCodec::for_server(EncodingHandle::default());
-        server.encode(reply, &mut buf).unwrap();
+        server.encode(reply, &mut buf)?;
 
         let mut client = TransactionCodec::for_client(EncodingHandle::default());
-        let decoded = client.decode(&mut buf).unwrap().unwrap();
+        let decoded = client.decode(&mut buf)?.context("no whole transaction")?;
         assert!(matches!(decoded, Incoming::Reply(_)));
         assert_eq!(decoded.id(), 42);
+        Ok(())
     }
 
     #[test]
-    fn client_codec_encodes_each_request_with_its_id() {
+    fn client_codec_encodes_each_request_with_its_id() -> anyhow::Result<()> {
         let request = Transaction::request(Opcode::ChatSend, vec![]);
         let handle = EncodingHandle::default();
         let mut client = TransactionCodec::for_client(handle.clone());
@@ -275,17 +278,18 @@ mod tests {
         let mut buf = BytesMut::new();
         let first = request.clone().with_next_id(&mut client.next_id);
         let second = request.with_next_id(&mut client.next_id);
-        client.encode(first, &mut buf).unwrap();
-        client.encode(second, &mut buf).unwrap();
+        client.encode(first, &mut buf)?;
+        client.encode(second, &mut buf)?;
 
-        let first = server.decode(&mut buf).unwrap().unwrap();
-        let second = server.decode(&mut buf).unwrap().unwrap();
+        let first = server.decode(&mut buf)?.context("no whole transaction")?;
+        let second = server.decode(&mut buf)?.context("no whole transaction")?;
         assert_eq!(first.id(), 1);
         assert_eq!(second.id(), 2);
+        Ok(())
     }
 
     #[test]
-    fn encode_leaves_the_frame_buffer_on_an_error() {
+    fn encode_leaves_the_frame_buffer_on_an_error() -> anyhow::Result<()> {
         let ok = Transaction::request(Opcode::ChatMsg, vec![]);
         let too_long = Transaction::request(
             Opcode::ChatMsg,
@@ -293,16 +297,19 @@ mod tests {
         );
         let mut server = TransactionCodec::for_server(EncodingHandle::default());
         let mut buf = BytesMut::new();
-        server.encode(ok, &mut buf).unwrap();
+        server.encode(ok, &mut buf)?;
         let before = buf.clone();
 
         assert!(server.encode(too_long, &mut buf).is_err());
         assert_eq!(buf, before);
+        Ok(())
     }
 
     #[test]
-    fn changing_the_encoding_handle_affects_the_very_next_decode_and_encode() {
-        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis").unwrap();
+    fn changing_the_encoding_handle_affects_the_very_next_decode_and_encode() -> anyhow::Result<()>
+    {
+        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis")
+            .map_err(anyhow::Error::msg)?;
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"
 
         let handle = EncodingHandle::default();
@@ -316,10 +323,13 @@ mod tests {
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
         let tx = tx.with_next_id(&mut client.next_id);
-        client.encode(tx, &mut buf).unwrap();
-        let decoded = server.decode(&mut buf).unwrap().unwrap();
+        client.encode(tx, &mut buf)?;
+        let decoded = server.decode(&mut buf)?.context("no whole transaction")?;
         assert_ne!(
-            decoded.field(FieldId::Data).unwrap().as_string(),
+            decoded
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
             konnichiwa
         );
 
@@ -331,16 +341,20 @@ mod tests {
             vec![Field::string(FieldId::Data, konnichiwa)],
         );
         let tx = tx.with_next_id(&mut client.next_id);
-        client.encode(tx, &mut buf).unwrap();
-        let decoded = server.decode(&mut buf).unwrap().unwrap();
+        client.encode(tx, &mut buf)?;
+        let decoded = server.decode(&mut buf)?.context("no whole transaction")?;
         assert_eq!(
-            decoded.field(FieldId::Data).unwrap().as_string(),
+            decoded
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
             konnichiwa
         );
+        Ok(())
     }
 
     #[test]
-    fn round_trips_a_whole_transaction_in_one_go() {
+    fn round_trips_a_whole_transaction_in_one_go() -> anyhow::Result<()> {
         let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         let tx = Transaction::request(
             Opcode::ChatSend,
@@ -349,39 +363,43 @@ mod tests {
         .with_next_id(&mut codec.next_id);
 
         let mut buf = BytesMut::new();
-        codec.encode(tx.clone(), &mut buf).unwrap();
+        codec.encode(tx.clone(), &mut buf)?;
 
-        let decoded = codec.decode(&mut buf).unwrap().unwrap();
+        let decoded = codec.decode(&mut buf)?.context("no whole transaction")?;
         // A decoded field holds bytes, so compare interpreted values.
         assert_eq!(decoded.id(), tx.id());
-        assert_eq!(decoded.field(FieldId::Data).unwrap().as_string(), "hello");
+        assert_eq!(
+            decoded
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
+            "hello"
+        );
         assert!(buf.is_empty(), "decode should consume exactly one frame");
+        Ok(())
     }
 
     /// Feeds bytes one at a time to verify `decode` correctly reports
     /// "not enough yet" until the full frame is buffered.
-    fn feed_byte_by_byte(tx: &Transaction<StampedRequest<'_>>) -> Incoming {
+    fn feed_byte_by_byte(tx: &Transaction<StampedRequest<'_>>) -> anyhow::Result<Incoming> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let encoded = tx.try_encode(encoding).unwrap();
+        let encoded = tx.try_encode(encoding)?;
         let mut buf = BytesMut::new();
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
 
         for &byte in &encoded[..encoded.len() - 1] {
             buf.extend_from_slice(&[byte]);
             assert!(
-                codec.decode(&mut buf).unwrap().is_none(),
+                codec.decode(&mut buf)?.is_none(),
                 "must not decode a partial frame"
             );
         }
-        buf.extend_from_slice(&[*encoded.last().unwrap()]);
-        codec
-            .decode(&mut buf)
-            .unwrap()
-            .expect("full frame now buffered")
+        buf.extend_from_slice(&[*encoded.last().context("the frame is empty")?]);
+        codec.decode(&mut buf)?.context("full frame now buffered")
     }
 
     #[test]
-    fn decodes_correctly_when_bytes_arrive_one_at_a_time() {
+    fn decodes_correctly_when_bytes_arrive_one_at_a_time() -> anyhow::Result<()> {
         let tx = Transaction::request(
             Opcode::Login,
             vec![
@@ -393,20 +411,27 @@ mod tests {
             ],
         )
         .with_id(0);
-        let decoded = feed_byte_by_byte(&tx);
+        let decoded = feed_byte_by_byte(&tx)?;
         assert_eq!(decoded.id(), tx.id());
         assert_eq!(
-            decoded.field(FieldId::UserName).unwrap().as_string(),
+            decoded
+                .field(FieldId::UserName)
+                .context("no UserName field")?
+                .as_string(),
             "RustHL"
         );
         assert_eq!(
-            decoded.field(FieldId::Data).unwrap().as_string(),
+            decoded
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
             "a slightly longer field to cross a few byte boundaries"
         );
+        Ok(())
     }
 
     #[test]
-    fn decodes_two_back_to_back_transactions_from_one_buffer() {
+    fn decodes_two_back_to_back_transactions_from_one_buffer() -> anyhow::Result<()> {
         let mut codec = TransactionCodec::for_client(EncodingHandle::default());
         let first = Transaction::request(Opcode::KeepConnectionAlive, vec![])
             .with_next_id(&mut codec.next_id);
@@ -417,19 +442,23 @@ mod tests {
         .with_next_id(&mut codec.next_id);
 
         let mut buf = BytesMut::new();
-        codec.encode(first.clone(), &mut buf).unwrap();
-        codec.encode(second.clone(), &mut buf).unwrap();
+        codec.encode(first.clone(), &mut buf)?;
+        codec.encode(second.clone(), &mut buf)?;
 
-        let decoded_first = codec.decode(&mut buf).unwrap().unwrap();
+        let decoded_first = codec.decode(&mut buf)?.context("no whole transaction")?;
         assert_eq!(decoded_first.id(), first.id());
 
-        let decoded_second = codec.decode(&mut buf).unwrap().unwrap();
+        let decoded_second = codec.decode(&mut buf)?.context("no whole transaction")?;
         assert_eq!(decoded_second.id(), second.id());
         assert_eq!(
-            decoded_second.field(FieldId::Data).unwrap().as_string(),
+            decoded_second
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
             "second frame"
         );
         assert!(buf.is_empty());
+        Ok(())
     }
 
     /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
@@ -438,29 +467,30 @@ mod tests {
         tx: &Transaction<StampedRequest<'_>>,
         total_size: u32,
         part_body: &[u8],
-    ) -> BytesMut {
-        let whole = tx
-            .try_encode(hotline_proto::text_encoding::DEFAULT)
-            .unwrap();
+    ) -> anyhow::Result<BytesMut> {
+        let whole = tx.try_encode(hotline_proto::text_encoding::DEFAULT)?;
         let header = TransactionHeader {
             total_size,
-            data_size: u32::try_from(part_body.len()).unwrap(),
-            ..TransactionHeader::decode(whole.first_chunk().unwrap())
+            data_size: u32::try_from(part_body.len())?,
+            ..TransactionHeader::decode(whole[..TransactionHeader::LEN].try_into()?)
         };
         let part = VecWriter::with_capacity(TransactionHeader::LEN + part_body.len())
             .bytes(&header.encode())
             .bytes(part_body)
             .finish();
-        BytesMut::from(Bytes::from(part))
+        Ok(BytesMut::from(Bytes::from(part)))
     }
 
     /// Encodes `tx` as raw wire bytes split into several parts (each with
     /// its own 20-byte prefix), `total_size` set to the whole body's size and
     /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
-    fn encode_as_parts(tx: &Transaction<StampedRequest<'_>>, chunk_sizes: &[usize]) -> BytesMut {
+    fn encode_as_parts(
+        tx: &Transaction<StampedRequest<'_>>,
+        chunk_sizes: &[usize],
+    ) -> anyhow::Result<BytesMut> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let whole = tx.try_encode(encoding).unwrap();
+        let whole = tx.try_encode(encoding)?;
         let body = &whole[TransactionHeader::LEN..];
         assert_eq!(
             body.len(),
@@ -472,11 +502,11 @@ mod tests {
         let mut buf = BytesMut::new();
         let mut offset = 0;
         for &size in chunk_sizes {
-            let part = encode_one_part(tx, total_size, &body[offset..offset + size]);
+            let part = encode_one_part(tx, total_size, &body[offset..offset + size])?;
             buf.extend_from_slice(&part);
             offset += size;
         }
-        buf
+        Ok(buf)
     }
 
     /// A bodyless 20-byte prefix with `total_size` and `data_size` set literally, for
@@ -494,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn reassembles_a_transaction_split_across_two_parts() {
+    fn reassembles_a_transaction_split_across_two_parts() -> anyhow::Result<()> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
@@ -504,37 +534,44 @@ mod tests {
             ],
         )
         .with_id(0);
-        let whole_body_len = tx.try_encode(encoding).unwrap().len() - TransactionHeader::LEN;
+        let whole_body_len = tx.try_encode(encoding)?.len() - TransactionHeader::LEN;
         let split_at = whole_body_len / 2;
-        let both_parts = encode_as_parts(&tx, &[split_at, whole_body_len - split_at]);
+        let both_parts = encode_as_parts(&tx, &[split_at, whole_body_len - split_at])?;
         let first_part_len = TransactionHeader::LEN + split_at;
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
         let mut buf = BytesMut::from(&both_parts[..first_part_len]);
         assert!(
-            codec.decode(&mut buf).unwrap().is_none(),
+            codec.decode(&mut buf)?.is_none(),
             "must not decode after only the first part"
         );
         buf.extend_from_slice(&both_parts[first_part_len..]);
         let decoded = codec
-            .decode(&mut buf)
-            .unwrap()
-            .expect("second part completes the transaction");
+            .decode(&mut buf)?
+            .context("second part completes the transaction")?;
 
         assert_eq!(decoded.id(), tx.id());
         assert_eq!(
-            decoded.field(FieldId::UserName).unwrap().as_string(),
+            decoded
+                .field(FieldId::UserName)
+                .context("no UserName field")?
+                .as_string(),
             "RustHL"
         );
         assert_eq!(
-            decoded.field(FieldId::Data).unwrap().as_string(),
+            decoded
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
             "a body long enough to split in two"
         );
         assert!(buf.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn reassembled_transaction_decodes_identically_to_the_same_transaction_sent_whole() {
+    fn reassembled_transaction_decodes_identically_to_the_same_transaction_sent_whole()
+    -> anyhow::Result<()> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let mut client = TransactionCodec::for_client(encoding.into());
         let tx = Transaction::request(
@@ -542,150 +579,158 @@ mod tests {
             vec![Field::string(FieldId::Data, "split vs whole")],
         )
         .with_next_id(&mut client.next_id);
-        let whole_body_len = tx.try_encode(encoding).unwrap().len() - TransactionHeader::LEN;
+        let whole_body_len = tx.try_encode(encoding)?.len() - TransactionHeader::LEN;
         let mut server = TransactionCodec::for_server(encoding.into());
 
         let mut whole_buf = BytesMut::new();
-        client.encode(tx.clone(), &mut whole_buf).unwrap();
-        let from_whole = server.decode(&mut whole_buf).unwrap().unwrap();
+        client.encode(tx.clone(), &mut whole_buf)?;
+        let from_whole = server
+            .decode(&mut whole_buf)?
+            .context("no whole transaction")?;
 
-        let both_parts = encode_as_parts(&tx, &[1, whole_body_len - 1]);
+        let both_parts = encode_as_parts(&tx, &[1, whole_body_len - 1])?;
         let first_part_len = TransactionHeader::LEN + 1;
         let mut split_buf = BytesMut::from(&both_parts[..first_part_len]);
-        assert!(server.decode(&mut split_buf).unwrap().is_none());
+        assert!(server.decode(&mut split_buf)?.is_none());
         split_buf.extend_from_slice(&both_parts[first_part_len..]);
-        let from_split = server.decode(&mut split_buf).unwrap().unwrap();
+        let from_split = server
+            .decode(&mut split_buf)?
+            .context("no whole transaction")?;
 
         assert_eq!(from_whole, from_split);
+        Ok(())
     }
 
     #[test]
-    fn rejects_a_declared_len_above_the_cap() {
+    fn rejects_a_declared_len_above_the_cap() -> anyhow::Result<()> {
         let oversized = SERVER_MAX_TRANSACTION_LEN + 1;
         let mut buf = encode_prefix_with_sizes(oversized, oversized);
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
-        let err = codec.decode(&mut buf).unwrap_err();
+        let err = codec.decode(&mut buf).err().context("the call succeeded")?;
         assert!(matches!(err, CodecError::TooLarge { len, max }
             if len == oversized && max == SERVER_MAX_TRANSACTION_LEN));
+        Ok(())
     }
 
     #[test]
-    fn reports_the_part_size_that_broke_the_cap() {
+    fn reports_the_part_size_that_broke_the_cap() -> anyhow::Result<()> {
         let oversized = SERVER_MAX_TRANSACTION_LEN + 1;
         let mut buf = encode_prefix_with_sizes(16, oversized);
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
-        let err = codec.decode(&mut buf).unwrap_err();
+        let err = codec.decode(&mut buf).err().context("the call succeeded")?;
         assert!(matches!(err, CodecError::TooLarge { len, .. } if len == oversized));
+        Ok(())
     }
 
     /// A client's cap is the transport default, not the server's own
     /// tighter override, so a reply over 512 KB must still decode.
     #[test]
-    fn a_client_accepts_a_len_above_the_server_cap() {
+    fn a_client_accepts_a_len_above_the_server_cap() -> anyhow::Result<()> {
         let big = SERVER_MAX_TRANSACTION_LEN + 1;
         let mut buf = encode_prefix_with_sizes(big, big);
 
         let mut codec = TransactionCodec::for_client(EncodingHandle::default());
-        assert!(
-            codec.decode(&mut buf).unwrap().is_none(),
-            "body still pending"
-        );
+        assert!(codec.decode(&mut buf)?.is_none(), "body still pending");
 
         let over = CLIENT_MAX_TRANSACTION_LEN + 1;
         let mut buf = encode_prefix_with_sizes(over, over);
         let mut codec = TransactionCodec::for_client(EncodingHandle::default());
-        let err = codec.decode(&mut buf).unwrap_err();
+        let err = codec.decode(&mut buf).err().context("the call succeeded")?;
         assert!(matches!(err, CodecError::TooLarge { max, .. }
             if max == CLIENT_MAX_TRANSACTION_LEN));
+        Ok(())
     }
 
     #[test]
-    fn rejects_a_zero_total_size_with_a_non_zero_data_size() {
+    fn rejects_a_zero_total_size_with_a_non_zero_data_size() -> anyhow::Result<()> {
         let mut buf = encode_prefix_with_sizes(0, 16);
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
-        let err = codec.decode(&mut buf).unwrap_err();
+        let err = codec.decode(&mut buf).err().context("the call succeeded")?;
         assert!(matches!(err, CodecError::ZeroLength));
+        Ok(())
     }
 
     #[test]
-    fn rejects_a_zero_data_size() {
+    fn rejects_a_zero_data_size() -> anyhow::Result<()> {
         let mut buf = encode_prefix_with_sizes(16, 0);
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
-        let err = codec.decode(&mut buf).unwrap_err();
+        let err = codec.decode(&mut buf).err().context("the call succeeded")?;
         assert!(matches!(err, CodecError::ZeroLength));
+        Ok(())
     }
 
     #[test]
-    fn a_whole_transaction_reusing_a_pending_trans_appends_to_that_partial() {
+    fn a_whole_transaction_reusing_a_pending_trans_appends_to_that_partial() -> anyhow::Result<()> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
             vec![Field::string(FieldId::Data, "a body long enough to split")],
         )
         .with_id(0);
-        let whole = tx.try_encode(encoding).unwrap();
+        let whole = tx.try_encode(encoding)?;
         let body = &whole[TransactionHeader::LEN..];
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
-        let mut buf = encode_one_part(&tx, body.len() as u32, &body[..1]);
+        let mut buf = encode_one_part(&tx, body.len() as u32, &body[..1])?;
         assert!(
-            codec.decode(&mut buf).unwrap().is_none(),
+            codec.decode(&mut buf)?.is_none(),
             "first part alone must not complete the transaction"
         );
 
         // The rest of the body, sent as a whole transaction reusing that id.
         let tail = &body[1..];
-        let mut buf = encode_one_part(&tx, tail.len() as u32, tail);
+        let mut buf = encode_one_part(&tx, tail.len() as u32, tail)?;
         let decoded = codec
-            .decode(&mut buf)
-            .unwrap()
-            .expect("appends to the pending partial and completes it");
+            .decode(&mut buf)?
+            .context("appends to the pending partial and completes it")?;
 
         assert_eq!(decoded.id(), tx.id());
         assert_eq!(
-            decoded.field(FieldId::Data).unwrap().as_string(),
+            decoded
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_string(),
             "a body long enough to split"
         );
         assert!(codec.partials.is_empty(), "no partial may be stranded");
         assert!(buf.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn rejects_too_many_concurrently_pending_partial_transactions() {
+    fn rejects_too_many_concurrently_pending_partial_transactions() -> anyhow::Result<()> {
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
 
         let max = max_pending_partials(SERVER_MAX_TRANSACTION_LEN);
         for id in 0..max as u32 {
             let tx = Transaction::request(Opcode::Login, vec![]).with_id(id);
-            let body_len = tx
-                .try_encode(hotline_proto::text_encoding::DEFAULT)
-                .unwrap()
-                .len()
+            let body_len = tx.try_encode(hotline_proto::text_encoding::DEFAULT)?.len()
                 - TransactionHeader::LEN;
             // A single-byte first part, leaving the rest pending forever.
-            let mut buf = encode_as_parts(&tx, &[1, body_len - 1]);
+            let mut buf = encode_as_parts(&tx, &[1, body_len - 1])?;
             let mut part1 = buf.split_to(TransactionHeader::LEN + 1);
             assert!(
-                codec.decode(&mut part1).unwrap().is_none(),
+                codec.decode(&mut part1)?.is_none(),
                 "first part alone must not complete the transaction"
             );
         }
 
         // One more distinct id, past the cap, must be rejected outright.
         let tx = Transaction::request(Opcode::Login, vec![]).with_id(max as u32);
-        let body_len = tx
-            .try_encode(hotline_proto::text_encoding::DEFAULT)
-            .unwrap()
-            .len()
-            - TransactionHeader::LEN;
-        let mut buf = encode_as_parts(&tx, &[1, body_len - 1]);
+        let body_len =
+            tx.try_encode(hotline_proto::text_encoding::DEFAULT)?.len() - TransactionHeader::LEN;
+        let mut buf = encode_as_parts(&tx, &[1, body_len - 1])?;
         let mut part1 = buf.split_to(TransactionHeader::LEN + 1);
 
-        let err = codec.decode(&mut part1).unwrap_err();
+        let err = codec
+            .decode(&mut part1)
+            .err()
+            .context("the call succeeded")?;
         assert!(matches!(err, CodecError::TooManyPendingPartials { max: m } if m == max));
+        Ok(())
     }
 }

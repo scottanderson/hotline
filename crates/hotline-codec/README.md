@@ -15,25 +15,30 @@ This crate is unstable. Each 0.x minor release can break its API.
 ## Example
 
 ```rust
+use anyhow::Context;
 use bytes::BytesMut;
 use hotline_codec::{RequestSink, TransactionCodec};
 use hotline_proto::{Field, FieldId, Opcode, Transaction};
 use tokio_util::codec::{Decoder, FramedWrite};
 
-let client = TransactionCodec::for_client(Default::default());
-let mut server = TransactionCodec::for_server(Default::default());
+fn main() -> anyhow::Result<()> {
+    let client = TransactionCodec::for_client(Default::default());
+    let mut server = TransactionCodec::for_server(Default::default());
 
-let mut sink = FramedWrite::new(Vec::new(), client);
-let request = Transaction::request(
-    Opcode::ChatSend,
-    vec![Field::string(FieldId::Data, "Hello")],
-);
-let id = futures::executor::block_on(sink.send_request(request)).unwrap();
-assert_eq!(id, 1);
+    let mut sink = FramedWrite::new(Vec::new(), client);
+    let request = Transaction::request(
+        Opcode::ChatSend,
+        vec![Field::string(FieldId::Data, "Hello")],
+    );
+    let id = futures::executor::block_on(sink.send_request(request))?;
+    assert_eq!(id, 1);
 
-let mut buf = BytesMut::from(&sink.get_ref()[..]);
-let received = server.decode(&mut buf).unwrap().unwrap();
-assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
+    let mut buf = BytesMut::from(&sink.get_ref()[..]);
+    let received = server.decode(&mut buf)?.context("no whole transaction")?;
+    let text = received.field(FieldId::Data).context("no Data field")?.as_string();
+    assert_eq!(text, "Hello");
+    Ok(())
+}
 ```
 
 Each codec reads its text encoding from an `EncodingHandle`. A

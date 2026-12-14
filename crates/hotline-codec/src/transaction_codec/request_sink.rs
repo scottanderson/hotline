@@ -73,12 +73,13 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn feed_request_and_send_request_return_each_next_id() {
+    async fn feed_request_and_send_request_return_each_next_id() -> anyhow::Result<()> {
         let codec = TransactionCodec::for_client(Default::default());
         let mut sink = FramedWrite::new(Vec::new(), codec);
         let request = || Transaction::request(Opcode::ChatSend, vec![]);
 
-        assert_eq!(sink.feed_request(request()).await.unwrap(), 1);
-        assert_eq!(sink.send_request(request()).await.unwrap(), 2);
+        assert_eq!(sink.feed_request(request()).await?, 1);
+        assert_eq!(sink.send_request(request()).await?, 2);
+        Ok(())
     }
 }
