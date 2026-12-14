@@ -13,7 +13,7 @@ use decode_state::DecodeState;
 pub use error::CodecError;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::{
-    Built, Incoming, Kind, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader,
+    Encode, Incoming, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader,
 };
 use partial::Partial;
 pub use request_sink::RequestSink;
@@ -180,11 +180,7 @@ impl<R: Role> Decoder for TransactionCodec<R> {
 
 impl<R: Role> TransactionCodec<R> {
     /// Encode `item` into `dst`, or leave `dst` as it is on an error.
-    fn encode_frame<'a>(
-        &mut self,
-        item: &Transaction<impl Kind<FieldState = Built<'a>>>,
-        dst: &mut BytesMut,
-    ) -> Result<(), CodecError> {
+    fn encode_frame(&mut self, item: &impl Encode, dst: &mut BytesMut) -> Result<(), CodecError> {
         self.scratch.clear();
         item.encode_into(self.encoding(), &mut self.scratch)?;
         dst.extend_from_slice(&self.scratch);
@@ -225,8 +221,8 @@ mod tests {
     use bytes::Bytes;
     use hotline_proto::Field;
     use hotline_proto::FieldId;
+    use hotline_proto::Opcode;
     use hotline_proto::wire::VecWriter;
-    use hotline_proto::{Opcode, OutgoingRequest};
 
     use super::*;
 
@@ -358,7 +354,7 @@ mod tests {
 
     /// Feeds bytes one at a time to verify `decode` correctly reports
     /// "not enough yet" until the full frame is buffered.
-    fn feed_byte_by_byte(tx: &Transaction<OutgoingRequest<'_>>) -> Incoming {
+    fn feed_byte_by_byte(tx: &Transaction<StampedRequest<'_>>) -> Incoming {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let encoded = tx.encode(encoding).unwrap();
         let mut buf = BytesMut::new();
@@ -389,7 +385,8 @@ mod tests {
                     "a slightly longer field to cross a few byte boundaries",
                 ),
             ],
-        );
+        )
+        .with_id(0);
         let decoded = feed_byte_by_byte(&tx);
         assert_eq!(decoded.id(), tx.id());
         assert_eq!(
@@ -432,17 +429,15 @@ mod tests {
     /// Encodes one raw part of `tx`: a 20-byte prefix with `total_size` set to
     /// `total_size` and `data_size` set to `part_body`'s size, then those bytes.
     fn encode_one_part(
-        tx: &Transaction<impl Kind<Type = Opcode>>,
+        tx: &Transaction<StampedRequest<'_>>,
         total_size: u32,
         part_body: &[u8],
     ) -> BytesMut {
+        let whole = tx.encode(hotline_proto::text_encoding::DEFAULT).unwrap();
         let header = TransactionHeader {
-            is_reply: false,
-            r#type: u16::from(tx.opcode()),
-            id: tx.id(),
-            error: u32::from(tx.is_error()),
             total_size,
             data_size: u32::try_from(part_body.len()).unwrap(),
+            ..TransactionHeader::decode(whole.first_chunk().unwrap())
         };
         let part = VecWriter::with_capacity(TransactionHeader::LEN + part_body.len())
             .bytes(&header.encode())
@@ -455,10 +450,7 @@ mod tests {
     /// its own 20-byte prefix), `total_size` set to the whole body's size and
     /// `data_size` set to that part's own chunk size, the way openline's
     /// transport splits a transaction across `SetSessionSendSize`.
-    fn encode_as_parts<'a>(
-        tx: &Transaction<impl Kind<FieldState = Built<'a>, Type = Opcode>>,
-        chunk_sizes: &[usize],
-    ) -> BytesMut {
+    fn encode_as_parts(tx: &Transaction<StampedRequest<'_>>, chunk_sizes: &[usize]) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let whole = tx.encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];
@@ -502,7 +494,8 @@ mod tests {
                 Field::string(FieldId::UserName, "RustHL"),
                 Field::string(FieldId::Data, "a body long enough to split in two"),
             ],
-        );
+        )
+        .with_id(0);
         let whole_body_len = tx.encode(encoding).unwrap().len() - TransactionHeader::LEN;
         let split_at = whole_body_len / 2;
         let both_parts = encode_as_parts(&tx, &[split_at, whole_body_len - split_at]);
@@ -624,7 +617,8 @@ mod tests {
         let tx = Transaction::request(
             Opcode::Login,
             vec![Field::string(FieldId::Data, "a body long enough to split")],
-        );
+        )
+        .with_id(0);
         let whole = tx.encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];
 

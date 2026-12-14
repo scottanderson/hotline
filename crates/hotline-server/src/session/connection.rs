@@ -1075,6 +1075,7 @@ fn prints(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use hotline_codec::{Client, RequestSink};
+    use hotline_proto::Encode;
     use hotline_proto::OutgoingRequest;
     use hotline_proto::text_encoding;
 
@@ -1700,7 +1701,7 @@ mod tests {
             .unwrap();
 
         assert!(reply.is_error());
-        assert_eq!(reply.id(), 7);
+        assert_eq!(reply.received(text_encoding::DEFAULT).id(), 7);
         assert_eq!(error_text(&reply), "No account with login “bob”.");
     }
 
@@ -2555,6 +2556,7 @@ mod tests {
         client.read_exact(&mut reply).await.unwrap();
         let fields = vec![Field::u16(FieldId::Vers, 190)];
         let login = Transaction::request(Opcode::Login, fields)
+            .with_id(0)
             .encode(text_encoding::DEFAULT)
             .unwrap();
         for _ in 0..3 {

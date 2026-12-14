@@ -3,9 +3,9 @@
 #[cfg(any(test, feature = "test-util"))]
 use super::Incoming;
 use super::{OutgoingReply, OutgoingRequest, Transaction};
-use crate::error::Result;
 use crate::field::{Built, Field, FieldId};
 use crate::opcode::Opcode;
+#[cfg(any(test, feature = "test-util"))]
 use crate::text_encoding::Encoding;
 
 /// A transaction to send: a request or a reply.
@@ -26,19 +26,11 @@ impl Outgoing {
         }
     }
 
-    /// `true` if `error` is nonzero.
+    /// `true` for a reply with a nonzero `error`.
     pub const fn is_error(&self) -> bool {
         match self {
-            Self::Request(request) => request.is_error(),
+            Self::Request(_) => false,
             Self::Reply(reply) => reply.is_error(),
-        }
-    }
-
-    /// The transaction ID.
-    pub const fn id(&self) -> u32 {
-        match self {
-            Self::Request(request) => request.id(),
-            Self::Reply(reply) => reply.id(),
         }
     }
 
@@ -50,15 +42,7 @@ impl Outgoing {
         }
     }
 
-    /// The bytes of [`Transaction::encode`].
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        match self {
-            Self::Request(request) => request.encode(encoding),
-            Self::Reply(reply) => reply.encode(encoding),
-        }
-    }
-
-    /// This transaction as a peer reads it after [`Outgoing::encode`] with
+    /// This transaction as a peer reads it after an encode with
     /// `encoding`.
     #[cfg(any(test, feature = "test-util"))]
     pub fn received(&self, encoding: Encoding) -> Incoming {

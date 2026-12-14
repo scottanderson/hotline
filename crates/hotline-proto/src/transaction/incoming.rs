@@ -46,10 +46,10 @@ impl Incoming {
         }
     }
 
-    /// `true` if `error` is nonzero.
+    /// `true` for a reply with a nonzero `error`.
     pub const fn is_error(&self) -> bool {
         match self {
-            Self::Request(request) => request.is_error(),
+            Self::Request(_) => false,
             Self::Reply(reply) => reply.is_error(),
         }
     }

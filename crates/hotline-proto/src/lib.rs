@@ -26,8 +26,8 @@ pub use field::{Built, Field, FieldId, FieldValue, Fields, Received};
 pub use handshake::{ClientHandshake, SUB_PROTOCOL_HOTLINE, ServerHandshake};
 pub use opcode::Opcode;
 pub use transaction::{
-    Incoming, IncomingReply, IncomingRequest, Kind, Outgoing, OutgoingReply, OutgoingRequest,
-    StampedRequest, TransCounter, Transaction, TransactionHeader,
+    Encode, Incoming, IncomingReply, IncomingRequest, Kind, Outgoing, OutgoingReply,
+    OutgoingRequest, StampedRequest, TransCounter, Transaction, TransactionHeader,
 };
 
 #[cfg(doctest)]

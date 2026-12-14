@@ -12,13 +12,17 @@ This crate is unstable. Each 0.x minor release can break its API.
 ## Example
 
 ```rust
-use hotline_proto::{text_encoding, Field, FieldId, Incoming, Opcode, Transaction};
+use hotline_proto::{
+    text_encoding, Encode, Field, FieldId, Incoming, Opcode, TransCounter, Transaction,
+};
 
 let encoding = text_encoding::DEFAULT;
+let mut ids = TransCounter::new();
 let request = Transaction::request(
     Opcode::ChatSend,
     vec![Field::string(FieldId::Data, "Hello")],
-);
+)
+.with_next_id(&mut ids);
 let bytes = request.encode(encoding).unwrap();
 
 let received = Incoming::decode(&bytes, encoding).unwrap();
@@ -36,8 +40,9 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
 - A `Transaction` has a kind, which gives its direction and its type.
   `IncomingRequest` and `IncomingReply` were read off the wire.
   `OutgoingRequest`, `StampedRequest` and `OutgoingReply` are to send.
-  A `StampedRequest` has its ID. `Incoming` and `Outgoing` hold a
-  request or a reply.
+  A `StampedRequest` has its ID. Only a `StampedRequest` or an
+  `OutgoingReply` encodes, with the `Encode` trait. `Incoming` and
+  `Outgoing` hold a request or a reply.
 - Each type has one path. The core types, such as `Transaction`,
   `Field` and `Opcode`, are at the crate root. The other types are in
   their modules: `consts`, `htxf`, `numbers`, `text_encoding`, `types`

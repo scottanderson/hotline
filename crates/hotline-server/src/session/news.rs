@@ -305,6 +305,7 @@ fn news_path(tx: &Transaction<IncomingRequest>) -> std::result::Result<HlPath, &
 mod tests {
     use std::sync::Arc;
 
+    use hotline_proto::Encode;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -374,6 +375,7 @@ mod tests {
         assert!(data.starts_with(b"From Alice"));
         assert!(data.windows(6).any(|w| w == b"19xxxx"));
         assert!(!data.windows(5).any(|w| w == b"0xxxx"));
+        let reply = reply.into_reply().expect("expected a reply");
         reply.encode(encoding).expect("clamped reply encodes");
     }
 
