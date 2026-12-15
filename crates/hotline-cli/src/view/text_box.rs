@@ -305,6 +305,8 @@ impl TextBox {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     fn key(code: KeyCode) -> KeyEvent {
@@ -320,13 +322,13 @@ mod tests {
     }
 
     /// A text box with `text`, and the cursor where `|` is.
-    fn at(text: &str) -> TextBox {
-        let cursor = text.find('|').unwrap();
-        TextBox {
+    fn at(text: &str) -> anyhow::Result<TextBox> {
+        let cursor = text.find('|').context("no cursor in the text")?;
+        Ok(TextBox {
             text: text.replacen('|', "", 1),
             cursor,
             ..TextBox::new()
-        }
+        })
     }
 
     /// The text of `text_box`, with `|` at the cursor.
@@ -336,111 +338,121 @@ mod tests {
         text
     }
 
-    fn after(text: &str, keys: &[KeyEvent]) -> String {
-        let mut text_box = at(text);
+    fn after(text: &str, keys: &[KeyEvent]) -> anyhow::Result<String> {
+        let mut text_box = at(text)?;
         for &k in keys {
             assert!(text_box.edit(k), "{k:?}");
         }
-        shown(&text_box)
+        Ok(shown(&text_box))
     }
 
     #[test]
-    fn typing_inserts_at_the_cursor() {
+    fn typing_inserts_at_the_cursor() -> anyhow::Result<()> {
         assert_eq!(
-            after("ac|", &[key(KeyCode::Left), key(KeyCode::Char('b'))]),
+            after("ac|", &[key(KeyCode::Left), key(KeyCode::Char('b'))])?,
             "ab|c"
         );
+        Ok(())
     }
 
     #[test]
-    fn left_and_backspace_step_over_a_whole_grapheme() {
+    fn left_and_backspace_step_over_a_whole_grapheme() -> anyhow::Result<()> {
         // An e with a combining acute accent, then a flag of two code points.
         let text = "ae\u{301}\u{1f1eb}\u{1f1f7}|";
         assert_eq!(
-            after(text, &[key(KeyCode::Left)]),
+            after(text, &[key(KeyCode::Left)])?,
             "ae\u{301}|\u{1f1eb}\u{1f1f7}"
         );
-        assert_eq!(after(text, &[key(KeyCode::Backspace)]), "ae\u{301}|");
+        assert_eq!(after(text, &[key(KeyCode::Backspace)])?, "ae\u{301}|");
         let back = [key(KeyCode::Left), key(KeyCode::Left), key(KeyCode::Delete)];
-        assert_eq!(after(text, &back), "a|\u{1f1eb}\u{1f1f7}");
+        assert_eq!(after(text, &back)?, "a|\u{1f1eb}\u{1f1f7}");
+        Ok(())
     }
 
     #[test]
-    fn home_end_ctrl_a_and_ctrl_e_stay_on_the_line() {
-        assert_eq!(after("ab\ncd|e\nf", &[key(KeyCode::Home)]), "ab\n|cde\nf");
-        assert_eq!(after("ab\nc|de\nf", &[ctrl('e')]), "ab\ncde|\nf");
-        assert_eq!(after("ab|", &[ctrl('a')]), "|ab");
-        assert_eq!(after("|ab", &[key(KeyCode::End)]), "ab|");
+    fn home_end_ctrl_a_and_ctrl_e_stay_on_the_line() -> anyhow::Result<()> {
+        assert_eq!(after("ab\ncd|e\nf", &[key(KeyCode::Home)])?, "ab\n|cde\nf");
+        assert_eq!(after("ab\nc|de\nf", &[ctrl('e')])?, "ab\ncde|\nf");
+        assert_eq!(after("ab|", &[ctrl('a')])?, "|ab");
+        assert_eq!(after("|ab", &[key(KeyCode::End)])?, "ab|");
+        Ok(())
     }
 
     #[test]
-    fn ctrl_b_and_ctrl_f_move_one_grapheme() {
-        assert_eq!(after("ab|", &[ctrl('b'), ctrl('b'), ctrl('f')]), "a|b");
-        assert_eq!(after("|a", &[ctrl('b')]), "|a");
-        assert_eq!(after("a|", &[ctrl('f')]), "a|");
+    fn ctrl_b_and_ctrl_f_move_one_grapheme() -> anyhow::Result<()> {
+        assert_eq!(after("ab|", &[ctrl('b'), ctrl('b'), ctrl('f')])?, "a|b");
+        assert_eq!(after("|a", &[ctrl('b')])?, "|a");
+        assert_eq!(after("a|", &[ctrl('f')])?, "a|");
+        Ok(())
     }
 
     #[test]
-    fn alt_b_and_alt_f_move_by_word() {
-        assert_eq!(after("one, two|", &[alt('b')]), "one, |two");
-        assert_eq!(after("one, |two", &[alt('b')]), "|one, two");
-        assert_eq!(after("|one, two", &[alt('f')]), "one|, two");
-        assert_eq!(after("one|, two", &[alt('f')]), "one, two|");
+    fn alt_b_and_alt_f_move_by_word() -> anyhow::Result<()> {
+        assert_eq!(after("one, two|", &[alt('b')])?, "one, |two");
+        assert_eq!(after("one, |two", &[alt('b')])?, "|one, two");
+        assert_eq!(after("|one, two", &[alt('f')])?, "one|, two");
+        assert_eq!(after("one|, two", &[alt('f')])?, "one, two|");
         let ctrl_left = KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL);
-        assert_eq!(after("one two|", &[ctrl_left]), "one |two");
+        assert_eq!(after("one two|", &[ctrl_left])?, "one |two");
+        Ok(())
     }
 
     #[test]
-    fn ctrl_w_deletes_to_a_space_and_alt_backspace_to_a_word() {
-        assert_eq!(after("cd a/b.c|", &[ctrl('w')]), "cd |");
+    fn ctrl_w_deletes_to_a_space_and_alt_backspace_to_a_word() -> anyhow::Result<()> {
+        assert_eq!(after("cd a/b.c|", &[ctrl('w')])?, "cd |");
         let alt_backspace = KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT);
-        assert_eq!(after("cd a/b.c|", &[alt_backspace]), "cd a/b.|");
-        assert_eq!(after("ab c |d", &[ctrl('w')]), "ab |d");
+        assert_eq!(after("cd a/b.c|", &[alt_backspace])?, "cd a/b.|");
+        assert_eq!(after("ab c |d", &[ctrl('w')])?, "ab |d");
+        Ok(())
     }
 
     #[test]
-    fn alt_d_and_ctrl_d_delete_forward() {
-        assert_eq!(after("a| bc d", &[alt('d')]), "a| d");
-        assert_eq!(after("a|bc", &[ctrl('d')]), "a|c");
-        assert_eq!(after("ab|", &[ctrl('d')]), "ab|");
+    fn alt_d_and_ctrl_d_delete_forward() -> anyhow::Result<()> {
+        assert_eq!(after("a| bc d", &[alt('d')])?, "a| d");
+        assert_eq!(after("a|bc", &[ctrl('d')])?, "a|c");
+        assert_eq!(after("ab|", &[ctrl('d')])?, "ab|");
+        Ok(())
     }
 
     #[test]
-    fn ctrl_u_and_ctrl_k_delete_to_the_line_ends() {
-        assert_eq!(after("ab\ncd|ef", &[ctrl('u')]), "ab\n|ef");
-        assert_eq!(after("ab\ncd|ef", &[ctrl('k')]), "ab\ncd|");
-        assert_eq!(after("ab\n|cd", &[ctrl('u')]), "ab\n|cd");
-        assert_eq!(after("ab|\ncd", &[ctrl('k')]), "ab|cd");
+    fn ctrl_u_and_ctrl_k_delete_to_the_line_ends() -> anyhow::Result<()> {
+        assert_eq!(after("ab\ncd|ef", &[ctrl('u')])?, "ab\n|ef");
+        assert_eq!(after("ab\ncd|ef", &[ctrl('k')])?, "ab\ncd|");
+        assert_eq!(after("ab\n|cd", &[ctrl('u')])?, "ab\n|cd");
+        assert_eq!(after("ab|\ncd", &[ctrl('k')])?, "ab|cd");
+        Ok(())
     }
 
     #[test]
-    fn ctrl_y_pastes_the_last_run_of_cuts() {
+    fn ctrl_y_pastes_the_last_run_of_cuts() -> anyhow::Result<()> {
         assert_eq!(
-            after("ab cd|", &[ctrl('w'), ctrl('w'), ctrl('y')]),
+            after("ab cd|", &[ctrl('w'), ctrl('w'), ctrl('y')])?,
             "ab cd|"
         );
         assert_eq!(
-            after("a|b\ncd", &[ctrl('k'), ctrl('k'), ctrl('y')]),
+            after("a|b\ncd", &[ctrl('k'), ctrl('k'), ctrl('y')])?,
             "ab\n|cd"
         );
         let left = key(KeyCode::Left);
         assert_eq!(
-            after("ab c|", &[ctrl('w'), left, ctrl('w'), ctrl('y')]),
+            after("ab c|", &[ctrl('w'), left, ctrl('w'), ctrl('y')])?,
             "ab| "
         );
-        assert_eq!(after("ab|", &[ctrl('y')]), "ab|");
+        assert_eq!(after("ab|", &[ctrl('y')])?, "ab|");
+        Ok(())
     }
 
     #[test]
-    fn delete_does_not_change_the_cut_text() {
+    fn delete_does_not_change_the_cut_text() -> anyhow::Result<()> {
         let keys = [ctrl('w'), key(KeyCode::Backspace), ctrl('y'), ctrl('y')];
-        assert_eq!(after("a bc|", &keys), "abcbc|");
+        assert_eq!(after("a bc|", &keys)?, "abcbc|");
+        Ok(())
     }
 
     #[test]
-    fn ctrl_underscore_undoes_a_run_of_typing_then_each_edit() {
+    fn ctrl_underscore_undoes_a_run_of_typing_then_each_edit() -> anyhow::Result<()> {
         let undo = ctrl('_');
-        let mut text_box = at("a|");
+        let mut text_box = at("a|")?;
         for c in "bc".chars() {
             text_box.edit(key(KeyCode::Char(c)));
         }
@@ -456,30 +468,34 @@ mod tests {
             KeyCode::Char('-'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
         );
-        assert_eq!(after("ab|", &[ctrl('w'), ctrl_7]), "ab|");
-        assert_eq!(after("ab|", &[ctrl('u'), ctrl_shift_minus]), "ab|");
+        assert_eq!(after("ab|", &[ctrl('w'), ctrl_7])?, "ab|");
+        assert_eq!(after("ab|", &[ctrl('u'), ctrl_shift_minus])?, "ab|");
+        Ok(())
     }
 
     #[test]
-    fn a_move_ends_a_run_of_typing() {
+    fn a_move_ends_a_run_of_typing() -> anyhow::Result<()> {
         let keys = [
             key(KeyCode::Char('b')),
             key(KeyCode::Left),
             key(KeyCode::Char('c')),
             ctrl('_'),
         ];
-        assert_eq!(after("a|", &keys), "a|b");
+        assert_eq!(after("a|", &keys)?, "a|b");
+        Ok(())
     }
 
     #[test]
-    fn a_delete_that_joins_two_graphemes_moves_to_their_start() {
-        assert_eq!(after("🇫| 🇷🇩", &[key(KeyCode::Delete)]), "|🇫🇷🇩");
-        assert_eq!(after("🇫 |🇷🇩", &[key(KeyCode::Backspace)]), "|🇫🇷🇩");
+    fn a_delete_that_joins_two_graphemes_moves_to_their_start() -> anyhow::Result<()> {
+        assert_eq!(after("🇫| 🇷🇩", &[key(KeyCode::Delete)])?, "|🇫🇷🇩");
+        assert_eq!(after("🇫 |🇷🇩", &[key(KeyCode::Backspace)])?, "|🇫🇷🇩");
+        Ok(())
     }
 
     #[test]
-    fn ctrl_d_and_ctrl_k_do_nothing_in_an_empty_box() {
-        assert_eq!(after("|", &[ctrl('d'), ctrl('k')]), "|");
+    fn ctrl_d_and_ctrl_k_do_nothing_in_an_empty_box() -> anyhow::Result<()> {
+        assert_eq!(after("|", &[ctrl('d'), ctrl('k')])?, "|");
+        Ok(())
     }
 
     #[test]

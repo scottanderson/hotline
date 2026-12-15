@@ -101,6 +101,7 @@ impl View {
 mod tests {
     use std::time::Instant;
 
+    use anyhow::Context;
     use hotline_proto::consts::Access;
     use ratatui::crossterm::event::{
         KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -182,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn enter_cancels_only_a_task_that_can_stop() {
+    fn enter_cancels_only_a_task_that_can_stop() -> anyhow::Result<()> {
         let mut view = view_with_tasks();
         assert_eq!(
             press(&mut view, KeyCode::Enter),
@@ -190,9 +191,13 @@ mod tests {
         );
         let _ = press(&mut view, KeyCode::Down);
         let _ = press(&mut view, KeyCode::Down);
-        assert_eq!(view.selected_task().unwrap().id, TaskId::Request(4));
+        assert_eq!(
+            view.selected_task().context("no task is selected")?.id,
+            TaskId::Request(4)
+        );
         assert!(!shows(&view, "cancel"));
         assert_eq!(press(&mut view, KeyCode::Enter), Action::None);
+        Ok(())
     }
 
     #[test]
@@ -228,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn set_tasks_keeps_the_selected_task() {
+    fn set_tasks_keeps_the_selected_task() -> anyhow::Result<()> {
         let mut view = view_with_tasks();
         let _ = press(&mut view, KeyCode::Down);
         view.set_tasks(vec![
@@ -236,7 +241,11 @@ mod tests {
             row(TaskId::Transfer(1), true),
             row(TaskId::Request(4), false),
         ]);
-        assert_eq!(view.selected_task().unwrap().id, TaskId::Request(4));
+        assert_eq!(
+            view.selected_task().context("no task is selected")?.id,
+            TaskId::Request(4)
+        );
+        Ok(())
     }
 
     fn areas(view: &View) -> ui::Areas {
@@ -244,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_task_selects_it() {
+    fn a_click_on_a_task_selects_it() -> anyhow::Result<()> {
         let mut view = view_with_tasks();
         let areas = areas(&view);
         let mouse = MouseEvent {
@@ -255,7 +264,11 @@ mod tests {
         };
         let _ = view.handle_mouse(mouse, &areas, &[], &[], Instant::now());
         assert_eq!(view.focus, Focus::Tasks);
-        assert_eq!(view.selected_task().unwrap().id, TaskId::Request(4));
+        assert_eq!(
+            view.selected_task().context("no task is selected")?.id,
+            TaskId::Request(4)
+        );
+        Ok(())
     }
 
     #[test]

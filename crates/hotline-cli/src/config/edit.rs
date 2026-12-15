@@ -161,44 +161,50 @@ fn unplaced_table(table: &Table) -> Table {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
-    fn update_keeps_the_comments_and_the_layout_of_each_setting() {
+    fn update_keeps_the_comments_and_the_layout_of_each_setting() -> anyhow::Result<()> {
         let old =
             "# my settings\nname   = 'Alice'  # me\nicon = 128\n\n[bell]\n# quiet\nchat = false\n";
         let new = "name = \"Alice\"\nicon = 128\n\n[bell]\nchat = false\n";
-        assert_eq!(update(old, new).unwrap(), old);
+        assert_eq!(update(old, new).context("the file is not TOML")?, old);
+        Ok(())
     }
 
     #[test]
-    fn update_changes_a_value_and_keeps_the_comment_on_its_line() {
+    fn update_changes_a_value_and_keeps_the_comment_on_its_line() -> anyhow::Result<()> {
         let old = "# my settings\nname = 'Alice'  # me\nicon = 128\n";
         let new = "name = \"Bob\"\nicon = 128\n";
         assert_eq!(
-            update(old, new).unwrap(),
+            update(old, new).context("the file is not TOML")?,
             "# my settings\nname = \"Bob\"  # me\nicon = 128\n"
         );
+        Ok(())
     }
 
     #[test]
-    fn update_adds_and_removes_settings() {
+    fn update_adds_and_removes_settings() -> anyhow::Result<()> {
         let old = "name = \"Alice\"\n\n[bell]\nchat = false\n";
         let new = "icon = 5\n\n[bell]\nchat = false\n\n[keys.pane.files]\ndelete = [\"Delete\"]\n";
         assert_eq!(
-            update(old, new).unwrap(),
+            update(old, new).context("the file is not TOML")?,
             "icon = 5\n\n[bell]\nchat = false\n\n[keys.pane.files]\ndelete = [\"Delete\"]\n"
         );
+        Ok(())
     }
 
     #[test]
-    fn update_keeps_the_comments_of_each_bookmark_that_stays() {
+    fn update_keeps_the_comments_of_each_bookmark_that_stays() -> anyhow::Result<()> {
         let old = "# home\n[[bookmarks]]\nname = \"a\"\naddress = \"a.example\"\n\n# work\n[[bookmarks]]\nname = \"b\"\naddress = \"b.example\"\n\n# play\n[[bookmarks]]\nname = \"c\"\naddress = \"c.example\"\n";
         let new = "[[bookmarks]]\nname = \"a\"\naddress = \"a.example\"\n\n[[bookmarks]]\nname = \"c\"\naddress = \"c.example\"\nlogin = \"alice\"\n\n[[bookmarks]]\nname = \"d\"\naddress = \"d.example\"\n";
         assert_eq!(
-            update(old, new).unwrap(),
+            update(old, new).context("the file is not TOML")?,
             "# home\n[[bookmarks]]\nname = \"a\"\naddress = \"a.example\"\n\n# play\n[[bookmarks]]\nname = \"c\"\naddress = \"c.example\"\nlogin = \"alice\"\n\n[[bookmarks]]\nname = \"d\"\naddress = \"d.example\"\n"
         );
+        Ok(())
     }
 
     #[test]

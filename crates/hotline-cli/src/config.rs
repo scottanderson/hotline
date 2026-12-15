@@ -302,30 +302,31 @@ mod tests {
     }
 
     #[test]
-    fn read_gives_the_defaults_for_a_missing_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = read(&dir.path().join("config.toml")).unwrap();
+    fn read_gives_the_defaults_for_a_missing_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let config = read(&dir.path().join("config.toml"))?;
         assert_eq!(config, Config::default());
+        Ok(())
     }
 
     #[test]
-    fn read_fills_each_missing_setting_with_its_default() {
-        let dir = tempfile::tempdir().unwrap();
+    fn read_fills_each_missing_setting_with_its_default() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
         std::fs::write(
             &file,
             "name = \"Alice\"\n\n[bell]\nchat = true\nroom = false\n",
-        )
-        .unwrap();
-        let config = read(&file).unwrap();
+        )?;
+        let config = read(&file)?;
         assert_eq!(config.name.as_deref(), Some("Alice"));
         assert_eq!(config.bell, (Bell::DEFAULT - Bell::ROOM) | Bell::CHAT);
         assert!(config.queue_transfers);
+        Ok(())
     }
 
     #[test]
-    fn write_makes_the_folder_and_read_gives_the_same_settings() {
-        let dir = tempfile::tempdir().unwrap();
+    fn write_makes_the_folder_and_read_gives_the_same_settings() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("hlc").join("config.toml");
         let config = Config {
             name: Some("Alice".into()),
@@ -338,25 +339,27 @@ mod tests {
             bell: Bell::empty(),
             ..Config::default()
         };
-        write(&file, &config).unwrap();
-        let text = std::fs::read_to_string(&file).unwrap();
+        write(&file, &config)?;
+        let text = std::fs::read_to_string(&file)?;
         assert!(
             text.contains(
                 "automatic_response = true\nautomatic_response_text = \"away\"\nrefuse_pm = true\n"
             ),
             "{text}"
         );
-        assert_eq!(read(&file).unwrap(), config);
+        assert_eq!(read(&file)?, config);
+        Ok(())
     }
 
     #[test]
-    fn write_leaves_out_a_blank_automatic_response_text() {
-        let dir = tempfile::tempdir().unwrap();
+    fn write_leaves_out_a_blank_automatic_response_text() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
-        write(&file, &Config::default()).unwrap();
-        let text = std::fs::read_to_string(&file).unwrap();
+        write(&file, &Config::default())?;
+        let text = std::fs::read_to_string(&file)?;
         assert!(text.contains("automatic_response = false\n"), "{text}");
         assert!(!text.contains("automatic_response_text"), "{text}");
+        Ok(())
     }
 
     #[test]
@@ -370,25 +373,26 @@ mod tests {
     }
 
     #[test]
-    fn write_keeps_the_comments_of_the_user() {
-        let dir = tempfile::tempdir().unwrap();
+    fn write_keeps_the_comments_of_the_user() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
-        std::fs::write(&file, "# my name\nname = \"Alice\"\nicon = 0\n").unwrap();
-        let mut config = read(&file).unwrap();
+        std::fs::write(&file, "# my name\nname = \"Alice\"\nicon = 0\n")?;
+        let mut config = read(&file)?;
         config.icon = 128;
-        write(&file, &config).unwrap();
+        write(&file, &config)?;
 
-        let text = std::fs::read_to_string(&file).unwrap();
+        let text = std::fs::read_to_string(&file)?;
         assert!(
             text.starts_with("# my name\nname = \"Alice\"\nicon = 128\n"),
             "{text}"
         );
-        assert_eq!(read(&file).unwrap(), config);
+        assert_eq!(read(&file)?, config);
+        Ok(())
     }
 
     #[test]
-    fn write_and_read_keep_each_bookmark() {
-        let dir = tempfile::tempdir().unwrap();
+    fn write_and_read_keep_each_bookmark() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
         let config = Config {
             bookmarks: vec![
@@ -408,18 +412,19 @@ mod tests {
             auto_connect: Some("Home".into()),
             ..Config::default()
         };
-        write(&file, &config).unwrap();
-        let text = std::fs::read_to_string(&file).unwrap();
+        write(&file, &config)?;
+        let text = std::fs::read_to_string(&file)?;
         assert!(
             text.contains("[[bookmarks]]\nname = \"Guest\"\naddress = \"example.org\"\n"),
             "{text}"
         );
-        assert_eq!(read(&file).unwrap(), config);
+        assert_eq!(read(&file)?, config);
+        Ok(())
     }
 
     #[test]
-    fn write_leaves_out_the_default_name_of_a_bookmark() {
-        let dir = tempfile::tempdir().unwrap();
+    fn write_leaves_out_the_default_name_of_a_bookmark() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
         let bookmark = Bookmark {
             name: None,
@@ -431,52 +436,51 @@ mod tests {
             bookmarks: vec![bookmark.clone()],
             ..Config::default()
         };
-        write(&file, &config).unwrap();
-        let text = std::fs::read_to_string(&file).unwrap();
+        write(&file, &config)?;
+        let text = std::fs::read_to_string(&file)?;
         assert!(!text.contains("name ="), "{text}");
-        assert_eq!(read(&file).unwrap(), config);
+        assert_eq!(read(&file)?, config);
         assert_eq!(&*bookmark.name(), "alice@example.com");
+        Ok(())
     }
 
     #[test]
-    fn read_gives_the_default_name_to_a_bookmark_with_an_empty_name() {
-        let dir = tempfile::tempdir().unwrap();
+    fn read_gives_the_default_name_to_a_bookmark_with_an_empty_name() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
         std::fs::write(
             &file,
             "[[bookmarks]]\nname = \"\"\naddress = \"example.com\"\nlogin = \"bob\"\n",
-        )
-        .unwrap();
-        assert_eq!(
-            &*read(&file).unwrap().bookmarks[0].name(),
-            "bob@example.com"
-        );
+        )?;
+        assert_eq!(&*read(&file)?.bookmarks[0].name(), "bob@example.com");
+        Ok(())
     }
 
     #[test]
-    fn read_refuses_an_unknown_bookmark_field() {
-        let dir = tempfile::tempdir().unwrap();
+    fn read_refuses_an_unknown_bookmark_field() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
         std::fs::write(
             &file,
             "[[bookmarks]]\nname = \"a\"\naddress = \"b\"\nport = 1\n",
-        )
-        .unwrap();
+        )?;
         assert!(read(&file).is_err());
+        Ok(())
     }
 
     #[cfg(unix)]
     #[test]
-    fn write_lets_only_the_owner_read_the_file() {
+    fn write_lets_only_the_owner_read_the_file() -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
-        std::fs::write(&file, "").unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        write(&file, &Config::default()).unwrap();
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        std::fs::write(&file, "")?;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))?;
+        write(&file, &Config::default())?;
+        let mode = std::fs::metadata(&file)?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        Ok(())
     }
 
     #[test]
@@ -537,22 +541,29 @@ mod tests {
     }
 
     #[test]
-    fn delete_bookmark_removes_only_a_bookmark_that_is_there() {
+    fn delete_bookmark_removes_only_a_bookmark_that_is_there() -> anyhow::Result<()> {
         let mut config = Config {
             bookmarks: vec![bookmark("a", "one"), bookmark("b", "two")],
             auto_connect: Some("b".into()),
             ..Config::default()
         };
         assert_eq!(config.delete_bookmark(2), None);
-        assert_eq!(&*config.delete_bookmark(0).unwrap().name(), "a");
+        assert_eq!(
+            &*config
+                .delete_bookmark(0)
+                .context("no bookmark at this index")?
+                .name(),
+            "a"
+        );
         assert_eq!(config.bookmarks, [bookmark("b", "two")]);
         assert_eq!(config.auto_connect.as_deref(), Some("b"));
         config.delete_bookmark(0);
         assert_eq!(config.auto_connect, None);
+        Ok(())
     }
 
     #[test]
-    fn auto_connect_takes_the_bookmark_that_it_names() {
+    fn auto_connect_takes_the_bookmark_that_it_names() -> anyhow::Result<()> {
         let encoding = hotline_proto::text_encoding::DEFAULT;
         let mut config = Config {
             bookmarks: vec![
@@ -566,11 +577,14 @@ mod tests {
         config.auto_connect = Some("c".into());
         assert!(config.auto_connect(encoding).is_none());
         config.auto_connect = Some("b".into());
-        let target = config.auto_connect(encoding).unwrap();
+        let target = config
+            .auto_connect(encoding)
+            .context("no bookmark connects at start")?;
         assert_eq!(
             (target.address(), target.login, target.password),
             ("two:6000".into(), "alice".into(), "secret".into())
         );
+        Ok(())
     }
 
     #[test]

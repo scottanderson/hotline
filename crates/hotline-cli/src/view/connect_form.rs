@@ -109,6 +109,8 @@ impl ConnectForm {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
@@ -126,12 +128,22 @@ mod tests {
     }
 
     #[test]
-    fn bookmark_takes_the_name_of_the_form() {
+    fn bookmark_takes_the_name_of_the_form() -> anyhow::Result<()> {
         let mut form = ConnectForm::new("example.com", "alice", "");
         form.name = "Home".into();
-        assert_eq!(form.bookmark().unwrap().name.as_deref(), Some("Home"));
+        assert_eq!(
+            form.bookmark()
+                .context("the form has no bookmark")?
+                .name
+                .as_deref(),
+            Some("Home")
+        );
         form.name = "alice@example.com".into();
-        assert_eq!(form.bookmark().unwrap().name, None);
+        assert_eq!(
+            form.bookmark().context("the form has no bookmark")?.name,
+            None
+        );
+        Ok(())
     }
 
     #[test]
@@ -169,7 +181,8 @@ mod tests {
     }
 
     #[test]
-    fn bookmark_follows_the_default_name_of_the_bookmark_that_the_form_edits() {
+    fn bookmark_follows_the_default_name_of_the_bookmark_that_the_form_edits() -> anyhow::Result<()>
+    {
         let old = Bookmark {
             name: Some("alice@example.com".into()),
             address: "example.com".into(),
@@ -180,9 +193,10 @@ mod tests {
         assert_eq!(&*form.name, "");
         assert_eq!(form.edits.as_deref(), Some("alice@example.com"));
         form.login = "bob".into();
-        let bookmark = form.bookmark().unwrap();
+        let bookmark = form.bookmark().context("the form has no bookmark")?;
         assert_eq!(bookmark.name, None);
         assert_eq!(&*bookmark.name(), "bob@example.com");
+        Ok(())
     }
 
     #[test]

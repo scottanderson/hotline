@@ -43,9 +43,9 @@ mod tests {
     use crate::session::test_support;
 
     #[tokio::test]
-    async fn keep_alive_on_an_old_server_fetches_the_user_list() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn keep_alive_on_an_old_server_fetches_the_user_list() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         let before = session.lines.len();
 
@@ -57,5 +57,6 @@ mod tests {
         session.keep_alive(&client).run(&mut session).await;
         assert_eq!(session.users.len(), 1);
         assert_eq!(session.lines.len(), before);
+        Ok(())
     }
 }

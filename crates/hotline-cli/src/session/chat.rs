@@ -212,6 +212,7 @@ impl ClientSession {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::Opcode;
     use hotline_proto::text_encoding::EncodingHandle;
     use hotline_proto::types::{UserFlags, UserNameWithInfo};
@@ -333,32 +334,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn join_chat_adds_the_room_and_leave_chat_removes_it() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (alice, _alice_events) = test_support::join_admin(addr, "alice").await;
-        let (bob, mut bob_events) = test_support::join_admin(addr, "bob").await;
-        let users = alice.get_user_name_list().await.unwrap();
-        let bob_id = users.iter().find(|u| &*u.name == "bob").unwrap().user_id;
+    async fn join_chat_adds_the_room_and_leave_chat_removes_it() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (alice, _alice_events) = test_support::join_admin(addr, "alice").await?;
+        let (bob, mut bob_events) = test_support::join_admin(addr, "bob").await?;
+        let users = alice.get_user_name_list().await?;
+        let bob_id = users
+            .iter()
+            .find(|u| &*u.name == "bob")
+            .context("nothing matches")?
+            .user_id;
 
         let mut alice_session = ClientSession::new("alice", 0, alice.encoding());
         let chat_id = ClientSession::invite_new_chat(&alice, bob_id)
             .run(&mut alice_session)
             .await
-            .unwrap();
+            .context("the request failed")?;
 
-        let invite = test_support::next_request(&mut bob_events, Opcode::InviteToChat).await;
+        let invite = test_support::next_request(&mut bob_events, Opcode::InviteToChat).await?;
         let mut bob_session = ClientSession::new("bob", 0, bob.encoding());
         let _ = bob_session.apply_server_event(&invite);
-        let invite = bob_session.invites.pop_front().unwrap();
+        let invite = bob_session
+            .invites
+            .pop_front()
+            .context("the queue is empty")?;
         assert_eq!(invite.chat_id, chat_id);
 
         ClientSession::join_chat(&bob, chat_id)
             .run(&mut bob_session)
             .await
-            .unwrap();
-        assert_eq!(bob_session.room(chat_id).unwrap().users.len(), 2);
+            .context("the request failed")?;
+        assert_eq!(
+            bob_session
+                .room(chat_id)
+                .context("no room has this ID")?
+                .users
+                .len(),
+            2
+        );
 
         bob_session.leave_chat(&bob, chat_id).await;
         assert!(bob_session.room(chat_id).is_none());
+        Ok(())
     }
 }

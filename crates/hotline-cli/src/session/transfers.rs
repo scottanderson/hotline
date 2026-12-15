@@ -640,23 +640,23 @@ fn lists_partial_upload(files: &[FileNameWithInfo], name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::types::{PARTIAL_CREATOR, PARTIAL_TYPE};
 
     use super::*;
     use crate::session::test_support;
 
     #[test]
-    fn walk_local_lists_each_folder_before_its_items() {
-        let dir = tempfile::tempdir().unwrap();
+    fn walk_local_lists_each_folder_before_its_items() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let root = dir.path();
-        std::fs::create_dir(root.join("Sub")).unwrap();
-        std::fs::write(root.join("a.txt"), b"alpha").unwrap();
-        std::fs::write(root.join("Sub").join("b.txt"), b"be").unwrap();
+        std::fs::create_dir(root.join("Sub"))?;
+        std::fs::write(root.join("a.txt"), b"alpha")?;
+        std::fs::write(root.join("Sub").join("b.txt"), b"be")?;
 
         let items = walk_local(root);
 
-        let items: Vec<_> = items
-            .unwrap()
+        let items: Vec<_> = items?
             .into_iter()
             .map(|item| (item.path.join("/"), item.file.map(|(_, size)| size)))
             .collect();
@@ -668,6 +668,7 @@ mod tests {
                 ("Sub/b.txt".to_string(), Some(2)),
             ]
         );
+        Ok(())
     }
 
     /// A session logged in as admin to a server with `files`, saving
@@ -675,39 +676,41 @@ mod tests {
     async fn file_session(
         files: hotline_server::InMemoryFileProvider,
         dir: &Path,
-    ) -> (ClientSession, HotlineClient) {
+    ) -> anyhow::Result<(ClientSession, HotlineClient)> {
         let providers = hotline_server::Providers {
             files: std::sync::Arc::new(files),
             ..hotline_server::Providers::default()
         };
-        let addr = test_support::start_server(providers).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+        let addr = test_support::start_server(providers).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         session.download_dir = dir.to_path_buf();
         session.access = Access::all();
-        (session, client)
+        Ok((session, client))
     }
 
     /// The line a transfer sends when it ends.
-    async fn transfer_done(lines: &mut tokio::sync::mpsc::UnboundedReceiver<TransferLine>) -> Line {
+    async fn transfer_done(
+        lines: &mut tokio::sync::mpsc::UnboundedReceiver<TransferLine>,
+    ) -> anyhow::Result<Line> {
         loop {
             let line = tokio::time::timeout(test_support::WAIT, lines.recv())
                 .await
-                .expect("transfer ends")
-                .expect("channel open");
+                .context("the transfer did not end")?
+                .context("the channel closed")?;
             if let TransferLine::Ended(line) = line {
-                return line;
+                return Ok(line);
             }
         }
     }
 
     #[tokio::test]
-    async fn download_file_asks_before_it_resumes_a_partial_download() {
+    async fn download_file_asks_before_it_resumes_a_partial_download() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hello world");
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt.hpf"), b"hello ").unwrap();
-        let (mut session, client) = file_session(files, dir.path()).await;
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("a.txt.hpf"), b"hello ")?;
+        let (mut session, client) = file_session(files, dir.path()).await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
@@ -727,22 +730,20 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(conflict, None);
-        let line = transfer_done(&mut rx).await;
+        let line = transfer_done(&mut rx).await?;
         assert_eq!(line.kind, LineKind::System, "{}", line.text);
-        assert_eq!(
-            std::fs::read(dir.path().join("a.txt")).unwrap(),
-            b"hello world"
-        );
+        assert_eq!(std::fs::read(dir.path().join("a.txt"))?, b"hello world");
         assert!(!dir.path().join("a.txt.hpf").exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn download_file_asks_for_a_new_name_when_the_file_is_there() {
+    async fn download_file_asks_for_a_new_name_when_the_file_is_there() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"new");
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt"), b"old").unwrap();
-        let (mut session, client) = file_session(files, dir.path()).await;
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("a.txt"), b"old")?;
+        let (mut session, client) = file_session(files, dir.path()).await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
@@ -756,24 +757,26 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(conflict, None);
-        transfer_done(&mut rx).await;
-        assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"old");
-        assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"new");
+        transfer_done(&mut rx).await?;
+        assert_eq!(std::fs::read(dir.path().join("a.txt"))?, b"old");
+        assert_eq!(std::fs::read(dir.path().join("b.txt"))?, b"new");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn download_folder_resume_skips_whole_files_and_continues_partial_ones() {
+    async fn download_folder_resume_skips_whole_files_and_continues_partial_ones()
+    -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
         let games = HlPath::new(["Games"]);
         files.seed(&games, "a.txt", *b"aaaa");
         files.seed(&games, "b.txt", *b"bbbb");
         files.seed(&games, "c.txt", *b"cccc");
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let root = dir.path().join("Games");
-        std::fs::create_dir(&root).unwrap();
-        std::fs::write(root.join("a.txt"), b"old").unwrap();
-        std::fs::write(root.join("b.txt.hpf"), b"bb").unwrap();
-        let (mut session, client) = file_session(files, dir.path()).await;
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("a.txt"), b"old")?;
+        std::fs::write(root.join("b.txt.hpf"), b"bb")?;
+        let (mut session, client) = file_session(files, dir.path()).await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
@@ -792,21 +795,22 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(conflict, None);
-        let line = transfer_done(&mut rx).await;
+        let line = transfer_done(&mut rx).await?;
         assert_eq!(line.kind, LineKind::System, "{}", line.text);
-        assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"old");
-        assert_eq!(std::fs::read(root.join("b.txt")).unwrap(), b"bbbb");
-        assert_eq!(std::fs::read(root.join("c.txt")).unwrap(), b"cccc");
+        assert_eq!(std::fs::read(root.join("a.txt"))?, b"old");
+        assert_eq!(std::fs::read(root.join("b.txt"))?, b"bbbb");
+        assert_eq!(std::fs::read(root.join("c.txt"))?, b"cccc");
         assert!(!root.join("b.txt.hpf").exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn upload_needs_the_privilege_for_a_file_or_a_folder() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn upload_needs_the_privilege_for_a_file_or_a_folder() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let local = dir.path().join("a.txt");
-        std::fs::write(&local, b"hello").unwrap();
+        std::fs::write(&local, b"hello")?;
         let files = hotline_server::InMemoryFileProvider::default();
-        let (mut session, client) = file_session(files, dir.path()).await;
+        let (mut session, client) = file_session(files, dir.path()).await?;
         session.server_version = Some(190);
         session.access = Access::UPLOAD_FOLDER;
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -819,7 +823,7 @@ mod tests {
             None
         );
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "You are not allowed to upload files."
         );
         session.access = Access::UPLOAD_FILE;
@@ -831,20 +835,21 @@ mod tests {
             None
         );
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "You are not allowed to upload folders."
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn upload_asks_before_it_resumes_a_listed_partial_upload() {
+    async fn upload_asks_before_it_resumes_a_listed_partial_upload() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
         let uploads = HlPath::new(["Uploads"]);
         files.seed(&uploads, "a.txt.hpf", *b"hel");
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let local = dir.path().join("a.txt");
-        std::fs::write(&local, b"hello").unwrap();
-        let (mut session, client) = file_session(files, dir.path()).await;
+        std::fs::write(&local, b"hello")?;
+        let (mut session, client) = file_session(files, dir.path()).await?;
         ClientSession::get_file_name_list(&client, uploads.clone())
             .run(&mut session)
             .await;
@@ -861,13 +866,14 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(conflict, None);
-        let line = transfer_done(&mut rx).await;
+        let line = transfer_done(&mut rx).await?;
         assert_eq!(line.kind, LineKind::System, "{}", line.text);
 
-        let download = client.download_file(&uploads, "a.txt", 0).await.unwrap();
+        let download = client.download_file(&uploads, "a.txt", 0).await?;
         let mut data = Vec::new();
-        download.receive(&mut data).await.unwrap();
+        download.receive(&mut data).await?;
         assert_eq!(data, b"hello");
+        Ok(())
     }
 
     fn listed(name: &str, file_type: [u8; 4], creator: [u8; 4]) -> FileNameWithInfo {

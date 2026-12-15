@@ -94,6 +94,8 @@ impl OptionsForm {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
@@ -110,16 +112,29 @@ mod tests {
     }
 
     #[test]
-    fn info_gives_the_default_for_an_empty_automatic_response_that_is_on() {
+    fn info_gives_the_default_for_an_empty_automatic_response_that_is_on() -> anyhow::Result<()> {
         let mut form = OptionsForm::edit(&ClientUserInfo::default(), true);
-        assert_eq!(form.info().unwrap().automatic_response, "".into());
+        assert_eq!(
+            form.info()
+                .context("the form has no info")?
+                .automatic_response,
+            "".into()
+        );
         form.options = UserChangeOptions::AUTOMATIC_RESPONSE;
         assert_eq!(
-            form.info().unwrap().automatic_response,
+            form.info()
+                .context("the form has no info")?
+                .automatic_response,
             DEFAULT_AUTOMATIC_RESPONSE.into()
         );
         form.automatic_response.insert('x');
-        assert_eq!(form.info().unwrap().automatic_response, "x".into());
+        assert_eq!(
+            form.info()
+                .context("the form has no info")?
+                .automatic_response,
+            "x".into()
+        );
+        Ok(())
     }
 
     #[test]

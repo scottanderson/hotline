@@ -173,26 +173,27 @@ mod tests {
         accounts.iter().map(|a| &*a.login).collect()
     }
 
-    async fn session(version: u16) -> (ClientSession, HotlineClient) {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn session(version: u16) -> anyhow::Result<(ClientSession, HotlineClient)> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         session.server_version = Some(version);
         session.access = Access::all();
-        (session, client)
+        Ok((session, client))
     }
 
     #[tokio::test]
-    async fn list_accounts_lists_none_without_open_user() {
-        let (mut session, client) = session(190).await;
+    async fn list_accounts_lists_none_without_open_user() -> anyhow::Result<()> {
+        let (mut session, client) = session(190).await?;
         session.access = Access::CREATE_USER;
         session.list_accounts(&client).run(&mut session).await;
         assert_eq!(session.accounts, Some(Vec::new()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_new_server_lists_saves_and_deletes_in_bulk() {
-        let (mut session, client) = session(184).await;
+    async fn a_new_server_lists_saves_and_deletes_in_bulk() -> anyhow::Result<()> {
+        let (mut session, client) = session(184).await?;
         session.list_accounts(&client).run(&mut session).await;
         assert_eq!(logins(&session), ["admin", "guest"]);
 
@@ -211,11 +212,12 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin", "guest"]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_old_server_opens_saves_and_deletes_one_account() {
-        let (mut session, client) = session(151).await;
+    async fn an_old_server_opens_saves_and_deletes_one_account() -> anyhow::Result<()> {
+        let (mut session, client) = session(151).await?;
         session.list_accounts(&client).run(&mut session).await;
         assert_eq!(logins(&session), Vec::<&str>::new());
 
@@ -241,5 +243,6 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin"]);
+        Ok(())
     }
 }

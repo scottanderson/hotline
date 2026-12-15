@@ -480,6 +480,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for Counted<R> {
 mod tests {
     use std::time::Duration;
 
+    use anyhow::Context;
     use hotline_proto::types::HlPath;
     use hotline_server::{InMemoryFileProvider, Providers, ServerConfig};
 
@@ -488,9 +489,15 @@ mod tests {
     use crate::transfer::Start;
 
     /// Start the clock of `progress` two seconds ago.
-    fn start_two_seconds_ago(progress: &Progress) {
-        let start = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
-        progress.started.set((start, 0)).unwrap();
+    fn start_two_seconds_ago(progress: &Progress) -> anyhow::Result<()> {
+        let start = Instant::now()
+            .checked_sub(Duration::from_secs(2))
+            .context("the clock is too early")?;
+        progress
+            .started
+            .set((start, 0))
+            .map_err(|_| anyhow::anyhow!("the clock had started"))?;
+        Ok(())
     }
 
     /// Track a transfer that never ends.
@@ -502,7 +509,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_transfer_takes_a_queued_download_out_of_the_queue() {
+    async fn cancel_transfer_takes_a_queued_download_out_of_the_queue() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"a");
         let providers = Providers {
@@ -513,16 +520,16 @@ mod tests {
             max_downloads_per_client: 1,
             ..ServerConfig::default()
         };
-        let addr = test_support::start_server_config(config, providers).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
-        let dir = tempfile::tempdir().unwrap();
+        let addr = test_support::start_server_config(config, providers).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
+        let dir = tempfile::tempdir()?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         session.download_dir = dir.path().to_path_buf();
         session.server_version = Some(190);
         let root = HlPath::default();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
-        let _first = client.download_file(&root, "a.txt", 0).await.unwrap();
+        let _first = client.download_file(&root, "a.txt", 0).await?;
         let _ = session
             .download_file(&client, "a.txt", "b.txt", Start::Ask, &tx)
             .run(&mut session)
@@ -533,8 +540,7 @@ mod tests {
                 tokio::task::yield_now().await;
             }
         })
-        .await
-        .unwrap();
+        .await?;
         let running = session.running_transfers();
         assert_eq!(running.len(), 1);
         assert_eq!(
@@ -545,18 +551,19 @@ mod tests {
 
         session.cancel_transfer(&client, 1).run(&mut session).await;
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "cancelled the download of a.txt"
         );
         assert!(dir.path().join("b.txt.hpf").exists());
-        let next = client.download_file(&root, "a.txt", 0).await.unwrap();
+        let next = client.download_file(&root, "a.txt", 0).await?;
         assert_eq!(next.waiting_count, 1);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn cancel_transfer_stops_an_upload_and_starts_the_next() {
-        let addr = test_support::start_server(Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn cancel_transfer_stops_an_upload_and_starts_the_next() -> anyhow::Result<()> {
+        let addr = test_support::start_server(Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         let task = track(&mut session, Kind::Upload, Arc::default());
         let _ = track(&mut session, Kind::Upload, Arc::default());
@@ -564,12 +571,13 @@ mod tests {
 
         session.cancel_transfer(&client, 1).run(&mut session).await;
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "cancelled the upload of f"
         );
         tokio::task::yield_now().await;
         assert!(task.is_finished());
         assert!(!session.running_transfers()[0].queued);
+        Ok(())
     }
 
     #[tokio::test]
@@ -635,12 +643,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn running_transfers_counts_the_items_of_a_folder() {
+    async fn running_transfers_counts_the_items_of_a_folder() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, Default::default());
         let progress = Arc::new(Progress::default());
         progress.set_item_count(2);
         progress.set_size(0, 4096);
-        start_two_seconds_ago(&progress);
+        start_two_seconds_ago(&progress)?;
         progress.count(2048);
         progress.add_item();
         let _ = track(&mut session, Kind::UploadFolder, progress);
@@ -654,6 +662,7 @@ mod tests {
                 ratio: Some(0.5),
             }]
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -707,13 +716,17 @@ mod tests {
     }
 
     #[test]
-    fn stats_give_the_rate_and_the_time_left() {
+    fn stats_give_the_rate_and_the_time_left() -> anyhow::Result<()> {
         let progress = Progress::default();
         progress.set_size(1024, 10 * 1024);
         progress.count(2048);
-        let (start, _) = *progress.started.get().unwrap();
+        let (start, _) = *progress.started.get().context("no value is set")?;
         let later = start + Duration::from_secs(2);
-        assert_eq!(progress.stats(later).unwrap(), "1K/sec 3K/10K 0:07");
+        assert_eq!(
+            progress.stats(later).context("no stats")?,
+            "1K/sec 3K/10K 0:07"
+        );
+        Ok(())
     }
 
     #[test]

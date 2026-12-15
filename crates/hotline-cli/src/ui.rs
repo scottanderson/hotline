@@ -1290,18 +1290,16 @@ mod tests {
         assert_eq!(account_circle(Access::READ_CHAT), "🟡");
     }
 
-    fn draw_to_text(modal: &Modal) -> String {
+    fn draw_to_text(modal: &Modal) -> anyhow::Result<String> {
         let backend = ratatui::backend::TestBackend::new(70, 10);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))?;
         let buffer = terminal.backend().buffer();
-        buffer.content.iter().map(|cell| cell.symbol()).collect()
+        Ok(buffer.content.iter().map(|cell| cell.symbol()).collect())
     }
 
     /// The right border of the task list after a draw of `count` tasks.
-    fn task_box_right_border(count: u64) -> String {
+    fn task_box_right_border(count: u64) -> anyhow::Result<String> {
         let mut view = View::default();
         let rows = (1..=count).map(|id| TaskRow {
             id: TaskId::Request(id),
@@ -1312,26 +1310,25 @@ mod tests {
         });
         view.set_tasks(rows.collect());
         let backend = ratatui::backend::TestBackend::new(20, 7);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| {
-                draw_tasks(frame, frame.area(), &mut view);
-                draw_task_scrollbar(frame, frame.area(), &view);
-            })
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| {
+            draw_tasks(frame, frame.area(), &mut view);
+            draw_task_scrollbar(frame, frame.area(), &view);
+        })?;
         let buffer = terminal.backend().buffer();
-        (1..6).map(|y| buffer[(19, y)].symbol()).collect()
+        Ok((1..6).map(|y| buffer[(19, y)].symbol()).collect())
     }
 
     #[test]
-    fn draw_task_scrollbar_shows_only_while_the_rows_do_not_fit() {
-        assert_eq!(task_box_right_border(5), "│││││");
-        assert_ne!(task_box_right_border(8), "│││││");
-        assert!(task_box_right_border(8).starts_with('█'));
+    fn draw_task_scrollbar_shows_only_while_the_rows_do_not_fit() -> anyhow::Result<()> {
+        assert_eq!(task_box_right_border(5)?, "│││││");
+        assert_ne!(task_box_right_border(8)?, "│││││");
+        assert!(task_box_right_border(8)?.starts_with('█'));
+        Ok(())
     }
 
     #[test]
-    fn draw_tasks_puts_a_gauge_under_a_task_of_known_size() {
+    fn draw_tasks_puts_a_gauge_under_a_task_of_known_size() -> anyhow::Result<()> {
         let mut view = View::default();
         view.set_tasks(vec![
             TaskRow {
@@ -1350,10 +1347,8 @@ mod tests {
             },
         ]);
         let backend = ratatui::backend::TestBackend::new(14, 5);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_tasks(frame, frame.area(), &mut view))
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| draw_tasks(frame, frame.area(), &mut view))?;
         let row = |y: u16| -> String {
             (1..13)
                 .map(|x| terminal.backend().buffer()[(x, y)].symbol().to_string())
@@ -1362,73 +1357,71 @@ mod tests {
         assert_eq!(row(1).trim_end(), "up");
         assert_eq!(row(2).trim_end(), "███▋");
         assert_eq!(row(3).trim_end(), "list");
+        Ok(())
     }
 
     #[test]
-    fn draw_text_box_puts_the_cursor_after_a_wide_character() {
+    fn draw_text_box_puts_the_cursor_after_a_wide_character() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(20, 3);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| {
-                let text = TextBox::from("\u{4f60}a");
-                draw_text_box(frame, frame.area(), Block::bordered(), &text, true);
-            })
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| {
+            let text = TextBox::from("\u{4f60}a");
+            draw_text_box(frame, frame.area(), Block::bordered(), &text, true);
+        })?;
         terminal.backend_mut().assert_cursor_position((4, 1));
+        Ok(())
     }
 
     #[test]
-    fn draw_text_box_puts_the_cursor_inside_the_text() {
+    fn draw_text_box_puts_the_cursor_inside_the_text() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(20, 4);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
         let mut text = TextBox::from("ab\ncd");
         for _ in 0..4 {
             text.edit(ratatui::crossterm::event::KeyCode::Left.into());
         }
         terminal
-            .draw(|frame| draw_text_box(frame, frame.area(), Block::bordered(), &text, true))
-            .unwrap();
+            .draw(|frame| draw_text_box(frame, frame.area(), Block::bordered(), &text, true))?;
         terminal.backend_mut().assert_cursor_position((2, 1));
+        Ok(())
     }
 
     #[test]
-    fn draw_text_box_scrolls_a_long_line_to_the_cursor() {
+    fn draw_text_box_scrolls_a_long_line_to_the_cursor() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(6, 3);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
         let text = TextBox::from("abcdefgh");
         terminal
-            .draw(|frame| draw_text_box(frame, frame.area(), Block::bordered(), &text, true))
-            .unwrap();
+            .draw(|frame| draw_text_box(frame, frame.area(), Block::bordered(), &text, true))?;
         terminal.backend_mut().assert_cursor_position((4, 1));
         let row: String = (1..5)
             .map(|x| terminal.backend().buffer()[(x, 1)].symbol().to_string())
             .collect();
         assert_eq!(row, "fgh ");
+        Ok(())
     }
 
     #[test]
-    fn draw_text_box_scrolls_back_to_a_cursor_at_the_start() {
+    fn draw_text_box_scrolls_back_to_a_cursor_at_the_start() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(6, 3);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
         let mut text = TextBox::from("abcdefgh");
         assert!(text.edit(ratatui::crossterm::event::KeyCode::Home.into()));
         terminal
-            .draw(|frame| draw_text_box(frame, frame.area(), Block::bordered(), &text, true))
-            .unwrap();
+            .draw(|frame| draw_text_box(frame, frame.area(), Block::bordered(), &text, true))?;
         terminal.backend_mut().assert_cursor_position((1, 1));
         let row: String = (1..5)
             .map(|x| terminal.backend().buffer()[(x, 1)].symbol().to_string())
             .collect();
         assert_eq!(row, "abcd");
+        Ok(())
     }
 
     /// The text and the gray text of `modal`, drawn on an 80 by 24 screen.
-    fn draw_gray(modal: &Modal) -> (String, String) {
+    fn draw_gray(modal: &Modal) -> anyhow::Result<(String, String)> {
         let backend = ratatui::backend::TestBackend::new(80, 24);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| draw_modal(frame, frame.area(), modal, Access::all()))?;
         let cells = &terminal.backend().buffer().content;
         let text = cells.iter().map(|cell| cell.symbol()).collect();
         let gray = cells
@@ -1436,57 +1429,58 @@ mod tests {
             .filter(|cell| cell.fg == Color::DarkGray)
             .map(|cell| cell.symbol())
             .collect();
-        (text, gray)
+        Ok((text, gray))
     }
 
     #[test]
-    fn connect_form_rows_show_a_gray_hint_in_an_empty_row() {
-        let (_, gray) = draw_gray(&Modal::Connect(ConnectForm::new("", "", "")));
+    fn connect_form_rows_show_a_gray_hint_in_an_empty_row() -> anyhow::Result<()> {
+        let (_, gray) = draw_gray(&Modal::Connect(ConnectForm::new("", "", "")))?;
         assert_eq!(gray, "host:portguest");
-        let (text, gray) = draw_gray(&Modal::Connect(ConnectForm::new("a", "bob", "")));
+        let (text, gray) = draw_gray(&Modal::Connect(ConnectForm::new("a", "bob", "")))?;
         assert_eq!(gray, "");
         assert!(text.contains("bob"), "{text}");
+        Ok(())
     }
 
     #[test]
-    fn bookmark_name_shows_the_default_name_in_gray_when_empty() {
+    fn bookmark_name_shows_the_default_name_in_gray_when_empty() -> anyhow::Result<()> {
         let form = ConnectForm::new("example.com:6000", "bob", "");
         let modal = Modal::BookmarkName {
             form: form.clone(),
             input: "".into(),
         };
-        assert_eq!(draw_gray(&modal).1, "bob@example.com:6000");
+        assert_eq!(draw_gray(&modal)?.1, "bob@example.com:6000");
         let modal = Modal::BookmarkName {
             form,
             input: "Home".into(),
         };
-        let (text, gray) = draw_gray(&modal);
+        let (text, gray) = draw_gray(&modal)?;
         assert_eq!(gray, "");
         assert!(text.contains("Home"), "{text}");
+        Ok(())
     }
 
     #[test]
-    fn draw_modal_puts_the_cursor_in_the_selected_form_row() {
+    fn draw_modal_puts_the_cursor_in_the_selected_form_row() -> anyhow::Result<()> {
         let mut form = AccountForm::blank();
         form.row = 1;
         form.login = "bob".into();
         let backend = ratatui::backend::TestBackend::new(70, 60);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
         let modal = Modal::Account(form);
         let mut area = Rect::default();
-        terminal
-            .draw(|frame| {
-                draw_modal(frame, frame.area(), &modal, Access::all());
-                let rows = list_height(AccountForm::rows());
-                area = frame
-                    .area()
-                    .centered(Constraint::Length(50), Constraint::Length(rows));
-            })
-            .unwrap();
+        terminal.draw(|frame| {
+            draw_modal(frame, frame.area(), &modal, Access::all());
+            let rows = list_height(AccountForm::rows());
+            area = frame
+                .area()
+                .centered(Constraint::Length(50), Constraint::Length(rows));
+        })?;
         let x = area.x + 1 + to_u16(FORM_LABEL) + 3;
         terminal
             .backend_mut()
             .assert_cursor_position((x, area.y + 2));
+        Ok(())
     }
 
     #[test]
@@ -1514,72 +1508,68 @@ mod tests {
     }
 
     #[test]
-    fn draw_messages_shows_the_newest_line_under_a_wrapped_one() {
+    fn draw_messages_shows_the_newest_line_under_a_wrapped_one() -> anyhow::Result<()> {
         let lines = [
             Line::new("old", LineKind::Chat),
             Line::new("x".repeat(25), LineKind::Chat),
             Line::new("new", LineKind::Chat),
         ];
         let backend = ratatui::backend::TestBackend::new(12, 5);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_messages(frame, frame.area(), &lines, ""))
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| draw_messages(frame, frame.area(), &lines, ""))?;
         let buffer = terminal.backend().buffer();
         let row = |y| (1..11).map(|x| buffer[(x, y)].symbol()).collect::<String>();
         assert_eq!(
             [row(1), row(2), row(3)],
             ["xxxxxxxxxx", "xxxxx     ", "new       "]
         );
+        Ok(())
     }
 
     #[test]
-    fn draw_text_modal_grows_to_fit_each_wrapped_row() {
+    fn draw_text_modal_grows_to_fit_each_wrapped_row() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(12, 8);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
         let text = "aaaa bbbb cccc".to_string();
-        terminal
-            .draw(|frame| draw_text_modal(frame, frame.area(), 6, String::new(), text))
-            .unwrap();
+        terminal.draw(|frame| draw_text_modal(frame, frame.area(), 6, String::new(), text))?;
         let buffer = terminal.backend().buffer();
         let column = (0..8).map(|y| buffer[(4, y)].symbol()).collect::<String>();
         assert_eq!(column, "  ─abc─ ");
+        Ok(())
     }
 
     #[test]
-    fn draw_tabs_marks_the_chat_tab_for_a_changed_room() {
+    fn draw_tabs_marks_the_chat_tab_for_a_changed_room() -> anyhow::Result<()> {
         let mut view = View::default();
         (view.tab, view.access) = (Tab::News, Access::all());
         view.tabs.push((Tab::Room(7), "Chat 7".to_string()));
         view.updated.insert(Tab::Room(7));
         let backend = ratatui::backend::TestBackend::new(40, 1);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_tabs(frame, frame.area(), &view, view.bar_tabs(), true))
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| draw_tabs(frame, frame.area(), &view, view.bar_tabs(), true))?;
         let chat = &terminal.backend().buffer().content[1];
         assert_eq!((chat.symbol(), chat.fg), ("C", Color::Yellow));
+        Ok(())
     }
 
     #[test]
-    fn draw_agreement_shows_each_line() {
+    fn draw_agreement_shows_each_line() -> anyhow::Result<()> {
         let backend = ratatui::backend::TestBackend::new(20, 8);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_agreement(frame, "one\rtwo"))
-            .unwrap();
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| draw_agreement(frame, "one\rtwo"))?;
         let buffer = terminal.backend().buffer();
         let row = |y| (1..4).map(|x| buffer[(x, y)].symbol()).collect::<String>();
         assert_eq!((row(1), row(2)), ("one".into(), "two".into()));
+        Ok(())
     }
 
     #[test]
-    fn draw_modal_shows_the_title_and_the_text() {
+    fn draw_modal_shows_the_title_and_the_text() -> anyhow::Result<()> {
         let modal = Modal::DeleteNews {
             target: NewsTarget::Folder(0),
             name: "Old news".into(),
         };
-        let text = draw_to_text(&modal);
+        let text = draw_to_text(&modal)?;
         assert!(text.contains("delete?"));
         assert!(text.contains("Delete Old news?"));
 
@@ -1593,32 +1583,33 @@ mod tests {
             auto_connect: Some("alice@example.com".into()),
             ..Config::default()
         };
-        let text = draw_to_text(&Modal::bookmarks(&config, 0));
+        let text = draw_to_text(&Modal::bookmarks(&config, 0))?;
         assert!(text.contains("* alice@example.com"));
-        let text = draw_to_text(&Modal::bookmarks(&Config::default(), 0));
+        let text = draw_to_text(&Modal::bookmarks(&Config::default(), 0))?;
         assert!(text.contains("No bookmarks."));
         let Modal::Bookmarks { rows, selected } = Modal::bookmarks(&config, 0) else {
             panic!("no bookmarks");
         };
-        let text = draw_to_text(&Modal::DeleteBookmark { rows, selected });
+        let text = draw_to_text(&Modal::DeleteBookmark { rows, selected })?;
         assert!(text.contains("Delete the bookmark alice@example.com?"));
 
         let reason = Disconnect::Message("back soon".into());
-        let text = draw_to_text(&Modal::Disconnected(reason));
+        let text = draw_to_text(&Modal::Disconnected(reason))?;
         assert!(text.contains("Disconnected"));
         assert!(text.contains("You have been disconnected:"));
         assert!(text.contains("back soon"));
 
-        let text = draw_to_text(&Modal::Disconnected(Disconnect::Closed));
+        let text = draw_to_text(&Modal::Disconnected(Disconnect::Closed))?;
         assert!(text.contains("Connection Closed"));
         assert!(text.contains("The connection with the server has been closed."));
         assert!(text.contains("connecting later."));
 
         let text = draw_to_text(&Modal::Broadcast {
             input: "hello".into(),
-        });
+        })?;
         assert!(text.contains("broadcast to every user"));
         assert!(text.contains("hello"));
+        Ok(())
     }
 
     #[test]

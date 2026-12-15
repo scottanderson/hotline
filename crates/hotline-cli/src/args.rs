@@ -90,6 +90,8 @@ impl Args {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
@@ -103,20 +105,25 @@ mod tests {
     }
 
     #[test]
-    fn target_takes_the_host_and_its_login() {
+    fn target_takes_the_host_and_its_login() -> anyhow::Result<()> {
         let args = Args::parse_from(["hlc", "--host", "example.com", "--login", "alice"]);
-        let target = args.target(&Config::default()).unwrap();
+        let target = args
+            .target(&Config::default())
+            .context("the arguments give no target")?;
         assert_eq!(
             (target.address(), target.login.as_str()),
             ("example.com:5500".into(), "alice")
         );
         let args = Args::parse_from(["hlc", "--host", "example.com", "--port", "6000"]);
-        let target = args.target(&Config::default()).unwrap();
+        let target = args
+            .target(&Config::default())
+            .context("the arguments give no target")?;
         assert_eq!(target.address(), "example.com:6000");
+        Ok(())
     }
 
     #[test]
-    fn target_without_a_host_takes_the_bookmark_that_connects_at_the_start() {
+    fn target_without_a_host_takes_the_bookmark_that_connects_at_the_start() -> anyhow::Result<()> {
         let args = Args::parse_from(["hlc"]);
         let mut config = Config::default();
         assert!(args.target(&config).is_none());
@@ -128,11 +135,14 @@ mod tests {
         });
         assert!(args.target(&config).is_none());
         config.auto_connect = Some("a".into());
-        let target = args.target(&config).unwrap();
+        let target = args
+            .target(&config)
+            .context("the arguments give no target")?;
         assert_eq!(
             (target.address(), target.login.as_str()),
             ("example.org:5500".into(), "bob")
         );
+        Ok(())
     }
 
     #[test]

@@ -550,6 +550,7 @@ impl ClientSession {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::text_encoding::EncodingHandle;
     use hotline_proto::types::HlPath;
 
@@ -663,9 +664,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_session_browses_posts_and_reads_threaded_news() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn a_session_browses_posts_and_reads_threaded_news() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
 
         session
@@ -693,7 +694,7 @@ mod tests {
             .run(&mut session)
             .await;
         session.preview_article(&client, 0).run(&mut session).await;
-        let article = session.news_preview.clone().unwrap();
+        let article = session.news_preview.clone().context("no value is set")?;
         assert_eq!(&*article.title, "Hello");
         assert_eq!(article.text, "line one\rline two");
 
@@ -721,12 +722,13 @@ mod tests {
             .await;
         assert_eq!(names(&session), Vec::<String>::new());
         assert_eq!(session.news_category, None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_news_item_of_the_open_bundle_leaves_a_row_to_select() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn delete_news_item_of_the_open_bundle_leaves_a_row_to_select() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
 
         session
@@ -739,14 +741,14 @@ mod tests {
             .await;
         let row = |session: &ClientSession, name: &str| {
             let folders = session.news_folders.as_deref().unwrap_or_default();
-            folders.iter().position(|node| node.name() == name).unwrap()
+            folders.iter().position(|node| node.name() == name)
         };
-        let top = row(&session, "Top");
+        let top = row(&session, "Top").context("no Top row")?;
         session
             .new_news_item(&client, Some(top), "General", NewsFolder::Category)
             .run(&mut session)
             .await;
-        let general = row(&session, "General");
+        let general = row(&session, "General").context("no General row")?;
         session
             .highlight_news_folder(&client, general)
             .run(&mut session)
@@ -765,12 +767,13 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_news_item_at_the_root_closes_the_open_category() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn new_news_item_at_the_root_closes_the_open_category() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
 
         session
@@ -794,5 +797,6 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
+        Ok(())
     }
 }

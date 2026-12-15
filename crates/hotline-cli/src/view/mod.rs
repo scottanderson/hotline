@@ -1731,6 +1731,7 @@ fn join_key(keys: &mut String, next: &str) {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_client::{ClientUserInfo, Password, UserAccount};
     use hotline_proto::types::{HlDate, UserChangeOptions, UserFlags};
 
@@ -2453,17 +2454,18 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_news_tab_fetches_the_news() {
+    fn a_click_on_the_news_tab_fetches_the_news() -> anyhow::Result<()> {
         let mut view = granted();
         let tabs = areas().tabs;
         let x = (tabs.x..tabs.right())
             .find(|&x| ui::tab_at(tabs, x, tabs.y, &view.tabs) == Some(Tab::News))
-            .unwrap();
+            .context("nothing matches")?;
         let left = click(MouseEventKind::Down(MouseButton::Left), x, tabs.y);
         assert_eq!(
             view.handle_mouse(left, &areas(), &users(), &files(), Instant::now()),
             Action::GetMsgs
         );
+        Ok(())
     }
 
     /// A view with every privilege.
@@ -2746,9 +2748,9 @@ mod tests {
     }
 
     #[test]
-    fn chat_enter_needs_send_chat() {
+    fn chat_enter_needs_send_chat() -> anyhow::Result<()> {
         let mut view = View::default();
-        *view.input_mut().unwrap() = "hi".into();
+        *view.input_mut().context("no input box is open")? = "hi".into();
         assert_eq!(hint_enabled(&view, "Enter", "send"), Some(false));
         assert_eq!(
             view.handle_key(key(KeyCode::Enter), &users(), &files()),
@@ -2759,6 +2761,7 @@ mod tests {
             view.handle_key(key(KeyCode::Enter), &users(), &files()),
             Action::SendChat("hi".into())
         );
+        Ok(())
     }
 
     #[test]
@@ -3037,7 +3040,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_room_row_shows_its_room() {
+    fn a_click_on_the_room_row_shows_its_room() -> anyhow::Result<()> {
         let mut view = view_with_rooms();
         let areas = ui::areas(
             Rect::new(0, 0, 80, 24),
@@ -3049,10 +3052,11 @@ mod tests {
         let row = areas.sub_row;
         let x = (row.x..row.right())
             .find(|&x| ui::tab_at(row, x, row.y, &view.sub_row()) == Some(Tab::Room(7)))
-            .unwrap();
+            .context("nothing matches")?;
         let left = click(MouseEventKind::Down(MouseButton::Left), x, row.y);
         let _ = view.handle_mouse(left, &areas, &users(), &files(), Instant::now());
         assert_eq!(view.tab, Tab::Room(7));
+        Ok(())
     }
 
     #[test]
@@ -3461,7 +3465,7 @@ mod tests {
     }
 
     #[test]
-    fn connect_form_asks_for_the_name_then_saves_a_bookmark_and_stays_open() {
+    fn connect_form_asks_for_the_name_then_saves_a_bookmark_and_stays_open() -> anyhow::Result<()> {
         let form = ConnectForm::new("example.com", "alice", "secret");
         let mut view = View {
             modal: Some(Modal::Connect(form.clone())),
@@ -3469,7 +3473,7 @@ mod tests {
         };
         assert_eq!(view.handle_key(alt('s'), &users(), &files()), Action::None);
         assert!(matches!(view.modal, Some(Modal::BookmarkName { .. })));
-        let bookmark = form.bookmark().unwrap();
+        let bookmark = form.bookmark().context("the form has no bookmark")?;
         assert_eq!(
             view.handle_key(key(KeyCode::Enter), &users(), &files()),
             Action::SaveBookmark {
@@ -3484,6 +3488,7 @@ mod tests {
                 ..form
             }))
         );
+        Ok(())
     }
 
     #[test]

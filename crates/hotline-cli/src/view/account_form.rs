@@ -116,19 +116,21 @@ impl AccountForm {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use ratatui::crossterm::event::KeyCode;
 
     use super::*;
 
     #[test]
-    fn privileges_lists_each_named_bit_with_a_plain_label() {
-        let first = privileges().next().unwrap();
+    fn privileges_lists_each_named_bit_with_a_plain_label() -> anyhow::Result<()> {
+        let first = privileges().next().context("the stream ended")?;
         assert_eq!(first, ("delete file".to_string(), Access::DELETE_FILE));
         assert_eq!(privileges().count(), Access::all().iter().count());
+        Ok(())
     }
 
     #[test]
-    fn an_untouched_password_stays_unchanged_and_an_emptied_one_clears() {
+    fn an_untouched_password_stays_unchanged_and_an_emptied_one_clears() -> anyhow::Result<()> {
         let account = UserAccount {
             name: "Bo".into(),
             login: "bo".into(),
@@ -139,10 +141,15 @@ mod tests {
         assert_eq!(form.account(), account);
 
         form.row = 2;
-        form.text_mut().unwrap().insert('x');
+        form.text_mut()
+            .context("no text row is selected")?
+            .insert('x');
         assert_eq!(form.account().password, Password::New("x".into()));
-        form.text_mut().unwrap().edit(KeyCode::Backspace.into());
+        form.text_mut()
+            .context("no text row is selected")?
+            .edit(KeyCode::Backspace.into());
         assert_eq!(form.account().password, Password::Empty);
+        Ok(())
     }
 
     #[test]

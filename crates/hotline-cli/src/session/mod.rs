@@ -614,6 +614,7 @@ fn display_text(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::types::UserFlags;
 
     use super::*;
@@ -637,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn new_msg_adds_the_post_to_the_top_of_the_news() {
+    fn new_msg_adds_the_post_to_the_top_of_the_news() -> anyhow::Result<()> {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
@@ -651,12 +652,16 @@ mod tests {
             session.news.as_deref(),
             Some("From alice\rhelloFrom bob\rold")
         );
-        assert_eq!(&*session.lines.last().unwrap().text, "new news post");
+        assert_eq!(
+            &*session.lines.last().context("no line")?.text,
+            "new news post"
+        );
         assert_eq!(session.news_revision, 1);
+        Ok(())
     }
 
     #[test]
-    fn disconnect_msg_ends_the_session_with_the_reason() {
+    fn disconnect_msg_ends_the_session_with_the_reason() -> anyhow::Result<()> {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
@@ -669,8 +674,9 @@ mod tests {
         assert!(
             matches!(outcome, EventOutcome::Disconnected(Disconnect::Message(text)) if &*text == "back soon")
         );
-        assert_eq!(&*session.lines.last().unwrap().text, "back soon");
+        assert_eq!(&*session.lines.last().context("no line")?.text, "back soon");
         assert!(matches!(session.mode, Mode::Chat));
+        Ok(())
     }
 
     #[test]
@@ -685,15 +691,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_msgs_counts_only_a_change() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, _events) = test_support::join_admin(addr, "me").await;
+    async fn get_msgs_counts_only_a_change() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         for _ in 0..2 {
             let apply = ClientSession::get_msgs(&client).reply().await;
             let _ = apply(&mut session);
         }
         assert_eq!(session.news_revision, 1);
+        Ok(())
     }
 
     #[test]
@@ -716,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn server_banner_shows_its_url() {
+    fn server_banner_shows_its_url() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let banner = test_support::request(
             Opcode::ServerBanner,
@@ -727,9 +734,10 @@ mod tests {
         );
         let _ = session.apply_server_event(&banner);
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "server banner: http://example.com"
         );
+        Ok(())
     }
 
     #[test]
@@ -745,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn user_broadcast_names_the_sender() {
+    fn user_broadcast_names_the_sender() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let broadcast = test_support::request(
             Opcode::UserBroadcast,
@@ -757,13 +765,14 @@ mod tests {
         );
         let _ = session.apply_server_event(&broadcast);
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "[Administrator Message from root] going down"
         );
+        Ok(())
     }
 
     #[test]
-    fn download_info_shows_the_place_in_the_queue() {
+    fn download_info_shows_the_place_in_the_queue() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let info = test_support::request(
             Opcode::DownloadInfo,
@@ -774,13 +783,14 @@ mod tests {
         );
         let _ = session.apply_server_event(&info);
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "a download waits, 2 ahead in the queue"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn download_info_shows_the_place_of_its_download() {
+    async fn download_info_shows_the_place_of_its_download() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let task = tokio::spawn(std::future::pending::<()>());
         let progress = std::sync::Arc::new(running::Progress::default());
@@ -802,7 +812,7 @@ mod tests {
         );
         let _ = session.apply_server_event(&info);
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             "doom.wad waits, 2 ahead in the queue"
         );
         assert_eq!(
@@ -810,6 +820,7 @@ mod tests {
             "All downloads slots are full. “doom.wad” is number 2 in the server queue. Please wait..."
         );
         task.abort();
+        Ok(())
     }
 
     #[test]
@@ -826,9 +837,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_client_user_info_keeps_the_new_name_and_options() {
-        let addr = test_support::start_server(hotline_server::Providers::default()).await;
-        let (client, mut events) = test_support::join_admin(addr, "me").await;
+    async fn set_client_user_info_keeps_the_new_name_and_options() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, mut events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
         let info = ClientUserInfo {
             name: "you".into(),
@@ -839,9 +850,10 @@ mod tests {
 
         session.set_client_user_info(&client, info.clone()).await;
         assert_eq!(session.user_info(), info);
-        let change = test_support::next_request(&mut events, Opcode::NotifyChangeUser).await;
-        let user = change.user_entry().unwrap();
+        let change = test_support::next_request(&mut events, Opcode::NotifyChangeUser).await?;
+        let user = change.user_entry().context("no user in the change")?;
         assert_eq!((&*user.name, user.icon), ("you", 3));
+        Ok(())
     }
 
     #[test]
@@ -926,7 +938,7 @@ mod tests {
     }
 
     #[test]
-    fn notify_change_user_carries_admin_color_for_new_and_existing_users() {
+    fn notify_change_user_carries_admin_color_for_new_and_existing_users() -> anyhow::Result<()> {
         use hotline_proto::FieldId;
         use hotline_proto::Opcode;
 
@@ -943,7 +955,11 @@ mod tests {
 
         // New user: flags should carry the admin bit from the start.
         let _ = session.apply_server_event(&admin_change);
-        let user = session.users.iter().find(|u| u.user_id == 2).unwrap();
+        let user = session
+            .users
+            .iter()
+            .find(|u| u.user_id == 2)
+            .context("nothing matches")?;
         assert!(user.flags.contains(UserFlags::ADMIN));
 
         // Existing user: a later update should still reflect current flags.
@@ -957,12 +973,17 @@ mod tests {
             ],
         );
         let _ = session.apply_server_event(&demoted);
-        let user = session.users.iter().find(|u| u.user_id == 2).unwrap();
+        let user = session
+            .users
+            .iter()
+            .find(|u| u.user_id == 2)
+            .context("nothing matches")?;
         assert!(!user.flags.contains(UserFlags::ADMIN));
+        Ok(())
     }
 
     #[test]
-    fn notify_change_user_notes_a_rename() {
+    fn notify_change_user_notes_a_rename() -> anyhow::Result<()> {
         use hotline_proto::FieldId;
         use hotline_proto::Opcode;
 
@@ -990,10 +1011,15 @@ mod tests {
         let _ = session.apply_server_event(&renamed);
 
         assert_eq!(
-            &*session.lines.last().unwrap().text,
+            &*session.lines.last().context("no line")?.text,
             " <<< Alice is now known as Alicia >>>"
         );
-        let user = session.users.iter().find(|u| u.user_id == 2).unwrap();
+        let user = session
+            .users
+            .iter()
+            .find(|u| u.user_id == 2)
+            .context("nothing matches")?;
         assert_eq!(&*user.name, "Alicia");
+        Ok(())
     }
 }

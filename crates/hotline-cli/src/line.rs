@@ -79,10 +79,12 @@ impl std::ops::Deref for Scrollback {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
-    fn push_keeps_the_newest_lines() {
+    fn push_keeps_the_newest_lines() -> anyhow::Result<()> {
         let mut lines = Scrollback::default();
         for i in 0..MAX_LINES * 2 {
             let text = i.to_string().into();
@@ -93,9 +95,10 @@ mod tests {
         }
         assert!(lines.len() <= MAX_LINES + MAX_LINES / 4);
         assert_eq!(
-            &*lines.last().unwrap().text,
+            &*lines.last().context("no line")?.text,
             (MAX_LINES * 2 - 1).to_string()
         );
+        Ok(())
     }
 
     #[test]

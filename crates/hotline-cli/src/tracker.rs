@@ -109,24 +109,26 @@ mod tests {
 
     /// Serve `reply` in the given writes, then stay open like a real
     /// tracker does, and return the address to query.
-    async fn fake_tracker(writes: Vec<Vec<u8>>) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
+    async fn fake_tracker(writes: Vec<Vec<u8>>) -> anyhow::Result<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?.to_string();
         tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
+            let (mut stream, _) = listener.accept().await?;
             let mut request = [0u8; 6];
-            stream.read_exact(&mut request).await.unwrap();
+            stream.read_exact(&mut request).await?;
             for write in writes {
-                stream.write_all(&write).await.unwrap();
+                stream.write_all(&write).await?;
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
+            anyhow::Ok(())
         });
-        addr
+        Ok(addr)
     }
 
-    fn chunk(total: u16, names: &[&str]) -> Vec<u8> {
-        VecWriter::new()
+    fn chunk(total: u16, names: &[&str]) -> anyhow::Result<Vec<u8>> {
+        let mut writer = VecWriter::new();
+        writer
             .with_encoding(text_encoding::DEFAULT)
             .u16(1)
             .len_prefixed_block("chunk", |w| {
@@ -142,74 +144,81 @@ mod tests {
                         .pstring(""); // empty description
                 }
                 Ok(w)
-            })
-            .unwrap()
-            .finish()
+            })?;
+        Ok(writer)
     }
 
     /// The `HTRK` header alone decodes as a valid empty list, so a
     /// reader that accepts it returns before any server arrives.
     #[tokio::test]
-    async fn a_header_only_read_does_not_end_the_query() {
-        let addr = fake_tracker(vec![b"HTRK\x00\x01".to_vec(), chunk(2, &["Alpha", "Beta"])]).await;
+    async fn a_header_only_read_does_not_end_the_query() -> anyhow::Result<()> {
+        let addr = fake_tracker(vec![
+            b"HTRK\x00\x01".to_vec(),
+            chunk(2, &["Alpha", "Beta"])?,
+        ])
+        .await?;
 
-        let list = query(&addr, text_encoding::DEFAULT).await.unwrap();
+        let list = query(&addr, text_encoding::DEFAULT).await?;
 
         assert_eq!(list.total, 2);
         let names: Vec<_> = list.servers.iter().map(|s| &*s.name).collect();
         assert_eq!(names, ["Alpha", "Beta"]);
+        Ok(())
     }
 
     /// A tracker splits a long list across chunks and doesn't close
     /// afterwards, so the query must keep reading until `total` is met.
     #[tokio::test]
-    async fn a_split_reply_is_read_to_completion() {
+    async fn a_split_reply_is_read_to_completion() -> anyhow::Result<()> {
         let addr = fake_tracker(vec![
             b"HTRK\x00\x01".to_vec(),
-            chunk(3, &["Alpha"]),
-            chunk(3, &["Beta", "Gamma"]),
+            chunk(3, &["Alpha"])?,
+            chunk(3, &["Beta", "Gamma"])?,
         ])
-        .await;
+        .await?;
 
-        let list = query(&addr, text_encoding::DEFAULT).await.unwrap();
+        let list = query(&addr, text_encoding::DEFAULT).await?;
 
         assert_eq!(list.servers.len(), 3);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_genuinely_empty_list_returns_rather_than_hanging() {
-        let addr = fake_tracker(vec![b"HTRK\x00\x01".to_vec(), chunk(0, &[])]).await;
+    async fn a_genuinely_empty_list_returns_rather_than_hanging() -> anyhow::Result<()> {
+        let addr = fake_tracker(vec![b"HTRK\x00\x01".to_vec(), chunk(0, &[])?]).await?;
 
-        let list = query(&addr, text_encoding::DEFAULT).await.unwrap();
+        let list = query(&addr, text_encoding::DEFAULT).await?;
 
         assert_eq!(list.total, 0);
         assert!(list.servers.is_empty());
+        Ok(())
     }
 
     /// A tracker can claim more servers than it sends. The servers that
     /// arrive are the answer.
     #[tokio::test]
-    async fn a_short_list_is_returned_once_the_tracker_stalls() {
-        let addr = fake_tracker(vec![b"HTRK\x00\x01".to_vec(), chunk(3, &["Alpha"])]).await;
+    async fn a_short_list_is_returned_once_the_tracker_stalls() -> anyhow::Result<()> {
+        let addr = fake_tracker(vec![b"HTRK\x00\x01".to_vec(), chunk(3, &["Alpha"])?]).await?;
 
-        let list = query_until(&addr, text_encoding::DEFAULT, Duration::from_millis(300))
-            .await
-            .unwrap();
+        let list = query_until(&addr, text_encoding::DEFAULT, Duration::from_millis(300)).await?;
 
         assert_eq!(list.total, 3);
         assert_eq!(list.servers.len(), 1);
+        Ok(())
     }
 
     /// Nothing decoded and nothing coming is still a failure.
     #[tokio::test]
-    async fn a_silent_tracker_is_an_error() {
-        let addr = fake_tracker(Vec::new()).await;
+    async fn a_silent_tracker_is_an_error() -> anyhow::Result<()> {
+        let addr = fake_tracker(Vec::new()).await?;
 
         let error = query_until(&addr, text_encoding::DEFAULT, Duration::from_millis(300))
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
 
         assert!(error.to_string().contains("timed out"), "{error}");
+        Ok(())
     }
 
     #[test]
