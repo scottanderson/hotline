@@ -1,8 +1,10 @@
 //! Shared fixtures for the `session` module's tests.
 
-use std::sync::Arc;
+use std::net::SocketAddr;
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
+use anyhow::Context;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{self, EncodingHandle};
 use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
@@ -29,7 +31,7 @@ pub(super) fn test_session(name: &str, access: Access) -> Session {
         refuses_pm: false,
         refuses_chat: false,
         automatic_response: None,
-        remote_addr: "127.0.0.1:0".parse().unwrap(),
+        remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
         connected_at: Instant::now(),
         encoding: EncodingHandle::default(),
     }
@@ -43,11 +45,11 @@ pub(super) fn request(opcode: Opcode, id: u32, fields: Vec<Field>) -> Transactio
 }
 
 /// The error text of `reply`.
-pub(super) fn error_text(reply: &Outgoing) -> String {
+pub(super) fn error_text(reply: &Outgoing) -> anyhow::Result<String> {
     reply
         .received(text_encoding::DEFAULT)
         .string(hotline_proto::FieldId::ErrorText)
-        .unwrap()
+        .context("no error text")
 }
 
 /// Shared state with the in-memory flood limits.
@@ -78,7 +80,7 @@ pub(super) fn test_user(user_id: u16, name: &str) -> UserEntry {
         client_version: None,
         access: Access::all(),
         access_extra: AccessExtra::default(),
-        remote_addr: "127.0.0.1:0".parse().unwrap(),
+        remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
         connected_at: Instant::now(),
         last_active: Instant::now(),
         refuses_pm: false,
@@ -89,18 +91,18 @@ pub(super) fn test_user(user_id: u16, name: &str) -> UserEntry {
 
 /// Drains `rx` until an `AccessUpdate` arrives, skipping the requests a
 /// prior `apply_access_update` already queued.
-pub(super) fn next_access_update(rx: &mut Inbox) -> AccessUpdate {
+pub(super) fn next_access_update(rx: &mut Inbox) -> anyhow::Result<AccessUpdate> {
     loop {
-        match rx.try_recv().expect("expected an access update") {
-            RecipientMessage::AccessUpdate(update) => return update,
+        match rx.try_recv()? {
+            RecipientMessage::AccessUpdate(update) => return Ok(update),
             RecipientMessage::Request(tx) | RecipientMessage::Broadcast(tx) => {
                 assert!(matches!(
                     tx.opcode(),
                     Opcode::NotifyChangeUser | Opcode::UserAccess
                 ));
             }
-            RecipientMessage::Console(_) => panic!("unexpected console update"),
-            RecipientMessage::Kick(_) => panic!("unexpected kick"),
+            RecipientMessage::Console(_) => anyhow::bail!("unexpected console update"),
+            RecipientMessage::Kick(_) => anyhow::bail!("unexpected kick"),
         }
     }
 }
@@ -149,7 +151,7 @@ pub(super) struct RecordingActivityLog(std::sync::Mutex<Vec<ActivityEntry>>);
 impl RecordingActivityLog {
     /// The recorded activities, oldest first.
     pub(super) fn activities(&self) -> Vec<Activity> {
-        let entries = self.0.lock().unwrap();
+        let entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         entries.iter().map(|entry| entry.activity.clone()).collect()
     }
 }
@@ -157,7 +159,10 @@ impl RecordingActivityLog {
 #[async_trait::async_trait]
 impl ActivityLog for RecordingActivityLog {
     async fn record(&self, entry: ActivityEntry) {
-        self.0.lock().unwrap().push(entry);
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(entry);
     }
 }
 

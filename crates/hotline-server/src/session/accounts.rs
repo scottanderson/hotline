@@ -468,9 +468,11 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
+    use std::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Instant;
 
+    use anyhow::Context;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -480,7 +482,7 @@ mod tests {
     use crate::state::{Inbox, RecipientMessage, UserEntry};
 
     #[tokio::test]
-    async fn new_user_then_get_user_round_trips() {
+    async fn new_user_then_get_user_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
@@ -496,7 +498,7 @@ mod tests {
             ],
         );
         let replies = session.on_new_user(&create, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         let read = request(
@@ -505,13 +507,13 @@ mod tests {
             vec![Field::string(FieldId::UserLogin, "bob")],
         );
         let replies = session.on_get_user(&read, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         assert_eq!(
             replies[0]
                 .received(encoding)
                 .string(FieldId::UserName)
-                .unwrap(),
+                .context("no UserName field")?,
             "Bob"
         );
         assert_eq!(
@@ -521,10 +523,11 @@ mod tests {
                 .and_then(Field::as_u64),
             Some(Access::SEND_CHAT.bits())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_user_cuts_each_field_to_fit() {
+    async fn new_user_cuts_each_field_to_fit() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -537,11 +540,21 @@ mod tests {
                 Field::string(FieldId::UserName, "n".repeat(70)),
             ],
         );
-        assert!(!session.on_new_user(&create, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_new_user(&create, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
 
-        let account = state.account(&"l".repeat(32)).await.unwrap();
+        let account = state
+            .account(&"l".repeat(32))
+            .await
+            .context("the account does not exist")?;
         assert_eq!(*account.password, "p".repeat(32));
         assert_eq!(*account.name, "n".repeat(64));
+        Ok(())
     }
 
     /// A policy that keeps each account field whole.
@@ -559,7 +572,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_user_keeps_each_field_whole_when_the_policy_says_so() {
+    async fn new_user_keeps_each_field_whole_when_the_policy_says_so() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = state_with_policy(WholeAccountFields);
 
@@ -572,15 +585,25 @@ mod tests {
                 Field::string(FieldId::UserName, "n".repeat(70)),
             ],
         );
-        assert!(!session.on_new_user(&create, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_new_user(&create, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
 
-        let account = state.account(&"l".repeat(40)).await.unwrap();
+        let account = state
+            .account(&"l".repeat(40))
+            .await
+            .context("the account does not exist")?;
         assert_eq!(*account.password, "p".repeat(40));
         assert_eq!(*account.name, "n".repeat(70));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_user_folds_the_login_to_lowercase() {
+    async fn new_user_folds_the_login_to_lowercase() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -594,17 +617,27 @@ mod tests {
                 Field::u64(FieldId::UserAccess, Access::SEND_CHAT.bits()),
             ],
         );
-        assert!(!session.on_new_user(&create, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_new_user(&create, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
 
         assert!(state.account("bob").await.is_some());
         assert!(state.account("Bob").await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_user_refuses_a_taken_login() {
+    async fn new_user_refuses_a_taken_login() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
-        state.put_account("bob", Account::guest()).await.unwrap();
+        state
+            .put_account("bob", Account::guest())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let create = request(
             Opcode::NewUser,
@@ -616,14 +649,21 @@ mod tests {
         );
         let replies = session.on_new_user(&create, &state).await;
         assert_eq!(
-            replies.unwrap_err(),
+            replies.err().context("the call succeeded")?,
             "Cannot create account “bob” because there is already an account with that login."
         );
-        assert_eq!(state.account("bob").await.unwrap(), Account::guest());
+        assert_eq!(
+            state
+                .account("bob")
+                .await
+                .context("no account has this login")?,
+            Account::guest()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_user_keeps_a_bit_that_no_flag_defines() {
+    async fn new_user_keeps_a_bit_that_no_flag_defines() -> anyhow::Result<()> {
         let close_chat = Access::from_bits_retain(1 << 51);
         let session = test_session("Admin", Access::all() | close_chat);
         let state = Arc::<SharedState>::default();
@@ -637,9 +677,23 @@ mod tests {
                 Field::u64(FieldId::UserAccess, access.bits()),
             ],
         );
-        assert!(!session.on_new_user(&create, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_new_user(&create, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
 
-        assert_eq!(state.account("bob").await.unwrap().access, access);
+        assert_eq!(
+            state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .access,
+            access
+        );
+        Ok(())
     }
 
     #[tokio::test]
@@ -695,7 +749,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_user_matches_the_login_regardless_of_case() {
+    async fn delete_user_matches_the_login_regardless_of_case() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -709,15 +763,22 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let delete = request(
             Opcode::DeleteUser,
             1,
             vec![Field::obfuscated_string(FieldId::UserLogin, "BOB")],
         );
-        assert!(!session.on_delete_user(&delete, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_delete_user(&delete, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
         assert!(state.account("bob").await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
@@ -760,7 +821,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_user_clears_the_name_and_the_access_that_the_request_leaves_out() {
+    async fn set_user_clears_the_name_and_the_access_that_the_request_leaves_out()
+    -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         let bob = Account {
@@ -769,7 +831,10 @@ mod tests {
             name: "Bob".into(),
             access: Access::SEND_CHAT,
         };
-        state.put_account("bob", bob).await.unwrap();
+        state
+            .put_account("bob", bob)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let modify = request(
             Opcode::SetUser,
@@ -779,16 +844,23 @@ mod tests {
                 Field::bytes(FieldId::UserPassword, vec![0]),
             ],
         );
-        session.on_set_user(&modify, &state).await.unwrap();
+        session
+            .on_set_user(&modify, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
-        let account = state.account("bob").await.unwrap();
+        let account = state
+            .account("bob")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*account.name, "");
         assert_eq!(&*account.password, "secret");
         assert_eq!(account.access, Access::empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_cuts_a_kept_password_at_31_bytes() {
+    async fn set_user_cuts_a_kept_password_at_31_bytes() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         let bob = Account {
@@ -797,7 +869,10 @@ mod tests {
             name: "Bob".into(),
             access: Access::SEND_CHAT,
         };
-        state.put_account("bob", bob).await.unwrap();
+        state
+            .put_account("bob", bob)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let modify = request(
             Opcode::SetUser,
@@ -807,16 +882,24 @@ mod tests {
                 Field::bytes(FieldId::UserPassword, vec![0]),
             ],
         );
-        session.on_set_user(&modify, &state).await.unwrap();
+        session
+            .on_set_user(&modify, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(
-            *state.account("bob").await.unwrap().password,
+            *state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .password,
             "p".repeat(31)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_only_overwrites_fields_present() {
+    async fn set_user_only_overwrites_fields_present() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = state_with_policy(MergeAccountEdit);
         state
@@ -830,7 +913,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         // Password unchanged via the sentinel, not by omitting the field.
         let modify = request(
@@ -842,16 +925,23 @@ mod tests {
                 Field::bytes(FieldId::UserPassword, vec![0]),
             ],
         );
-        session.on_set_user(&modify, &state).await.unwrap();
+        session
+            .on_set_user(&modify, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
-        let account = state.account("bob").await.unwrap();
+        let account = state
+            .account("bob")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*account.name, "Bobby");
         assert_eq!(&*account.password, "secret");
         assert_eq!(account.access, Access::SEND_CHAT);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_without_a_password_field_at_all_clears_it() {
+    async fn set_user_without_a_password_field_at_all_clears_it() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -865,7 +955,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         // A request with no PASSWORD field at all clears the password.
         let modify = request(
@@ -876,10 +966,17 @@ mod tests {
                 Field::string(FieldId::UserName, "Bobby"),
             ],
         );
-        session.on_set_user(&modify, &state).await.unwrap();
+        session
+            .on_set_user(&modify, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
-        let account = state.account("bob").await.unwrap();
+        let account = state
+            .account("bob")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*account.password, "");
+        Ok(())
     }
 
     #[tokio::test]
@@ -898,7 +995,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_user_never_echoes_the_real_password() {
+    async fn get_user_never_echoes_the_real_password() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
@@ -913,7 +1010,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         state
             .put_account(
                 "carol",
@@ -925,7 +1022,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let read = |login: &str| {
             request(
@@ -938,14 +1035,14 @@ mod tests {
         let [with_password] = session
             .on_get_user(&read("bob"), &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert_eq!(
             with_password
                 .received(encoding)
                 .field(FieldId::UserPassword)
-                .unwrap()
+                .context("no UserPassword field")?
                 .as_bytes(),
             b"x"
         );
@@ -953,21 +1050,22 @@ mod tests {
         let [without_password] = session
             .on_get_user(&read("carol"), &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert_eq!(
             without_password
                 .received(encoding)
                 .field(FieldId::UserPassword)
-                .unwrap()
+                .context("no UserPassword field")?
                 .as_bytes(),
             b""
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_propagates_to_a_live_session_without_reconnect() {
+    async fn set_user_propagates_to_a_live_session_without_reconnect() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -981,7 +1079,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         // Bob is already connected, logged in under the "bob" account.
         let mut bob = test_session("Bob", Access::empty());
@@ -996,7 +1094,7 @@ mod tests {
                 access: bob.access,
                 access_extra: bob.access_extra,
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -1014,14 +1112,17 @@ mod tests {
                 Field::u64(FieldId::UserAccess, Access::BROADCAST.bits()),
             ],
         );
-        admin.on_set_user(&modify, &state).await.unwrap();
+        admin
+            .on_set_user(&modify, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         // Simulate bob's session loop applying the access update.
         let received = bob_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_access_update)
-            .expect("expected an access update");
+            .context("expected an access update")?;
         bob.apply_access_update(received, &state).await;
 
         assert_eq!(bob.access, Access::BROADCAST);
@@ -1029,7 +1130,7 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("the live update should send the new access");
+            .context("the live update should send the new access")?;
         assert_eq!(access.opcode(), Opcode::UserAccess);
         assert_eq!(
             access
@@ -1042,7 +1143,7 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("the live update should also send a UserChange");
+            .context("the live update should also send a UserChange")?;
         assert_eq!(
             notify
                 .received(text_encoding::DEFAULT)
@@ -1050,10 +1151,11 @@ mod tests {
                 .map(Field::as_u16),
             Some(bob.user_id)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_gives_the_account_name_then_restores_the_chosen_name() {
+    async fn set_user_gives_the_account_name_then_restores_the_chosen_name() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1067,7 +1169,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         // Bob is connected with USE_ANY_NAME and has picked a custom name.
         let mut bob = test_session("Bobby the Great", Access::ANY_NAME);
@@ -1082,7 +1184,7 @@ mod tests {
                 access: bob.access,
                 access_extra: bob.access_extra,
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -1101,8 +1203,11 @@ mod tests {
                 Field::u64(FieldId::UserAccess, Access::empty().bits()),
             ],
         );
-        admin.on_set_user(&revoke, &state).await.unwrap();
-        let update = next_access_update(&mut bob_rx);
+        admin
+            .on_set_user(&revoke, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let update = next_access_update(&mut bob_rx)?;
         bob.apply_access_update(update, &state).await;
         assert_eq!(&*bob.name, "Bob");
 
@@ -1118,14 +1223,18 @@ mod tests {
                 ),
             ],
         );
-        admin.on_set_user(&regrant, &state).await.unwrap();
-        let update = next_access_update(&mut bob_rx);
+        admin
+            .on_set_user(&regrant, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let update = next_access_update(&mut bob_rx)?;
         bob.apply_access_update(update, &state).await;
         assert_eq!(&*bob.name, "Bobby the Great");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_user_removes_it() {
+    async fn delete_user_removes_it() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1139,7 +1248,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let delete = request(
             Opcode::DeleteUser,
@@ -1147,9 +1256,10 @@ mod tests {
             vec![Field::obfuscated_string(FieldId::UserLogin, "bob")],
         );
         let replies = session.on_delete_user(&delete, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         assert!(state.account("bob").await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1208,7 +1318,7 @@ mod tests {
         login: &str,
         password: Field,
         access: Access,
-    ) -> Field {
+    ) -> anyhow::Result<Field> {
         let encoding = text_encoding::DEFAULT;
         let mut fields = Vec::new();
         if let Some(old_login) = old_login {
@@ -1222,7 +1332,8 @@ mod tests {
         }
         fields.push(password);
         fields.push(Field::u64(FieldId::UserAccess, access.bits()));
-        Field::bytes(FieldId::Data, Fields(&fields).try_encode(encoding).unwrap())
+        let data = Fields(&fields).try_encode(encoding)?;
+        Ok(Field::bytes(FieldId::Data, data))
     }
 
     #[tokio::test]
@@ -1237,7 +1348,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_user_list_returns_every_account_with_a_redacted_password() {
+    async fn get_user_list_returns_every_account_with_a_redacted_password() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1252,15 +1363,15 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let request = request(Opcode::GetUserList, 1, vec![]);
         let [reply] = session
             .on_get_user_list(&request, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         // The seeded admin/guest accounts plus the one just added.
         let reply = reply.received(encoding);
@@ -1269,21 +1380,26 @@ mod tests {
 
         let bob = records
             .iter()
-            .map(|f| f.as_field_list().unwrap())
+            .map(|f| f.as_field_list())
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
             .find(|fields| Fields(fields).string(FieldId::UserName).as_deref() == Some("Bob"))
-            .expect("bob's record");
+            .context("bob's record")?;
         let bob = Fields(&bob);
         let login = bob
             .field(FieldId::UserLogin)
-            .unwrap()
+            .context("no UserLogin field")?
             .as_deobfuscated_string();
         assert_eq!(login, "bob");
-        let password = bob.field(FieldId::UserPassword).unwrap();
+        let password = bob
+            .field(FieldId::UserPassword)
+            .context("no UserPassword field")?;
         assert_eq!(password.as_bytes(), b"x");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_denied_without_an_account_privilege() {
+    async fn set_user_list_denied_without_an_account_privilege() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::SEND_CHAT);
         let state = Arc::<SharedState>::default();
 
@@ -1293,57 +1409,62 @@ mod tests {
             "guest",
             Field::obfuscated_string(FieldId::UserPassword, "secret"),
             Access::empty(),
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         assert_eq!(
             session.on_set_user_list(&request, &state).await,
             Err("You are not allowed to modify account information.".into())
         );
+        Ok(())
     }
 
     /// Sends one [`myTran_SetUserList`] (349) `record` as a user with only
     /// `access`, and returns the error text.
     ///
     /// [`myTran_SetUserList`]: hotline_proto::Opcode::SetUserList
-    async fn set_user_list_error(access: Access, record: Field) -> String {
+    async fn set_user_list_error(access: Access, record: Field) -> anyhow::Result<String> {
         let session = test_session("Alice", access);
         let state = Arc::<SharedState>::default();
         let request = request(Opcode::SetUserList, 1, vec![record]);
-        session
+        let error = session
             .on_set_user_list(&request, &state)
             .await
-            .unwrap_err()
-            .into_owned()
+            .err()
+            .context("the call succeeded")?;
+        Ok(error.into_owned())
     }
 
     #[tokio::test]
-    async fn set_user_list_denies_a_delete_without_delete_user() {
+    async fn set_user_list_denies_a_delete_without_delete_user() -> anyhow::Result<()> {
         let password = Field::obfuscated_string(FieldId::UserPassword, "secret");
-        let record = user_list_record(Some("guest"), "", "", password, Access::empty());
+        let record = user_list_record(Some("guest"), "", "", password, Access::empty())?;
         assert_eq!(
-            set_user_list_error(Access::CREATE_USER, record).await,
+            set_user_list_error(Access::CREATE_USER, record).await?,
             "You are not allowed to delete accounts."
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_denies_a_modify_without_modify_user() {
+    async fn set_user_list_denies_a_modify_without_modify_user() -> anyhow::Result<()> {
         let password = Field::obfuscated_string(FieldId::UserPassword, "secret");
-        let record = user_list_record(Some("guest"), "Guest", "guest", password, Access::empty());
+        let record = user_list_record(Some("guest"), "Guest", "guest", password, Access::empty())?;
         assert_eq!(
-            set_user_list_error(Access::CREATE_USER, record).await,
+            set_user_list_error(Access::CREATE_USER, record).await?,
             "You are not allowed to modify account information."
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_denies_a_create_without_create_user() {
+    async fn set_user_list_denies_a_create_without_create_user() -> anyhow::Result<()> {
         let password = Field::obfuscated_string(FieldId::UserPassword, "secret");
-        let record = user_list_record(None, "Bob", "bob", password, Access::empty());
+        let record = user_list_record(None, "Bob", "bob", password, Access::empty())?;
         assert_eq!(
-            set_user_list_error(Access::DELETE_USER, record).await,
+            set_user_list_error(Access::DELETE_USER, record).await?,
             "You are not allowed to create new accounts."
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -1356,7 +1477,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_user_list_creates_a_new_account() {
+    async fn set_user_list_creates_a_new_account() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -1366,20 +1487,24 @@ mod tests {
             "bob",
             Field::obfuscated_string(FieldId::UserPassword, "secret"),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = session.on_set_user_list(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
-        let account = state.account("bob").await.unwrap();
+        let account = state
+            .account("bob")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*account.name, "Bob");
         assert_eq!(&*account.password, "secret");
         assert_eq!(account.access, Access::SEND_CHAT);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_cuts_the_old_login_at_31_bytes() {
+    async fn set_user_list_cuts_the_old_login_at_31_bytes() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         let old = Account {
@@ -1388,7 +1513,10 @@ mod tests {
             name: "Old".into(),
             access: Access::SEND_CHAT,
         };
-        state.put_account("a".repeat(31), old).await.unwrap();
+        state
+            .put_account("a".repeat(31), old)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let record = user_list_record(
             Some("a".repeat(40).as_str()),
@@ -1396,16 +1524,30 @@ mod tests {
             "bob",
             Field::bytes(FieldId::UserPassword, vec![0]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
-        assert!(!session.on_set_user_list(&request, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_set_user_list(&request, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
 
         assert!(state.account(&"a".repeat(31)).await.is_none());
-        assert_eq!(&*state.account("bob").await.unwrap().password, "secret");
+        assert_eq!(
+            &*state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .password,
+            "secret"
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_keeps_a_bit_that_no_flag_defines() {
+    async fn set_user_list_keeps_a_bit_that_no_flag_defines() -> anyhow::Result<()> {
         let close_chat = Access::from_bits_retain(1 << 51);
         let session = test_session("Admin", Access::all() | close_chat);
         let state = Arc::<SharedState>::default();
@@ -1417,15 +1559,29 @@ mod tests {
             "bob",
             Field::obfuscated_string(FieldId::UserPassword, "secret"),
             access,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
-        assert!(!session.on_set_user_list(&request, &state).await.unwrap()[0].is_error());
+        assert!(
+            !session
+                .on_set_user_list(&request, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
 
-        assert_eq!(state.account("bob").await.unwrap().access, access);
+        assert_eq!(
+            state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .access,
+            access
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_cannot_create_with_more_access_than_self() {
+    async fn set_user_list_cannot_create_with_more_access_than_self() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::SEND_CHAT);
         let state = Arc::<SharedState>::default();
 
@@ -1435,15 +1591,17 @@ mod tests {
             "bob",
             Field::obfuscated_string(FieldId::UserPassword, "secret"),
             Access::all(),
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = session.on_set_user_list(&request, &state).await;
         assert!(replies.is_err());
         assert!(state.account("bob").await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_creating_over_an_existing_login_is_a_notice_not_an_error() {
+    async fn set_user_list_creating_over_an_existing_login_is_a_notice_not_an_error()
+    -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1457,7 +1615,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let mut rx = state.register_recipient(1).await;
 
         let record = user_list_record(
@@ -1466,18 +1624,27 @@ mod tests {
             "bob",
             Field::obfuscated_string(FieldId::UserPassword, "new"),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = session.on_set_user_list(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         // Untouched: the collision is a notice, not an applied overwrite.
-        assert_eq!(&*state.account("bob").await.unwrap().password, "original");
+        assert_eq!(
+            &*state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .password,
+            "original"
+        );
         assert!(rx.try_recv().is_ok());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_renames_and_reuses_the_password_on_the_unchanged_sentinel() {
+    async fn set_user_list_renames_and_reuses_the_password_on_the_unchanged_sentinel()
+    -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1491,7 +1658,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let record = user_list_record(
             Some("bob"),
@@ -1499,30 +1666,43 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = session.on_set_user_list(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         assert!(state.account("bob").await.is_none());
-        let renamed = state.account("bobby").await.unwrap();
+        let renamed = state
+            .account("bobby")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*renamed.name, "Bobby");
         assert_eq!(&*renamed.password, "secret");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn account_changes_are_recorded_after_they_succeed() {
+    async fn account_changes_are_recorded_after_they_succeed() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let (state, log) = state_recording_activity(Default::default());
         let login = |login: &'static str| vec![Field::obfuscated_string(FieldId::UserLogin, login)];
 
         let create = request(Opcode::NewUser, 1, login("bob"));
-        session.on_new_user(&create, &state).await.unwrap();
+        session
+            .on_new_user(&create, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let modify = request(Opcode::SetUser, 2, login("bob"));
-        session.on_set_user(&modify, &state).await.unwrap();
+        session
+            .on_set_user(&modify, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let delete = request(Opcode::DeleteUser, 3, login("bob"));
-        session.on_delete_user(&delete, &state).await.unwrap();
+        session
+            .on_delete_user(&delete, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let missing = request(Opcode::DeleteUser, 4, login("bob"));
         assert!(session.on_delete_user(&missing, &state).await.is_err());
 
@@ -1538,10 +1718,11 @@ mod tests {
                 change(AccountAction::Delete, "bob"),
             ]
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_records_a_rename_then_a_modify() {
+    async fn set_user_list_records_a_rename_then_a_modify() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let (state, log) = state_recording_activity(Default::default());
         state
@@ -1555,7 +1736,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let record = user_list_record(
             Some("bob"),
@@ -1563,9 +1744,12 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
-        session.on_set_user_list(&request, &state).await.unwrap();
+        session
+            .on_set_user_list(&request, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let change = |action| Activity::AccountChange {
             action,
@@ -1578,6 +1762,7 @@ mod tests {
                 change(AccountAction::Modify),
             ]
         );
+        Ok(())
     }
 
     /// Account storage whose `put` always fails.
@@ -1603,7 +1788,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_user_list_keeps_the_old_login_when_a_rename_fails_to_save() {
+    async fn set_user_list_keeps_the_old_login_when_a_rename_fails_to_save() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let accounts = crate::account::InMemoryAccountProvider::default();
         let bob = Account {
@@ -1612,7 +1797,10 @@ mod tests {
             name: "Bob".into(),
             access: Access::SEND_CHAT,
         };
-        accounts.put("bob".into(), bob).await.unwrap();
+        accounts
+            .put("bob".into(), bob)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let state = state_with_accounts(std::sync::Arc::new(FailingPutAccounts(accounts)));
 
         let record = user_list_record(
@@ -1621,12 +1809,13 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         assert!(session.on_set_user_list(&request, &state).await.is_err());
 
         assert!(state.account("bob").await.is_some());
         assert!(state.account("bobby").await.is_none());
+        Ok(())
     }
 
     /// Account storage whose `delete` always fails.
@@ -1652,7 +1841,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_user_list_keeps_both_logins_when_a_rename_fails_to_delete() {
+    async fn set_user_list_keeps_both_logins_when_a_rename_fails_to_delete() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let accounts = crate::account::InMemoryAccountProvider::default();
         let bob = Account {
@@ -1661,7 +1850,10 @@ mod tests {
             name: "Bob".into(),
             access: Access::SEND_CHAT,
         };
-        accounts.put("bob".into(), bob).await.unwrap();
+        accounts
+            .put("bob".into(), bob)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let state = state_with_accounts(std::sync::Arc::new(FailingDeleteAccounts(accounts)));
         let mut bob_rx = state.register_recipient(2).await;
 
@@ -1671,7 +1863,7 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = admin.on_set_user_list(&request, &state).await;
 
@@ -1679,6 +1871,7 @@ mod tests {
         assert!(state.account("bob").await.is_some());
         assert!(state.account("bobby").await.is_some());
         assert!(bob_rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1736,7 +1929,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_user_list_records_a_rename_whose_edit_fails_to_save() {
+    async fn set_user_list_records_a_rename_whose_edit_fails_to_save() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let accounts = crate::account::InMemoryAccountProvider::default();
         let bob = Account {
@@ -1745,7 +1938,10 @@ mod tests {
             name: "Bob".into(),
             access: Access::SEND_CHAT,
         };
-        accounts.put("bob".into(), bob).await.unwrap();
+        accounts
+            .put("bob".into(), bob)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let log = Arc::new(RecordingActivityLog::default());
         let state = SharedState::new(crate::Providers {
             accounts: Arc::new(FailingWriteAccounts(accounts)),
@@ -1760,12 +1956,19 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = admin.on_set_user_list(&request, &state).await;
 
         assert!(replies.is_err());
-        assert_eq!(state.account("bobby").await.unwrap().name, "Bob".into());
+        assert_eq!(
+            state
+                .account("bobby")
+                .await
+                .context("the account does not exist")?
+                .name,
+            "Bob".into()
+        );
         assert_eq!(
             log.activities(),
             [Activity::AccountChange {
@@ -1774,16 +1977,17 @@ mod tests {
             }]
         );
         assert!(bob_rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_logs_no_rename_of_a_login_that_is_gone() {
+    async fn set_user_list_logs_no_rename_of_a_login_that_is_gone() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let accounts = crate::account::InMemoryAccountProvider::default();
         accounts
             .put("bobby".into(), Account::guest())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let log = Arc::new(RecordingActivityLog::default());
         let state = SharedState::new(crate::Providers {
             accounts: Arc::new(accounts),
@@ -1797,17 +2001,18 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = admin.on_set_user_list(&request, &state).await;
 
         assert!(replies.is_err());
         assert_eq!(state.account("bobby").await, Some(Account::guest()));
         assert_eq!(log.activities(), []);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_rename_updates_sessions_under_the_old_login() {
+    async fn set_user_list_rename_updates_sessions_under_the_old_login() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         let account = Account {
@@ -1816,7 +2021,10 @@ mod tests {
             name: "Bob".into(),
             access: Access::empty(),
         };
-        state.put_account("bob", account).await.unwrap();
+        state
+            .put_account("bob", account)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let mut bob = test_session("Bob", Access::empty());
         bob.login = "bob".into();
         let mut bob_rx = state.register_recipient(bob.user_id).await;
@@ -1827,20 +2035,24 @@ mod tests {
             "bobby",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::BROADCAST,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
-        admin.on_set_user_list(&request, &state).await.unwrap();
-        let update = next_access_update(&mut bob_rx);
+        admin
+            .on_set_user_list(&request, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let update = next_access_update(&mut bob_rx)?;
         bob.apply_access_update(update, &state).await;
 
         assert_eq!(bob.access, Access::BROADCAST);
         assert_eq!(&*bob.login, "bobby");
         assert_eq!(&*bob.account_name, "Robert");
         assert_eq!(state.user_ids_for_login("bobby").await, [bob.user_id]);
+        Ok(())
     }
 
     /// `bob` and `alice` accounts, and a record that renames `bob` to `alice`.
-    async fn rename_onto_alice(state: &SharedState) -> Field {
+    async fn rename_onto_alice(state: &SharedState) -> anyhow::Result<Field> {
         for (login, name, password, access_extra) in [
             ("bob", "Bob Smith", "bob's", AccessExtra::MSG_OVERRIDE),
             ("alice", "Alice Jones", "alice's", AccessExtra::CHAT_PRIVATE),
@@ -1851,7 +2063,10 @@ mod tests {
                 name: name.into(),
                 access: Access::SEND_CHAT,
             };
-            state.put_account(login, account).await.unwrap();
+            state
+                .put_account(login, account)
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
         user_list_record(
             Some("bob"),
@@ -1889,20 +2104,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_user_list_rename_onto_a_taken_login_writes_over_it() {
+    async fn set_user_list_rename_onto_a_taken_login_writes_over_it() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let (state, log) = state_recording_activity(Default::default());
-        let record = rename_onto_alice(&state).await;
+        let record = rename_onto_alice(&state).await?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let (mut bob, mut bob_rx) = online(2, "bob", &state).await;
 
         let replies = admin.on_set_user_list(&request, &state).await;
-        let update = next_access_update(&mut bob_rx);
+        let update = next_access_update(&mut bob_rx)?;
         bob.apply_access_update(update, &state).await;
 
         assert_eq!(replies, Err("Error saving list of accounts.".into()));
-        assert_eq!(&*state.account("bob").await.unwrap().password, "bob's");
-        let alice = state.account("alice").await.unwrap();
+        assert_eq!(
+            &*state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .password,
+            "bob's"
+        );
+        let alice = state
+            .account("alice")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*alice.password, "bob's");
         assert_eq!(&*alice.name, "Robert");
         assert_eq!(alice.access, Access::BROADCAST);
@@ -1916,50 +2141,69 @@ mod tests {
                 account: "alice".into(),
             }]
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_rename_onto_a_taken_login_leaves_its_sessions() {
+    async fn set_user_list_rename_onto_a_taken_login_leaves_its_sessions() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
-        let record = rename_onto_alice(&state).await;
+        let record = rename_onto_alice(&state).await?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let (mut alice, mut alice_rx) = online(2, "alice", &state).await;
 
         assert!(admin.on_set_user_list(&request, &state).await.is_err());
-        let update = next_access_update(&mut alice_rx);
+        let update = next_access_update(&mut alice_rx)?;
         alice.apply_access_update(update, &state).await;
 
         assert_eq!(&*alice.login, "alice");
         assert_eq!(alice.access, Access::SEND_CHAT);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_rename_onto_a_taken_login_applies_the_rest_of_the_list() {
+    async fn set_user_list_rename_onto_a_taken_login_applies_the_rest_of_the_list()
+    -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
-        let rename = rename_onto_alice(&state).await;
+        let rename = rename_onto_alice(&state).await?;
         let create = user_list_record(
             None,
             "Carol",
             "carol",
             Field::obfuscated_string(FieldId::UserPassword, "carol's"),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![rename, create]);
 
         let replies = admin.on_set_user_list(&request, &state).await;
 
         assert!(replies.is_err());
-        assert_eq!(&*state.account("alice").await.unwrap().name, "Robert");
-        assert_eq!(&*state.account("carol").await.unwrap().password, "carol's");
+        assert_eq!(
+            &*state
+                .account("alice")
+                .await
+                .context("the account does not exist")?
+                .name,
+            "Robert"
+        );
+        assert_eq!(
+            &*state
+                .account("carol")
+                .await
+                .context("the account does not exist")?
+                .password,
+            "carol's"
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_rename_onto_a_taken_login_changes_nothing_with_refuse() {
+    async fn set_user_list_rename_onto_a_taken_login_changes_nothing_with_refuse()
+    -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let (state, log) = state_refusing_a_taken_login();
-        let record = rename_onto_alice(&state).await;
+        let record = rename_onto_alice(&state).await?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let mut admin_rx = state.register_recipient(admin.user_id).await;
         let (_bob, mut bob_rx) = online(2, "bob", &state).await;
@@ -1971,25 +2215,36 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ServerMsg request")
+            .context("expected a ServerMsg request")?
             .received(text_encoding::DEFAULT);
         assert_eq!(notice.opcode(), Opcode::ServerMsg);
         assert_eq!(
-            notice.string(FieldId::Data).unwrap(),
+            notice.string(FieldId::Data).context("no Data field")?,
             "Cannot rename account “bob” to “alice” because there is already an account with that login."
         );
-        assert_eq!(&*state.account("bob").await.unwrap().password, "bob's");
-        let alice = state.account("alice").await.unwrap();
+        assert_eq!(
+            &*state
+                .account("bob")
+                .await
+                .context("the account does not exist")?
+                .password,
+            "bob's"
+        );
+        let alice = state
+            .account("alice")
+            .await
+            .context("the account does not exist")?;
         assert_eq!(&*alice.password, "alice's");
         assert_eq!(&*alice.name, "Alice Jones");
         assert_eq!(alice.access, Access::SEND_CHAT);
         assert_eq!(alice.access_extra, AccessExtra::CHAT_PRIVATE);
         assert!(bob_rx.try_recv().is_err());
         assert!(log.activities().is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_user_with_an_empty_login_is_refused() {
+    async fn new_user_with_an_empty_login_is_refused() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         let create = request(
@@ -2005,39 +2260,48 @@ mod tests {
         let replies = session.on_new_user(&create, &state).await;
 
         assert_eq!(
-            replies.unwrap_err(),
+            replies.err().context("the call succeeded")?,
             "Cannot create account “” because there is already an account with that login."
         );
         assert!(state.account("").await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_rename_to_an_empty_login_changes_nothing() {
+    async fn set_user_list_rename_to_an_empty_login_changes_nothing() -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let (state, log) = state_recording_activity(Default::default());
         state
             .put_account("bob", Account::admin("bob's"))
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let record = user_list_record(
             Some("bob"),
             "Robert",
             "",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::BROADCAST,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
 
         let replies = admin.on_set_user_list(&request, &state).await;
 
         assert!(replies.is_err());
-        assert_eq!(state.account("bob").await.unwrap(), Account::admin("bob's"));
+        assert_eq!(
+            state
+                .account("bob")
+                .await
+                .context("no account has this login")?,
+            Account::admin("bob's")
+        );
         assert!(state.account("").await.is_none());
         assert!(log.activities().is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_new_record_with_an_empty_login_sends_a_server_notice() {
+    async fn set_user_list_new_record_with_an_empty_login_sends_a_server_notice()
+    -> anyhow::Result<()> {
         let admin = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         let mut rx = state.register_recipient(admin.user_id).await;
@@ -2047,31 +2311,36 @@ mod tests {
             "",
             Field::obfuscated_string(FieldId::UserPassword, "secret"),
             Access::SEND_CHAT,
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
 
         let replies = admin.on_set_user_list(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert!(!replies[0].is_error());
         let notice = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ServerMsg request")
+            .context("expected a ServerMsg request")?
             .received(text_encoding::DEFAULT);
         assert_eq!(
-            notice.string(FieldId::Data).unwrap(),
+            notice.string(FieldId::Data).context("no Data field")?,
             "Cannot create account “” because there is already an account with that login."
         );
         assert!(state.account("").await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_new_record_with_a_taken_login_sends_a_server_notice() {
+    async fn set_user_list_new_record_with_a_taken_login_sends_a_server_notice()
+    -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
-        state.put_account("bob", Account::guest()).await.unwrap();
+        state
+            .put_account("bob", Account::guest())
+            .await
+            .map_err(anyhow::Error::msg)?;
         let mut rx = state.register_recipient(session.user_id).await;
 
         let record = user_list_record(
@@ -2080,26 +2349,36 @@ mod tests {
             "bob",
             Field::bytes(FieldId::UserPassword, vec![0u8]),
             Access::all(),
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
-        session.on_set_user_list(&request, &state).await.unwrap();
+        session
+            .on_set_user_list(&request, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let notice = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ServerMsg request")
+            .context("expected a ServerMsg request")?
             .received(text_encoding::DEFAULT);
         assert_eq!(notice.opcode(), Opcode::ServerMsg);
         assert_eq!(
             notice.field(FieldId::ChatOptions).map(Field::as_u16),
             Some(1)
         );
-        assert_eq!(state.account("bob").await.unwrap(), Account::guest());
+        assert_eq!(
+            state
+                .account("bob")
+                .await
+                .context("no account has this login")?,
+            Account::guest()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_delete_disconnects_the_online_session() {
+    async fn set_user_list_delete_disconnects_the_online_session() -> anyhow::Result<()> {
         let session = test_session("Admin", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -2113,7 +2392,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         state
             .insert_user(UserEntry {
                 user_id: 1,
@@ -2124,7 +2403,7 @@ mod tests {
                 access: Access::empty(),
                 access_extra: AccessExtra::default(),
                 account_name: "Bob".into(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -2140,10 +2419,10 @@ mod tests {
             "",
             Field::bytes(FieldId::UserPassword, vec![]),
             Access::empty(),
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![record]);
         let replies = session.on_set_user_list(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         assert!(state.account("bob").await.is_none());
 
@@ -2152,10 +2431,11 @@ mod tests {
             kick.as_deref(),
             Some("You are logged in with an account which was deleted.")
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_user_list_denied_without_matching_privilege() {
+    async fn set_user_list_denied_without_matching_privilege() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::empty());
         let state = Arc::<SharedState>::default();
 
@@ -2165,8 +2445,9 @@ mod tests {
             "bob",
             Field::obfuscated_string(FieldId::UserPassword, "secret"),
             Access::empty(),
-        );
+        )?;
         let request = request(Opcode::SetUserList, 1, vec![create]);
         assert!(session.on_set_user_list(&request, &state).await.is_err());
+        Ok(())
     }
 }

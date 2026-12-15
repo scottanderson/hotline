@@ -305,6 +305,7 @@ fn news_path(tx: &Transaction<IncomingRequest>) -> std::result::Result<HlPath, &
 mod tests {
     use std::sync::Arc;
 
+    use anyhow::Context;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -312,7 +313,7 @@ mod tests {
     use crate::state::RecipientMessage;
 
     #[tokio::test]
-    async fn newsfile_round_trips_through_post_and_get() {
+    async fn newsfile_round_trips_through_post_and_get() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -322,15 +323,24 @@ mod tests {
             1,
             vec![Field::string(FieldId::Data, "hello news")],
         );
-        session.on_old_post_news(&post, &state).await.unwrap();
+        session
+            .on_old_post_news(&post, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let get = request(Opcode::GetMsgs, 2, vec![]);
         let reply = session.on_get_msgs(&get, &state).await;
-        let reply = reply.unwrap();
-        let [reply] = reply.try_into().unwrap();
-        let news = reply.received(encoding).string(FieldId::Data).unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
+        let [reply] = reply
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
+        let news = reply
+            .received(encoding)
+            .string(FieldId::Data)
+            .context("no Data field")?;
         assert!(news.contains("hello news"));
         assert!(news.contains("From Alice"));
+        Ok(())
     }
 
     #[tokio::test]
@@ -347,7 +357,7 @@ mod tests {
 
     /// A board past a field's `u16` length sends its newest 65535 bytes.
     #[tokio::test]
-    async fn get_msgs_clamps_a_board_past_the_field_limit() {
+    async fn get_msgs_clamps_a_board_past_the_field_limit() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -359,27 +369,39 @@ mod tests {
                 1,
                 vec![Field::string(FieldId::Data, body)],
             );
-            session.on_old_post_news(&post, &state).await.unwrap();
+            session
+                .on_old_post_news(&post, &state)
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
         assert!(state.news().await.len() > MAX_FLAT_NEWS_LEN);
 
         let get = request(Opcode::GetMsgs, 2, vec![]);
         let reply = session.on_get_msgs(&get, &state).await;
-        let [reply] = reply.unwrap().try_into().unwrap();
+        let [reply] = reply
+            .map_err(anyhow::Error::msg)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         let received = reply.received(encoding);
-        let data = received.field(FieldId::Data).unwrap().as_bytes();
+        let data = received
+            .field(FieldId::Data)
+            .context("no Data field")?
+            .as_bytes();
         assert_eq!(data.len(), MAX_FLAT_NEWS_LEN);
         // Posts are prepended, so the clamp keeps the newest.
         assert!(data.starts_with(b"From Alice"));
         assert!(data.windows(6).any(|w| w == b"19xxxx"));
         assert!(!data.windows(5).any(|w| w == b"0xxxx"));
-        let reply = reply.into_reply().expect("expected a reply");
-        reply.try_encode(encoding).expect("clamped reply encodes");
+        let reply = reply.into_reply().context("expected a reply")?;
+        reply
+            .try_encode(encoding)
+            .context("clamped reply encodes")?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn old_post_news_publishes_once() {
+    async fn old_post_news_publishes_once() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut rx = state.register_recipient(1).await;
@@ -388,19 +410,23 @@ mod tests {
             1,
             vec![Field::string(FieldId::Data, "hello news")],
         );
-        session.on_old_post_news(&post, &state).await.unwrap();
+        session
+            .on_old_post_news(&post, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let notify = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a NewsfilePost request");
+            .context("expected a NewsfilePost request")?;
         assert_eq!(notify.opcode(), Opcode::NewMsg);
         assert!(rx.try_recv().is_err(), "published only once");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn old_post_news_still_replies_to_the_post_that_bans() {
+    async fn old_post_news_still_replies_to_the_post_that_bans() -> anyhow::Result<()> {
         let state = state_with_flood();
         let session = test_session("Alice", Access::all());
         let post = request(
@@ -409,17 +435,21 @@ mod tests {
             vec![Field::string(FieldId::Data, "buy now")],
         );
         for _ in 0..5 {
-            session.on_old_post_news(&post, &state).await.unwrap();
+            session
+                .on_old_post_news(&post, &state)
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
         let mut rx = state.register_recipient(session.user_id).await;
 
         let replies = session.on_old_post_news(&post, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
         assert!(rx.is_ended());
         assert!(rx.try_recv().is_err(), "the banning post is not published");
+        Ok(())
     }
 
     #[tokio::test]
@@ -443,7 +473,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_news_fldr_and_new_news_cat_create_items_get_news_cat_name_list_can_see() {
+    async fn new_news_fldr_and_new_news_cat_create_items_get_news_cat_name_list_can_see()
+    -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
@@ -455,9 +486,9 @@ mod tests {
         let [reply] = session
             .on_new_news_fldr(&mkdir, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
 
         let mkcategory = request(
@@ -468,39 +499,40 @@ mod tests {
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
 
         let listdir = request(Opcode::GetNewsCatNameList, 3, vec![]);
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let reply = reply.into_reply().expect("not a reply");
+        let reply = reply.into_reply().context("not a reply")?;
         assert_eq!(reply.field_list().len(), 2);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn get_news_cat_name_list_sends_the_old_field_below_version_15() {
+    async fn get_news_cat_name_list_sends_the_old_field_below_version_15() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let mut session = test_session("Alice", Access::all());
         let listdir = request(Opcode::GetNewsCatNameList, 1, vec![]);
 
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let reply = reply.received(text_encoding::DEFAULT);
         assert_eq!(
             reply.field(FieldId::NewsCatListData).map(Field::as_bytes),
@@ -511,12 +543,13 @@ mod tests {
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let reply = reply.received(text_encoding::DEFAULT);
         assert!(reply.field(FieldId::NewsCatListData).is_none());
         assert!(reply.field(FieldId::NewsCatListData15).is_some());
+        Ok(())
     }
 
     #[tokio::test]
@@ -535,14 +568,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn del_news_item_removes_a_bundle_and_requires_news_delete_fldr() {
+    async fn del_news_item_removes_a_bundle_and_requires_news_delete_fldr() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
             .news_mkdir("", &HlPath::default(), "Bundle")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let mut denied_access = Access::all();
         denied_access.remove(Access::NEWS_DELETE_FLDR);
@@ -552,7 +585,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["Bundle"]).try_encode(encoding).unwrap(),
+                HlPath::new(["Bundle"]).try_encode(encoding)?,
             )],
         );
         assert!(
@@ -565,36 +598,34 @@ mod tests {
         let [reply] = session
             .on_del_news_item(&delete, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
         let listdir = request(Opcode::GetNewsCatNameList, 2, vec![]);
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
-        let reply = reply.into_reply().expect("not a reply");
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
+        let reply = reply.into_reply().context("not a reply")?;
         assert_eq!(reply.field_list().len(), 0);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn post_news_art_get_news_art_data_and_get_news_art_name_list_round_trip_an_article() {
+    async fn post_news_art_get_news_art_data_and_get_news_art_name_list_round_trip_an_article()
+    -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
-        let path_field = || {
-            Field::bytes(
-                FieldId::NewsPath,
-                HlPath::new(["General"]).try_encode(encoding).unwrap(),
-            )
-        };
+            .map_err(anyhow::Error::msg)?;
+        let path = HlPath::new(["General"]).try_encode(encoding)?;
+        let path_field = || Field::bytes(FieldId::NewsPath, path.clone());
 
         let post = request(
             Opcode::PostNewsArt,
@@ -609,20 +640,20 @@ mod tests {
         let [reply] = session
             .on_post_news_art(&post, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
 
         let listcategory = request(Opcode::GetNewsArtNameList, 2, vec![path_field()]);
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let reply = reply.into_reply().expect("not a reply");
+        let reply = reply.into_reply().context("not a reply")?;
         assert_eq!(reply.field_list().len(), 1);
 
         let getthread = request(
@@ -637,9 +668,9 @@ mod tests {
         let [reply] = session
             .on_get_news_art_data(&getthread, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
         let data = reply
             .received(encoding)
@@ -659,24 +690,26 @@ mod tests {
         let [reply] = session
             .on_del_news_art(&delete, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
         let listcategory = request(Opcode::GetNewsArtNameList, 5, vec![path_field()]);
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn post_news_art_stores_text_as_utf8_and_sends_it_in_each_encoding() {
+    async fn post_news_art_stores_text_as_utf8_and_sends_it_in_each_encoding() -> anyhow::Result<()>
+    {
         let encoding = text_encoding::DEFAULT;
-        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
+        let utf8 = text_encoding::Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         let state = Arc::<SharedState>::default();
         let roman = test_session("Alice", Access::all());
         let unicode = test_session("Bob", Access::all());
@@ -684,9 +717,10 @@ mod tests {
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let path = HlPath::new(["General"]);
-        let path_field = || Field::bytes(FieldId::NewsPath, path.try_encode(encoding).unwrap());
+        let encoded = path.try_encode(encoding)?;
+        let path_field = || Field::bytes(FieldId::NewsPath, encoded.clone());
 
         let post = request(
             Opcode::PostNewsArt,
@@ -701,21 +735,27 @@ mod tests {
         let [reply] = roman
             .on_post_news_art(&post, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let stored = state.news_article("", &path, 1).await.unwrap();
+        let stored = state
+            .news_article("", &path, 1)
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(&*stored.data["text/plain"], "caf\u{e9}".as_bytes());
 
-        let listing = state.news_list_articles("", &path, utf8).await.unwrap();
+        let listing = state
+            .news_list_articles("", &path, utf8)
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(listing.articles[0].flavors[0].size, 5);
 
         let get = request(
             Opcode::GetNewsArtData,
             2,
             vec![
-                Field::bytes(FieldId::NewsPath, path.try_encode(utf8).unwrap()),
+                Field::bytes(FieldId::NewsPath, path.try_encode(utf8)?),
                 Field::u32(FieldId::NewsArtID, 1),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
             ],
@@ -723,17 +763,21 @@ mod tests {
         let [reply] = unicode
             .on_get_news_art_data(&get, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let reply = reply.received(encoding);
-        let data = reply.field(FieldId::NewsArtData).unwrap().as_bytes();
+        let data = reply
+            .field(FieldId::NewsArtData)
+            .context("no NewsArtData field")?
+            .as_bytes();
         assert_eq!(data, "caf\u{e9}".as_bytes());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn get_msgs_cuts_a_utf8_board_at_a_whole_character() {
-        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
+    async fn get_msgs_cuts_a_utf8_board_at_a_whole_character() -> anyhow::Result<()> {
+        let utf8 = text_encoding::Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         let session = test_session("Alice", Access::all());
         session.encoding.set(utf8);
         let state = Arc::<SharedState>::default();
@@ -744,52 +788,66 @@ mod tests {
                 1,
                 vec![Field::string(FieldId::Data, "\u{e9}".repeat(4000))],
             );
-            session.on_old_post_news(&post, &state).await.unwrap();
+            session
+                .on_old_post_news(&post, &state)
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
 
         let get = request(Opcode::GetMsgs, 2, vec![]);
         let reply = session.on_get_msgs(&get, &state).await;
-        let [reply] = reply.unwrap().try_into().unwrap();
+        let [reply] = reply
+            .map_err(anyhow::Error::msg)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         let reply = reply.received(utf8);
-        let data = reply.field(FieldId::Data).unwrap().as_bytes();
+        let data = reply
+            .field(FieldId::Data)
+            .context("no Data field")?
+            .as_bytes();
         assert!(data.len() <= MAX_FLAT_NEWS_LEN);
         assert!(std::str::from_utf8(data).is_ok());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn post_news_art_without_a_title_or_a_flavor_stores_them_empty() {
+    async fn post_news_art_without_a_title_or_a_flavor_stores_them_empty() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let path = HlPath::new(["General"]);
 
         let post = request(
             Opcode::PostNewsArt,
             1,
             vec![
-                Field::bytes(FieldId::NewsPath, path.try_encode(encoding).unwrap()),
+                Field::bytes(FieldId::NewsPath, path.try_encode(encoding)?),
                 Field::bytes(FieldId::NewsArtData, b"body".to_vec()),
             ],
         );
         let [reply] = session
             .on_post_news_art(&post, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let stored = state.news_article("", &path, 1).await.unwrap();
+        let stored = state
+            .news_article("", &path, 1)
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(&*stored.title, "");
         assert_eq!(&*stored.data[""], b"body");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn old_post_news_without_text_posts_an_empty_entry() {
+    async fn old_post_news_without_text_posts_an_empty_entry() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
@@ -797,21 +855,22 @@ mod tests {
         let [reply] = session
             .on_old_post_news(&post, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
         assert!(state.news().await.contains("Alice"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_news_fldr_names_an_existing_item() {
+    async fn new_news_fldr_names_an_existing_item() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let mkdir = request(
             Opcode::NewNewsFldr,
@@ -821,6 +880,7 @@ mod tests {
         assert_eq!(session
             .on_new_news_fldr(&mkdir, &state)
             .await, Err("Cannot create news bundle “General” because there is already an item or bundle with that name.".into()));
+        Ok(())
     }
 
     #[tokio::test]
@@ -846,7 +906,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_news_cat_without_a_name_creates_the_last_name_of_the_path() {
+    async fn new_news_cat_without_a_name_creates_the_last_name_of_the_path() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
@@ -856,15 +916,15 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["General"]).try_encode(encoding).unwrap(),
+                HlPath::new(["General"]).try_encode(encoding)?,
             )],
         );
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
         assert!(
             state
@@ -872,10 +932,11 @@ mod tests {
                 .await
                 .is_ok()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_news_cat_in_a_missing_bundle_is_an_error() {
+    async fn new_news_cat_in_a_missing_bundle_is_an_error() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
@@ -887,41 +948,43 @@ mod tests {
                 Field::string(FieldId::NewsCatName, "General"),
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["Nope"]).try_encode(encoding).unwrap(),
+                    HlPath::new(["Nope"]).try_encode(encoding)?,
                 ),
             ],
         );
         assert_eq!(session
             .on_new_news_cat(&mkcategory, &state)
             .await, Err("Cannot create news category “General” because the enclosing bundle could not be found.".into()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn del_news_art_without_an_article_id_finds_no_article() {
+    async fn del_news_art_without_an_article_id_finds_no_article() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let delete = request(
             Opcode::DelNewsArt,
             1,
             vec![Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["General"]).try_encode(encoding).unwrap(),
+                HlPath::new(["General"]).try_encode(encoding)?,
             )],
         );
         assert_eq!(
             session.on_del_news_art(&delete, &state).await,
             Err("Cannot delete article because an invalid category or item was specified.".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn get_news_art_data_in_a_missing_category_is_an_error() {
+    async fn get_news_art_data_in_a_missing_category_is_an_error() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
@@ -934,20 +997,22 @@ mod tests {
             session
                 .on_get_news_art_data(&get, &state)
                 .await
-                .unwrap_err(),
+                .err()
+                .context("the call succeeded")?,
             "Cannot get article data because the specified category could not be found."
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn post_news_art_with_an_empty_body_is_an_error() {
+    async fn post_news_art_with_an_empty_body_is_an_error() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let post = request(
             Opcode::PostNewsArt,
@@ -955,7 +1020,7 @@ mod tests {
             vec![
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["General"]).try_encode(encoding).unwrap(),
+                    HlPath::new(["General"]).try_encode(encoding)?,
                 ),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, Vec::new()),
@@ -968,12 +1033,13 @@ mod tests {
         let list = state
             .news_list_articles("", &HlPath::new(["General"]), encoding)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert!(list.articles.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn post_news_art_without_an_article_id_follows_the_policy() {
+    async fn post_news_art_without_an_article_id_follows_the_policy() -> anyhow::Result<()> {
         struct Refuse;
         impl crate::ServerPolicy for Refuse {
             fn error(&self, _case: crate::Silent) -> Option<std::borrow::Cow<'static, str>> {
@@ -988,7 +1054,7 @@ mod tests {
             vec![
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["General"]).try_encode(encoding).unwrap(),
+                    HlPath::new(["General"]).try_encode(encoding)?,
                 ),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"hi".to_vec()),
@@ -1002,22 +1068,24 @@ mod tests {
                 std::collections::HashMap::new(),
                 vec![],
             );
-            tree.insert_category(&[], "General", full).unwrap();
-            SharedState::new(crate::Providers {
+            tree.insert_category(&[], "General", full)
+                .map_err(anyhow::Error::msg)?;
+            anyhow::Ok(SharedState::new(crate::Providers {
                 threaded_news: Arc::new(crate::InMemoryNewsProvider::with_tree(tree)),
                 policy,
                 ..crate::Providers::default()
-            })
+            }))
         };
 
-        let openline = state(Arc::new(crate::OpenlinePolicy));
+        let openline = state(Arc::new(crate::OpenlinePolicy))?;
         assert_eq!(session.on_post_news_art(&post, &openline).await, Ok(vec![]));
-        let refuse = state(Arc::new(Refuse));
+        let refuse = state(Arc::new(Refuse))?;
         assert!(session.on_post_news_art(&post, &refuse).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn post_news_art_denied_without_post_news_art() {
+    async fn post_news_art_denied_without_post_news_art() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let mut access = Access::all();
@@ -1026,7 +1094,7 @@ mod tests {
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let post = request(
             Opcode::PostNewsArt,
@@ -1034,12 +1102,13 @@ mod tests {
             vec![
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["General"]).try_encode(encoding).unwrap(),
+                    HlPath::new(["General"]).try_encode(encoding)?,
                 ),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"x".to_vec()),
             ],
         );
         assert!(session.on_post_news_art(&post, &state).await.is_err());
+        Ok(())
     }
 }

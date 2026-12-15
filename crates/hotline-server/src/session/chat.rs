@@ -514,9 +514,11 @@ fn chat_request_replies(result: Reply, state: &SharedState) -> Reply {
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Instant;
 
+    use anyhow::Context;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -525,7 +527,7 @@ mod tests {
     use crate::state::{ConsoleUpdate, RecipientMessage, UserEntry};
 
     #[tokio::test]
-    async fn chat_send_past_the_byte_limit_bans_before_the_access_check() {
+    async fn chat_send_past_the_byte_limit_bans_before_the_access_check() -> anyhow::Result<()> {
         let state = state_with_flood();
         let mut session = test_session("Alice", Access::all());
         let rx = state.register_recipient(session.user_id).await;
@@ -542,7 +544,7 @@ mod tests {
             session
                 .on_chat_send(&line(i), &state, &config)
                 .await
-                .unwrap();
+                .map_err(anyhow::Error::msg)?;
         }
         session.access.remove(Access::SEND_CHAT);
 
@@ -552,10 +554,11 @@ mod tests {
         );
         assert!(rx.is_ended());
         assert!(state.is_banned(session.remote_addr.ip()).await.is_some());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_relay_starts_with_cr_for_scrollback_clients() {
+    async fn chat_relay_starts_with_cr_for_scrollback_clients() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
@@ -577,15 +580,16 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(encoding)
             .string(FieldId::Data)
-            .unwrap();
+            .context("no Data field")?;
         assert_eq!(text, "\r        Alice:  hi");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_relay_uses_emote_format_for_style_1() {
+    async fn chat_relay_uses_emote_format_for_style_1() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
@@ -610,15 +614,16 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(encoding)
             .string(FieldId::Data)
-            .unwrap();
+            .context("no Data field")?;
         assert_eq!(text, "\r *** Alice waves");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_send_relay_is_cut_to_8192_bytes() {
+    async fn chat_send_relay_is_cut_to_8192_bytes() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
         let request = request(
@@ -631,21 +636,22 @@ mod tests {
         session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let relay = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(text_encoding::DEFAULT);
-        let text = relay.string(FieldId::Data).unwrap();
+        let text = relay.string(FieldId::Data).context("no Data field")?;
         assert_eq!(text.len(), MAX_CHAT_LINE);
         assert!(text.starts_with("\r        Alice:  aaa"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_relay_prefixes_every_line_of_a_multiline_message() {
+    async fn chat_relay_prefixes_every_line_of_a_multiline_message() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
@@ -667,15 +673,16 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(encoding)
             .string(FieldId::Data)
-            .unwrap();
+            .context("no Data field")?;
         assert_eq!(text, "\r        Alice:  line one\r        Alice:  line two");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_relay_truncates_a_long_name_keeping_its_start() {
+    async fn chat_relay_truncates_a_long_name_keeping_its_start() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("ANameThatIsWayTooLong", Access::default());
         let state = Arc::<SharedState>::default();
@@ -697,15 +704,16 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(encoding)
             .string(FieldId::Data)
-            .unwrap();
+            .context("no Data field")?;
         assert_eq!(text, "\rANameThatIsWa:  hi");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_relay_keeps_normal_format_for_non_emote_style() {
+    async fn chat_relay_keeps_normal_format_for_non_emote_style() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
@@ -730,15 +738,17 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(encoding)
             .string(FieldId::Data)
-            .unwrap();
+            .context("no Data field")?;
         assert_eq!(text, "\r        Alice:  hi");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_starting_with_slash_dispatches_as_a_console_command_not_a_relay() {
+    async fn chat_starting_with_slash_dispatches_as_a_console_command_not_a_relay()
+    -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::default());
         session.access_extra.insert(AccessExtra::MANAGE_USERS);
         let state = Arc::<SharedState>::default();
@@ -755,7 +765,7 @@ mod tests {
 
         let mut rx = state.register_recipient(1).await;
         let reply = session.on_chat_send(&request, &state, &config).await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
 
         // `/users` answers with a private message from the server name.
         assert!(rx.try_recv().is_err());
@@ -775,11 +785,12 @@ mod tests {
                 .map(Field::as_u16),
             Some(session.user_id)
         );
+        Ok(())
     }
 
     /// A command typed in a private room replies in that room.
     #[tokio::test]
-    async fn console_reply_in_a_private_room_carries_its_chat_id() {
+    async fn console_reply_in_a_private_room_carries_its_chat_id() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
         let request = request(
@@ -794,7 +805,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
 
         assert_eq!(reply[0].opcode(), Some(Opcode::ChatMsg));
         assert_eq!(
@@ -804,11 +815,12 @@ mod tests {
                 .map(Field::as_u32),
             Some(7)
         );
+        Ok(())
     }
 
     /// With no console prefix configured, a would-be command is just chat.
     #[tokio::test]
-    async fn chat_starting_with_slash_relays_as_chat_when_console_is_off() {
+    async fn chat_starting_with_slash_relays_as_chat_when_console_is_off() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::default());
         session.access_extra.insert(AccessExtra::MANAGE_USERS);
         let state = Arc::<SharedState>::default();
@@ -822,24 +834,23 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
 
         assert!(reply.is_empty());
-        let relayed = rx.try_recv().expect("relayed as ordinary chat");
-        let Some(chat) = relayed.into_request() else {
-            panic!("expected a chat request");
-        };
+        let relayed = rx.try_recv().context("relayed as ordinary chat")?;
+        let chat = relayed.into_request().context("not a chat request")?;
         let text = chat
             .received(text_encoding::DEFAULT)
             .field(FieldId::Data)
-            .unwrap()
+            .context("no Data field")?
             .as_string();
         assert!(text.contains("/users"), "{text}");
+        Ok(())
     }
 
     /// A different prefix dispatches; `/` then relays as ordinary chat.
     #[tokio::test]
-    async fn console_prefix_is_configurable() {
+    async fn console_prefix_is_configurable() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::default());
         session.access_extra.insert(AccessExtra::MANAGE_USERS);
         let state = Arc::<SharedState>::default();
@@ -855,15 +866,16 @@ mod tests {
 
         let mut rx = state.register_recipient(1).await;
         let reply = session.on_chat_send(&request, &state, &config).await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
 
         assert!(rx.try_recv().is_err(), "a command must not relay as chat");
         assert_eq!(reply.len(), 1);
         assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn console_command_is_denied_without_send_chat() {
+    async fn console_command_is_denied_without_send_chat() -> anyhow::Result<()> {
         // SEND_CHAT is required even though /users itself needs only MANAGE_USERS.
         let mut session = test_session("Alice", Access::empty());
         session.access_extra.insert(AccessExtra::MANAGE_USERS);
@@ -877,17 +889,18 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
         let text = reply[0]
             .received(text_encoding::DEFAULT)
             .field(FieldId::Data)
-            .unwrap()
+            .context("no Data field")?
             .as_string();
         assert!(text.contains("not allowed"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_send_without_data_relays_an_empty_line() {
+    async fn chat_send_without_data_relays_an_empty_line() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
         let request = request(Opcode::ChatSend, 1, vec![]);
@@ -896,22 +909,23 @@ mod tests {
         session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let relay = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request")
+            .context("expected a Chat request")?
             .received(text_encoding::DEFAULT);
         assert_eq!(
             relay.string(FieldId::Data).as_deref(),
             Some("\r        Alice:  ")
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_send_without_send_chat_or_data_sends_a_server_notice() {
+    async fn chat_send_without_send_chat_or_data_sends_a_server_notice() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::empty());
         let state = Arc::<SharedState>::default();
         let request = request(Opcode::ChatSend, 1, vec![]);
@@ -919,14 +933,15 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
 
         assert_eq!(reply.len(), 1);
         assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn chat_send_without_send_chat_sends_a_server_notice() {
+    async fn chat_send_without_send_chat_sends_a_server_notice() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::empty());
         let state = Arc::<SharedState>::default();
         let request = request(
@@ -938,7 +953,7 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
             .await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
 
         assert_eq!(reply.len(), 1);
         assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
@@ -949,10 +964,11 @@ mod tests {
                 .map(Field::as_u16),
             Some(1)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn unrecognized_console_command_replies_command_not_found() {
+    async fn unrecognized_console_command_replies_command_not_found() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
         let request = request(
@@ -964,17 +980,18 @@ mod tests {
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
-        let reply = reply.unwrap();
+        let reply = reply.map_err(anyhow::Error::msg)?;
         let text = reply[0]
             .received(text_encoding::DEFAULT)
             .field(FieldId::Data)
-            .unwrap()
+            .context("no Data field")?
             .as_string();
         assert_eq!(text, "\rcommand not found: Nope");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn console_access_update_is_applied_live_and_broadcast() {
+    async fn console_access_update_is_applied_live_and_broadcast() -> anyhow::Result<()> {
         let mut session = test_session("Bob", Access::default());
         session.user_id = 2;
         let state = Arc::<SharedState>::default();
@@ -999,13 +1016,13 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a UserChange request");
+            .context("expected a UserChange request")?;
         assert_eq!(change.opcode(), Opcode::NotifyChangeUser);
         assert_eq!(
             change
                 .received(text_encoding::DEFAULT)
                 .field(FieldId::UserIconID)
-                .unwrap()
+                .context("no UserIconID field")?
                 .as_u16(),
             7
         );
@@ -1015,6 +1032,7 @@ mod tests {
                 .string(FieldId::UserName),
             Some("Bobby".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -1064,7 +1082,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chat_room_create_invite_and_room_scoped_chat() {
+    async fn chat_room_create_invite_and_room_scoped_chat() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let creator = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1078,7 +1096,7 @@ mod tests {
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -1096,7 +1114,7 @@ mod tests {
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -1112,23 +1130,23 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
         let reply = creator.on_invite_new_chat(&create, &state).await;
-        let reply = reply.unwrap().remove(0);
+        let reply = reply.map_err(anyhow::Error::msg)?.remove(0);
         let chat_id = reply
             .received(encoding)
             .field(FieldId::ChatID)
-            .unwrap()
+            .context("no ChatID field")?
             .as_u32();
 
         let invite = bob_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected an InviteToChat request");
+            .context("expected an InviteToChat request")?;
         assert_eq!(
             invite
                 .received(encoding)
                 .field(FieldId::ChatID)
-                .unwrap()
+                .context("no ChatID field")?
                 .as_u32(),
             chat_id
         );
@@ -1141,16 +1159,15 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let join_reply = bob.on_join_chat(&join, &state).await;
-        let [join_reply] = join_reply.unwrap().try_into().unwrap();
+        let [join_reply] = join_reply
+            .map_err(anyhow::Error::msg)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let user_list_ids: Vec<u16> = join_reply
             .received(encoding)
             .fields(FieldId::UserNameWithInfo)
-            .map(|f| {
-                UserNameWithInfo::decode(f.as_bytes(), encoding)
-                    .unwrap()
-                    .user_id
-            })
-            .collect();
+            .map(|f| UserNameWithInfo::decode(f.as_bytes(), encoding).map(|entry| entry.user_id))
+            .collect::<Result<_, _>>()?;
         assert_eq!(
             user_list_ids,
             vec![1, 2],
@@ -1158,7 +1175,10 @@ mod tests {
         );
         assert!(join_reply.field(FieldId::ChatSubject).is_none());
 
-        let members = state.chat_room_members(chat_id).await.unwrap();
+        let members = state
+            .chat_room_members(chat_id)
+            .await
+            .context("no room has this ID")?;
         assert_eq!(members.len(), 2);
 
         // Room chat goes via targeted delivery, not the public broadcast.
@@ -1174,25 +1194,29 @@ mod tests {
         creator
             .on_chat_send(&room_chat, &state, &ServerConfig::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let delivered = creator_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a room-chat request");
+            .context("expected a room-chat request")?;
         assert_eq!(
-            delivered.received(encoding).string(FieldId::Data).unwrap(),
+            delivered
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "\r        Alice:  room only"
         );
         assert!(
             creator_rx.try_recv().is_err(),
             "must not also broadcast room chat publicly"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn leave_chat_of_the_main_room_does_nothing() {
+    async fn leave_chat_of_the_main_room_does_nothing() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state.add_chat_member(0, 1).await;
         state.add_chat_member(0, 2).await;
@@ -1203,7 +1227,14 @@ mod tests {
         let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 0)]);
         assert_eq!(bob.on_leave_chat(&part, &state).await, Ok(vec![]));
         assert!(creator_rx.try_recv().is_err());
-        assert!(state.chat_room_members(0).await.unwrap().contains(&2));
+        assert!(
+            state
+                .chat_room_members(0)
+                .await
+                .context("no room has this ID")?
+                .contains(&2)
+        );
+        Ok(())
     }
 
     #[tokio::test]
@@ -1224,7 +1255,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn leave_chat_sends_no_reply_but_still_notifies_remaining_members() {
+    async fn leave_chat_sends_no_reply_but_still_notifies_remaining_members() -> anyhow::Result<()>
+    {
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
         state.add_chat_member(chat_id, 2).await;
@@ -1238,7 +1270,7 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let replies = bob.on_leave_chat(&part, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert!(replies.is_empty(), "leaving a chat room gets no reply");
 
@@ -1246,12 +1278,12 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a NotifyChatDeleteUser request");
+            .context("expected a NotifyChatDeleteUser request")?;
         assert_eq!(
             notify
                 .received(text_encoding::DEFAULT)
                 .field(FieldId::ChatID)
-                .unwrap()
+                .context("no ChatID field")?
                 .as_u32(),
             chat_id
         );
@@ -1259,17 +1291,21 @@ mod tests {
             notify
                 .received(text_encoding::DEFAULT)
                 .field(FieldId::UserID)
-                .unwrap()
+                .context("no UserID field")?
                 .as_u16(),
             2
         );
 
-        let members = state.chat_room_members(chat_id).await.unwrap();
+        let members = state
+            .chat_room_members(chat_id)
+            .await
+            .context("no room has this ID")?;
         assert_eq!(members, vec![1]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn join_chat_lets_each_user_into_an_open_room_and_notifies_once() {
+    async fn join_chat_lets_each_user_into_an_open_room_and_notifies_once() -> anyhow::Result<()> {
         let bob = Session {
             user_id: 2,
             ..test_session("Bob", Access::all())
@@ -1284,12 +1320,26 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
 
-        assert!(!bob.on_join_chat(&join, &state).await.unwrap()[0].is_error());
+        assert!(
+            !bob.on_join_chat(&join, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
         assert!(creator_rx.try_recv().is_ok());
-        assert!(!bob.on_join_chat(&join, &state).await.unwrap()[0].is_error());
+        assert!(
+            !bob.on_join_chat(&join, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
         assert!(creator_rx.try_recv().is_err());
-        let members = state.chat_room_members(chat_id).await.unwrap();
+        let members = state
+            .chat_room_members(chat_id)
+            .await
+            .context("no room has this ID")?;
         assert_eq!(members, vec![1, 2]);
+        Ok(())
     }
 
     #[tokio::test]
@@ -1329,7 +1379,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn join_chat_sends_the_subject_only_when_the_room_has_one() {
+    async fn join_chat_sends_the_subject_only_when_the_room_has_one() -> anyhow::Result<()> {
         let bob = test_session("Bob", Access::all());
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
@@ -1341,13 +1391,19 @@ mod tests {
 
         state.invite(chat_id, bob.user_id).await;
         let reply = bob.on_join_chat(&join, &state).await;
-        let [reply] = reply.unwrap().try_into().unwrap();
+        let [reply] = reply
+            .map_err(anyhow::Error::msg)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(reply.field(FieldId::ChatSubject).is_none());
 
         state.set_chat_subject(chat_id, "Topic").await;
         state.invite(chat_id, bob.user_id).await;
         let reply = bob.on_join_chat(&join, &state).await;
-        let [reply] = reply.unwrap().try_into().unwrap();
+        let [reply] = reply
+            .map_err(anyhow::Error::msg)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert_eq!(
             reply
                 .received(text_encoding::DEFAULT)
@@ -1355,6 +1411,7 @@ mod tests {
                 .as_deref(),
             Some("Topic")
         );
+        Ok(())
     }
 
     /// Real clients encode small integer fields (including a chat room
@@ -1364,7 +1421,7 @@ mod tests {
     ///
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     #[tokio::test]
-    async fn join_chat_accepts_a_short_encoded_chat_id() {
+    async fn join_chat_accepts_a_short_encoded_chat_id() -> anyhow::Result<()> {
         let bob = test_session("Bob", Access::all());
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
@@ -1376,16 +1433,20 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let reply = bob.on_join_chat(&join, &state).await;
-        let [reply] = reply.unwrap().try_into().unwrap();
+        let [reply] = reply
+            .map_err(anyhow::Error::msg)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         assert!(
             !reply.is_error(),
             "a short-encoded chat id should still be found"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn joining_a_password_protected_room_requires_the_right_password() {
+    async fn joining_a_password_protected_room_requires_the_right_password() -> anyhow::Result<()> {
         let bob = test_session("Bob", Access::all());
         let state = state_with_policy(InvitedChatRooms);
         let chat_id = state.create_chat_room(1).await;
@@ -1416,11 +1477,17 @@ mod tests {
                 Field::string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        assert!(!bob.on_join_chat(&right_password, &state).await.unwrap()[0].is_error());
+        assert!(
+            !bob.on_join_chat(&right_password, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_pending_invite_bypasses_a_rooms_password() {
+    async fn a_pending_invite_bypasses_a_rooms_password() -> anyhow::Result<()> {
         let bob = test_session("Bob", Access::all());
         let state = state_with_policy(InvitedChatRooms);
         let chat_id = state.create_chat_room(1).await;
@@ -1432,11 +1499,18 @@ mod tests {
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
-        assert!(!bob.on_join_chat(&join, &state).await.unwrap()[0].is_error());
+        assert!(
+            !bob.on_join_chat(&join, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_chat_subject_lets_each_user_set_or_clear_an_open_rooms_subject() {
+    async fn set_chat_subject_lets_each_user_set_or_clear_an_open_rooms_subject()
+    -> anyhow::Result<()> {
         let outsider = Session {
             user_id: 2,
             ..test_session("Eve", Access::all())
@@ -1450,19 +1524,30 @@ mod tests {
             Field::string(FieldId::ChatSubject, "Topic"),
         ]);
         assert!(outsider.try_set_chat_subject(&set, &state).await.is_ok());
-        assert_eq!(&*state.chat_room(chat_id).await.unwrap().subject, "Topic");
+        assert_eq!(
+            &*state
+                .chat_room(chat_id)
+                .await
+                .context("no room has this ID")?
+                .subject,
+            "Topic"
+        );
 
         let clear = subject(vec![
             Field::u32(FieldId::ChatID, chat_id),
             Field::string(FieldId::UserPassword, "hunter2"),
         ]);
         assert!(outsider.try_set_chat_subject(&clear, &state).await.is_ok());
-        let room = state.chat_room(chat_id).await.unwrap();
+        let room = state
+            .chat_room(chat_id)
+            .await
+            .context("no room has this ID")?;
         assert_eq!((&*room.subject, &*room.password), ("", ""));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_chat_subject_of_the_public_chat_fails_when_open() {
+    async fn set_chat_subject_of_the_public_chat_fails_when_open() -> anyhow::Result<()> {
         let mut admin = test_session("Admin", Access::all());
         admin.access_extra.insert(AccessExtra::SET_SUBJECT);
         let state = Arc::<SharedState>::default();
@@ -1476,11 +1561,19 @@ mod tests {
             ],
         );
         assert!(admin.try_set_chat_subject(&request, &state).await.is_err());
-        assert_eq!(&*state.chat_room(0).await.unwrap().subject, "");
+        assert_eq!(
+            &*state
+                .chat_room(0)
+                .await
+                .context("no room has this ID")?
+                .subject,
+            ""
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn setting_a_private_rooms_subject_requires_membership() {
+    async fn setting_a_private_rooms_subject_requires_membership() -> anyhow::Result<()> {
         let outsider = test_session("Eve", Access::all());
         let outsider = Session {
             user_id: 2,
@@ -1499,11 +1592,19 @@ mod tests {
         );
         let replies = outsider.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_err());
-        assert_eq!(&*state.chat_room(chat_id).await.unwrap().subject, "");
+        assert_eq!(
+            &*state
+                .chat_room(chat_id)
+                .await
+                .context("no room has this ID")?
+                .subject,
+            ""
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_member_can_set_a_private_rooms_password() {
+    async fn a_member_can_set_a_private_rooms_password() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let member = test_session("Alice", Access::all());
         let state = state_with_policy(InvitedChatRooms);
@@ -1521,7 +1622,11 @@ mod tests {
         let replies = member.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_ok());
         assert_eq!(
-            &*state.chat_room(chat_id).await.unwrap().password,
+            &*state
+                .chat_room(chat_id)
+                .await
+                .context("no room has this ID")?
+                .password,
             "hunter2"
         );
 
@@ -1529,15 +1634,16 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ChatSubject request");
+            .context("expected a ChatSubject request")?;
         assert_eq!(
             notify.received(encoding).string(FieldId::UserPassword),
             Some("hunter2".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_chat_subject_cuts_the_subject_to_255_bytes() {
+    async fn set_chat_subject_cuts_the_subject_to_255_bytes() -> anyhow::Result<()> {
         let member = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(member.user_id).await;
@@ -1553,13 +1659,23 @@ mod tests {
         let replies = member.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_ok());
         assert_eq!(
-            state.chat_room(chat_id).await.unwrap().subject.len(),
-            state.policy().text_limits().chat_subject.unwrap()
+            state
+                .chat_room(chat_id)
+                .await
+                .context("no room has this ID")?
+                .subject
+                .len(),
+            state
+                .policy()
+                .text_limits()
+                .chat_subject
+                .context("no limit is set")?
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn setting_the_global_room_subject_requires_set_subject() {
+    async fn setting_the_global_room_subject_requires_set_subject() -> anyhow::Result<()> {
         let guest = test_session("Guest", Access::empty());
         let state = state_with_policy(InvitedChatRooms);
 
@@ -1573,11 +1689,19 @@ mod tests {
         );
         let replies = guest.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_err());
-        assert_eq!(&*state.chat_room(0).await.unwrap().subject, "");
+        assert_eq!(
+            &*state
+                .chat_room(0)
+                .await
+                .context("no room has this ID")?
+                .subject,
+            ""
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn setting_the_global_room_subject_broadcasts_to_everyone() {
+    async fn setting_the_global_room_subject_broadcasts_to_everyone() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut admin = test_session("Admin", Access::empty());
         admin.access_extra.insert(AccessExtra::SET_SUBJECT);
@@ -1594,18 +1718,25 @@ mod tests {
         );
         let replies = admin.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_ok());
-        assert_eq!(&*state.chat_room(0).await.unwrap().subject, "Welcome");
+        assert_eq!(
+            &*state
+                .chat_room(0)
+                .await
+                .context("no room has this ID")?
+                .subject,
+            "Welcome"
+        );
 
         let notify = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ChatSubject request");
+            .context("expected a ChatSubject request")?;
         assert_eq!(
             notify
                 .received(encoding)
                 .field(FieldId::ChatID)
-                .unwrap()
+                .context("no ChatID field")?
                 .as_u32(),
             0
         );
@@ -1613,7 +1744,7 @@ mod tests {
             notify
                 .received(encoding)
                 .field(FieldId::ChatID)
-                .unwrap()
+                .context("no ChatID field")?
                 .as_u32(),
             0
         );
@@ -1621,10 +1752,12 @@ mod tests {
             notify.received(encoding).string(FieldId::ChatSubject),
             Some("Welcome".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn invite_to_chat_invites_every_listed_user_and_skips_a_failed_one() {
+    async fn invite_to_chat_invites_every_listed_user_and_skips_a_failed_one() -> anyhow::Result<()>
+    {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(alice.user_id).await;
@@ -1651,9 +1784,10 @@ mod tests {
                 .try_recv()
                 .ok()
                 .and_then(RecipientMessage::into_request)
-                .expect("expected an InviteToChat request");
+                .context("expected an InviteToChat request")?;
             assert_eq!(delivered.opcode(), Opcode::InviteToChat);
         }
+        Ok(())
     }
 
     #[tokio::test]
@@ -1723,7 +1857,7 @@ mod tests {
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -1761,7 +1895,7 @@ mod tests {
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -1786,7 +1920,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chat_invite_bounces_and_is_not_delivered_when_target_refuses() {
+    async fn chat_invite_bounces_and_is_not_delivered_when_target_refuses() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1807,18 +1941,24 @@ mod tests {
                 Field::u16(FieldId::UserID, 2),
             ],
         );
-        let replies = alice.try_invite_to_chat(&invite, &state).await.unwrap();
+        let replies = alice
+            .try_invite_to_chat(&invite, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 1);
         assert_eq!(
-            replies[0].received(encoding).string(FieldId::Data).unwrap(),
+            replies[0]
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "Bob does not accept private chats."
         );
         assert_eq!(
             replies[0]
                 .received(encoding)
                 .field(FieldId::Options)
-                .unwrap()
+                .context("no Options field")?
                 .as_u16(),
             u16::from(MsgOption::RefuseChat)
         );
@@ -1826,10 +1966,11 @@ mod tests {
             bob_rx.try_recv().is_err(),
             "a refusing target must not receive the invite"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn invite_new_chat_with_no_user_creates_a_room_for_the_creator() {
+    async fn invite_new_chat_with_no_user_creates_a_room_for_the_creator() -> anyhow::Result<()> {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -1837,22 +1978,27 @@ mod tests {
         let [reply] = alice
             .on_invite_new_chat(&invite, &state)
             .await
-            .unwrap()
+            .map_err(anyhow::Error::msg)?
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         assert!(!reply.is_error());
         let chat_id = reply
             .received(text_encoding::DEFAULT)
             .field(FieldId::ChatID)
             .map(Field::as_u32)
-            .unwrap();
-        let room = state.chat_room(chat_id).await.unwrap();
+            .context("no ChatID field")?;
+        let room = state
+            .chat_room(chat_id)
+            .await
+            .context("no room has this ID")?;
         assert_eq!(room.members, [alice.user_id]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn invite_new_chat_bounces_and_is_not_delivered_when_target_refuses() {
+    async fn invite_new_chat_bounces_and_is_not_delivered_when_target_refuses() -> anyhow::Result<()>
+    {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1869,14 +2015,14 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
         let replies = alice.on_invite_new_chat(&invite, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
             replies[0]
                 .received(text_encoding::DEFAULT)
                 .string(FieldId::Data)
-                .unwrap(),
+                .context("no Data field")?,
             "Bob does not accept private chats."
         );
         assert!(!replies[1].is_error());
@@ -1884,16 +2030,17 @@ mod tests {
             .received(text_encoding::DEFAULT)
             .field(FieldId::ChatID)
             .map(Field::as_u32)
-            .unwrap();
+            .context("no ChatID field")?;
         assert!(!state.is_invited(chat_id, 2).await);
         assert!(
             bob_rx.try_recv().is_err(),
             "a refusing target must not receive the invite"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn joining_clears_the_invite() {
+    async fn joining_clears_the_invite() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
         state.invite(chat_id, 2).await;
@@ -1908,13 +2055,16 @@ mod tests {
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
-        bob.on_join_chat(&join, &state).await.unwrap();
+        bob.on_join_chat(&join, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(!state.is_invited(chat_id, 2).await);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn declining_clears_the_invite() {
+    async fn declining_clears_the_invite() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
         state.invite(chat_id, 2).await;
@@ -1929,14 +2079,15 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let replies = bob.on_reject_chat_invite(&decline, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert!(replies.is_empty());
         assert!(!state.is_invited(chat_id, 2).await);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn declining_notifies_the_room() {
+    async fn declining_notifies_the_room() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
@@ -1953,26 +2104,30 @@ mod tests {
             vec![Field::u32(FieldId::ChatID, chat_id)],
         );
         let replies = bob.on_reject_chat_invite(&decline, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(replies.is_empty());
 
         let notify = alice_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Chat request notifying the room");
+            .context("expected a Chat request notifying the room")?;
         assert_eq!(notify.opcode(), Opcode::ChatMsg);
         assert_eq!(
-            notify.received(encoding).string(FieldId::Data).unwrap(),
+            notify
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "\r<<< \"Bob\" declined invitation to chat >>>"
         );
         assert_eq!(
             notify
                 .received(encoding)
                 .field(FieldId::ChatID)
-                .unwrap()
+                .context("no ChatID field")?
                 .as_u32(),
             chat_id
         );
+        Ok(())
     }
 }

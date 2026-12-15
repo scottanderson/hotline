@@ -298,9 +298,11 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{IpAddr, SocketAddr};
     use std::sync::Arc;
     use std::time::Instant;
 
+    use anyhow::Context;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -320,7 +322,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_user_name_list_skips_a_user_with_an_empty_name() {
+    async fn get_user_name_list_skips_a_user_with_an_empty_name() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         for (user_id, name) in [(2, ""), (3, "Carol")] {
@@ -334,7 +336,7 @@ mod tests {
                     client_version: None,
                     access: Access::empty(),
                     access_extra: AccessExtra::default(),
-                    remote_addr: "192.0.2.1:5500".parse().unwrap(),
+                    remote_addr: SocketAddr::from(([192, 0, 2, 1], 5500)),
                     connected_at: Instant::now(),
                     last_active: Instant::now(),
                     refuses_pm: false,
@@ -346,24 +348,23 @@ mod tests {
         let request = request(Opcode::GetUserNameList, 1, vec![]);
 
         let reply = session.on_get_user_name_list(&request, &state).await;
-        let reply = &reply.unwrap()[0];
+        let reply = &reply.map_err(anyhow::Error::msg)?[0];
         let encoding = text_encoding::DEFAULT;
         let ids: Vec<u16> = reply
             .received(encoding)
             .fields(FieldId::UserNameWithInfo)
-            .map(|f| {
-                UserNameWithInfo::decode(f.as_bytes(), encoding)
-                    .unwrap()
-                    .user_id
-            })
-            .collect();
+            .map(|f| UserNameWithInfo::decode(f.as_bytes(), encoding).map(|entry| entry.user_id))
+            .collect::<Result<_, _>>()?;
         assert_eq!(ids, [3]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn get_user_name_list_encodes_entries_using_the_sessions_active_encoding() {
+    async fn get_user_name_list_encodes_entries_using_the_sessions_active_encoding()
+    -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
-        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis").unwrap();
+        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis")
+            .map_err(anyhow::Error::msg)?;
         session.encoding.set(sjis);
         let state = Arc::<SharedState>::default();
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"; // "こんにちは"
@@ -377,7 +378,7 @@ mod tests {
                 client_version: None,
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
-                remote_addr: "192.0.2.1:5500".parse().unwrap(),
+                remote_addr: SocketAddr::from(([192, 0, 2, 1], 5500)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -388,13 +389,14 @@ mod tests {
         let request = request(Opcode::GetUserNameList, 1, vec![]);
 
         let reply = session.on_get_user_name_list(&request, &state).await;
-        let reply = &reply.unwrap()[0];
+        let reply = &reply.map_err(anyhow::Error::msg)?[0];
         let entry = reply
             .received(sjis)
             .field(FieldId::UserNameWithInfo)
-            .map(|f| UserNameWithInfo::decode(f.as_bytes(), sjis).unwrap())
-            .expect("expected bob's user list entry");
+            .map(|f| UserNameWithInfo::decode(f.as_bytes(), sjis))
+            .context("expected bob's user list entry")??;
         assert_eq!(&*entry.name, konnichiwa);
+        Ok(())
     }
 
     #[tokio::test]
@@ -412,7 +414,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_client_info_text_sends_the_basic_lines_by_default() {
+    async fn get_client_info_text_sends_the_basic_lines_by_default() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -426,7 +428,7 @@ mod tests {
                 client_version: Some(185),
                 access: Access::empty(),
                 access_extra: AccessExtra::default(),
-                remote_addr: "192.0.2.1:5500".parse().unwrap(),
+                remote_addr: SocketAddr::from(([192, 0, 2, 1], 5500)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -441,8 +443,11 @@ mod tests {
         );
 
         let reply = session.on_get_client_info_text(&request, &state).await;
-        let reply = &reply.unwrap()[0];
-        let text = reply.received(encoding).string(FieldId::Data).unwrap();
+        let reply = &reply.map_err(anyhow::Error::msg)?[0];
+        let text = reply
+            .received(encoding)
+            .string(FieldId::Data)
+            .context("no Data field")?;
         assert!(text.starts_with(
             "Nickname:   Bob\r\
              Name:       \r\
@@ -450,10 +455,11 @@ mod tests {
              Address:    192.0.2.1\r\r\
              -------- File Downloads ---------\r"
         ));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn get_client_info_text_names_the_user_and_lists_no_transfers() {
+    async fn get_client_info_text_names_the_user_and_lists_no_transfers() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -467,7 +473,7 @@ mod tests {
                 client_version: Some(185),
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
-                remote_addr: "192.0.2.1:5500".parse().unwrap(),
+                remote_addr: SocketAddr::from(([192, 0, 2, 1], 5500)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -482,13 +488,19 @@ mod tests {
         );
 
         let reply = session.on_get_client_info_text(&request, &state).await;
-        let reply = &reply.unwrap()[0];
+        let reply = &reply.map_err(anyhow::Error::msg)?[0];
         assert_eq!(
-            reply.received(encoding).string(FieldId::UserName).unwrap(),
+            reply
+                .received(encoding)
+                .string(FieldId::UserName)
+                .context("no UserName field")?,
             "Bob"
         );
         assert!(reply.field(FieldId::UserID).is_none());
-        let text = reply.received(encoding).string(FieldId::Data).unwrap();
+        let text = reply
+            .received(encoding)
+            .string(FieldId::Data)
+            .context("no Data field")?;
         assert!(text.contains(
             "-------- File Downloads ---------\r\rNone.\r\r\
              ------- Folder Downloads --------\r\rNone.\r\r\
@@ -496,6 +508,7 @@ mod tests {
              -------- Folder Uploads ---------\r\rNone.\r\r\
              ------- Waiting Downloads -------\r\rNone.\r"
         ));
+        Ok(())
     }
 
     async fn file_transfer(
@@ -503,12 +516,13 @@ mod tests {
         name: &str,
         direction: crate::state::TransferDirection,
         size: u64,
-    ) -> crate::state::PendingTransfer {
-        crate::state::PendingTransfer {
+    ) -> anyhow::Result<crate::state::PendingTransfer> {
+        let store = state.files_for("bob").await.map_err(anyhow::Error::msg)?;
+        Ok(crate::state::PendingTransfer {
             kind: crate::state::TransferKind::File(crate::state::FileTransfer {
                 target: crate::state::TransferTarget {
                     login: "bob".into(),
-                    store: state.files_for("bob").await.unwrap(),
+                    store,
                     dir: Default::default(),
                     name: name.into(),
                 },
@@ -521,13 +535,13 @@ mod tests {
             direction,
             size,
             resume_offset: 0,
-            client_ip: "192.0.2.1".parse().unwrap(),
+            client_ip: IpAddr::from([192, 0, 2, 1]),
             user_id: 2,
-        }
+        })
     }
 
     #[tokio::test]
-    async fn get_client_info_text_lists_uploads_and_waiting_downloads() {
+    async fn get_client_info_text_lists_uploads_and_waiting_downloads() -> anyhow::Result<()> {
         use crate::state::TransferDirection::{Get, Put};
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
@@ -542,7 +556,7 @@ mod tests {
                 client_version: None,
                 access: Access::all(),
                 access_extra: AccessExtra::default(),
-                remote_addr: "192.0.2.1:5500".parse().unwrap(),
+                remote_addr: SocketAddr::from(([192, 0, 2, 1], 5500)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -552,10 +566,10 @@ mod tests {
             .await;
         state.set_download_limits(1, 1);
         state
-            .register_transfer(file_transfer(&state, "up.txt", Put, 2048).await)
+            .register_transfer(file_transfer(&state, "up.txt", Put, 2048).await?)
             .await;
         for name in ["first.txt", "second.txt"] {
-            let transfer = file_transfer(&state, name, Get, 10).await;
+            let transfer = file_transfer(&state, name, Get, 10).await?;
             let reference = state.register_transfer(transfer).await;
             state.admit_download(reference, 2);
         }
@@ -566,8 +580,11 @@ mod tests {
         );
 
         let reply = session.on_get_client_info_text(&request, &state).await;
-        let reply = &reply.unwrap()[0];
-        let text = reply.received(encoding).string(FieldId::Data).unwrap();
+        let reply = &reply.map_err(anyhow::Error::msg)?[0];
+        let text = reply
+            .received(encoding)
+            .string(FieldId::Data)
+            .context("no Data field")?;
         assert!(text.contains(
             "-------- File Downloads ---------\r\rfirst.txt             0%   <1K\r\r\
              ------- Folder Downloads --------\r\rNone.\r\r\
@@ -575,6 +592,7 @@ mod tests {
              -------- Folder Uploads ---------\r\rNone.\r\r\
              ------- Waiting Downloads -------\r\rsecond.txt            (File)\r"
         ));
+        Ok(())
     }
 
     #[tokio::test]
@@ -591,7 +609,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kick_disconnects_target_with_no_wire_notice() {
+    async fn kick_disconnects_target_with_no_wire_notice() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut target_rx = state.register_recipient(2).await;
@@ -601,7 +619,7 @@ mod tests {
             vec![Field::u16(FieldId::UserID, 2)],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
 
@@ -610,6 +628,7 @@ mod tests {
             target_rx.try_recv().is_err(),
             "plain kick must send no wire notice"
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -632,12 +651,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kick_with_permanent_ban_option_bans_the_target_address() {
+    async fn kick_with_permanent_ban_option_bans_the_target_address() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut target = test_user(2, "Bob");
         target.access.remove(Access::CANNOT_BE_DISCON);
-        target.remote_addr = "192.0.2.9:5500".parse().unwrap();
+        target.remote_addr = SocketAddr::from(([192, 0, 2, 9], 5500));
         state.insert_user(target).await;
         let mut target_rx = state.register_recipient(2).await;
 
@@ -651,16 +670,22 @@ mod tests {
             ],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         let ban = state
-            .is_banned("192.0.2.9".parse().unwrap())
+            .is_banned(IpAddr::from([192, 0, 2, 9]))
             .await
-            .expect("expected a permanent ban");
+            .context("expected a permanent ban")?;
         assert_eq!(
             ban.note,
-            "x".repeat(state.policy().text_limits().ban_note.unwrap())
+            "x".repeat(
+                state
+                    .policy()
+                    .text_limits()
+                    .ban_note
+                    .context("no ban note")?
+            )
         );
 
         let kick = target_rx
@@ -671,15 +696,16 @@ mod tests {
             kick.as_deref(),
             Some("You are permanently banned on this server.")
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn kick_with_temporary_ban_option_sends_the_temporary_ban_notice() {
+    async fn kick_with_temporary_ban_option_sends_the_temporary_ban_notice() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut target = test_user(2, "Bob");
         target.access.remove(Access::CANNOT_BE_DISCON);
-        target.remote_addr = "192.0.2.9:5500".parse().unwrap();
+        target.remote_addr = SocketAddr::from(([192, 0, 2, 9], 5500));
         state.insert_user(target).await;
         let mut target_rx = state.register_recipient(2).await;
 
@@ -692,13 +718,13 @@ mod tests {
             ],
         );
         let replies = session.on_disconnect_user(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         let ban = state
-            .is_banned("192.0.2.9".parse().unwrap())
+            .is_banned(IpAddr::from([192, 0, 2, 9]))
             .await
-            .expect("expected a temporary ban");
+            .context("expected a temporary ban")?;
         assert!(ban.until.is_some());
 
         let kick = target_rx
@@ -709,17 +735,19 @@ mod tests {
             kick.as_deref(),
             Some("You are temporarily banned on this server.")
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn kick_with_missing_uid_replies_success() {
+    async fn kick_with_missing_uid_replies_success() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let request = request(Opcode::DisconnectUser, 1, vec![]);
         let replies = session.on_disconnect_user(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
+        Ok(())
     }
 
     #[tokio::test]
@@ -818,7 +846,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn user_broadcast_still_replies_to_the_broadcast_that_bans() {
+    async fn user_broadcast_still_replies_to_the_broadcast_that_bans() -> anyhow::Result<()> {
         let state = state_with_flood();
         let session = test_session("Alice", Access::all());
         let broadcast = request(
@@ -827,20 +855,24 @@ mod tests {
             vec![Field::string(FieldId::Data, "buy now")],
         );
         for _ in 0..5 {
-            session.on_user_broadcast(&broadcast, &state).await.unwrap();
+            session
+                .on_user_broadcast(&broadcast, &state)
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
         let rx = state.register_recipient(session.user_id).await;
 
         let replies = session.on_user_broadcast(&broadcast, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
         assert!(rx.is_ended());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn private_message_delivered_only_to_target() {
+    async fn private_message_delivered_only_to_target() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -857,26 +889,30 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         let delivered = target_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Msg request");
+            .context("expected a Msg request")?;
         assert_eq!(
-            delivered.received(encoding).string(FieldId::Data).unwrap(),
+            delivered
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "hi there"
         );
         assert!(
             sender_rx.try_recv().is_err(),
             "must not also deliver to the sender"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn private_message_echoes_options_onto_the_delivered_push() {
+    async fn private_message_echoes_options_onto_the_delivered_push() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut target_rx = state.register_recipient(42).await;
@@ -892,26 +928,28 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         let delivered = target_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a Msg request");
+            .context("expected a Msg request")?;
         assert_eq!(
             delivered
                 .received(text_encoding::DEFAULT)
                 .field(FieldId::Options)
-                .unwrap()
+                .context("no Options field")?
                 .as_u16(),
             u16::from(MsgOption::UserMessage)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn private_message_bounces_and_is_not_delivered_when_target_refuses() {
+    async fn private_message_bounces_and_is_not_delivered_when_target_refuses() -> anyhow::Result<()>
+    {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -933,18 +971,21 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
-            replies[0].received(encoding).string(FieldId::Data).unwrap(),
+            replies[0]
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "Bob does not accept private messages."
         );
         assert_eq!(
             replies[0]
                 .received(encoding)
                 .field(FieldId::Options)
-                .unwrap()
+                .context("no Options field")?
                 .as_u16(),
             u16::from(MsgOption::RefuseMessage)
         );
@@ -953,10 +994,11 @@ mod tests {
             target_rx.try_recv().is_err(),
             "a refusing target must not receive the message"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn private_message_delivers_and_bounces_an_automatic_response() {
+    async fn private_message_delivers_and_bounces_an_automatic_response() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -978,18 +1020,21 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
-            replies[0].received(encoding).string(FieldId::Data).unwrap(),
+            replies[0]
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "At lunch, back soon."
         );
         assert_eq!(
             replies[0]
                 .received(encoding)
                 .field(FieldId::Options)
-                .unwrap()
+                .context("no Options field")?
                 .as_u16(),
             u16::from(MsgOption::AutomaticResponse)
         );
@@ -997,15 +1042,19 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("automatic response still lets the message through");
+            .context("automatic response still lets the message through")?;
         assert_eq!(
-            delivered.received(encoding).string(FieldId::Data).unwrap(),
+            delivered
+                .received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?,
             "hi there"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn private_message_no_bounce_when_sender_also_refuses() {
+    async fn private_message_no_bounce_when_sender_also_refuses() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         session.refuses_pm = true;
         let state = Arc::<SharedState>::default();
@@ -1026,16 +1075,19 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 1);
         assert!(!replies[0].is_error());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn send_instant_msg_relays_the_quote_in_the_recipients_encoding() {
-        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis").unwrap();
-        let utf8 = hotline_proto::text_encoding::Encoding::from_label("utf-8").unwrap();
+    async fn send_instant_msg_relays_the_quote_in_the_recipients_encoding() -> anyhow::Result<()> {
+        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis")
+            .map_err(anyhow::Error::msg)?;
+        let utf8 = hotline_proto::text_encoding::Encoding::from_label("utf-8")
+            .map_err(anyhow::Error::msg)?;
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}";
         let session = test_session("Alice", Access::all());
         session.encoding.set(sjis);
@@ -1052,13 +1104,16 @@ mod tests {
             ],
         )
         .received(sjis);
-        session.on_send_instant_msg(&request, &state).await.unwrap();
+        session
+            .on_send_instant_msg(&request, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let delivered = target_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ServerMsg request");
+            .context("expected a ServerMsg request")?;
         assert_eq!(
             delivered
                 .received(utf8)
@@ -1066,10 +1121,11 @@ mod tests {
                 .as_deref(),
             Some(konnichiwa)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn send_instant_msg_with_an_empty_quote_sends_no_quote() {
+    async fn send_instant_msg_with_an_empty_quote_sends_no_quote() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut target_rx = state.register_recipient(42).await;
@@ -1084,18 +1140,22 @@ mod tests {
                 Field::string(FieldId::QuotingMsg, ""),
             ],
         );
-        session.on_send_instant_msg(&request, &state).await.unwrap();
+        session
+            .on_send_instant_msg(&request, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let delivered = target_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ServerMsg request");
+            .context("expected a ServerMsg request")?;
         assert!(delivered.field(FieldId::QuotingMsg).is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn send_instant_msg_with_a_refusal_option_sends_the_refusal_text() {
+    async fn send_instant_msg_with_a_refusal_option_sends_the_refusal_text() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1120,12 +1180,12 @@ mod tests {
             session
                 .on_send_instant_msg(&send(option), &state)
                 .await
-                .unwrap();
+                .map_err(anyhow::Error::msg)?;
             let delivered = target_rx
                 .try_recv()
                 .ok()
                 .and_then(RecipientMessage::into_request)
-                .expect("expected a ServerMsg request");
+                .context("expected a ServerMsg request")?;
             assert_eq!(
                 delivered
                     .received(encoding)
@@ -1134,10 +1194,12 @@ mod tests {
                 Some(text)
             );
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn send_instant_msg_cuts_the_message_and_quote_and_skips_an_empty_one() {
+    async fn send_instant_msg_cuts_the_message_and_quote_and_skips_an_empty_one()
+    -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1158,33 +1220,41 @@ mod tests {
         session
             .on_send_instant_msg(&send("m".repeat(5000)), &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let delivered = target_rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a ServerMsg request")
+            .context("expected a ServerMsg request")?
             .received(encoding);
         let limits = state.policy().text_limits();
         assert_eq!(
-            delivered.string(FieldId::Data).unwrap().len(),
-            limits.message.unwrap()
+            delivered
+                .string(FieldId::Data)
+                .context("no Data field")?
+                .len(),
+            limits.message.context("no limit is set")?
         );
         assert_eq!(
-            delivered.string(FieldId::QuotingMsg).unwrap().len(),
-            limits.message.unwrap()
+            delivered
+                .string(FieldId::QuotingMsg)
+                .context("no QuotingMsg field")?
+                .len(),
+            limits.message.context("no limit is set")?
         );
 
         let replies = session
             .on_send_instant_msg(&send(String::new()), &state)
             .await;
-        let replies = replies.unwrap();
-        assert!(!replies.last().unwrap().is_error());
+        let replies = replies.map_err(anyhow::Error::msg)?;
+        assert!(!replies.last().context("no reply")?.is_error());
         assert!(target_rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn send_instant_msg_and_user_broadcast_without_data_follow_the_policy() {
+    async fn send_instant_msg_and_user_broadcast_without_data_follow_the_policy()
+    -> anyhow::Result<()> {
         struct Refuse;
         impl crate::ServerPolicy for Refuse {
             fn error(&self, _case: crate::Silent) -> Option<std::borrow::Cow<'static, str>> {
@@ -1203,19 +1273,26 @@ mod tests {
         let mut target_rx = state.register_recipient(42).await;
         state.insert_user(test_user(42, "Bob")).await;
         let replies = session.on_send_instant_msg(&pm, &state).await;
-        let replies = replies.unwrap();
-        assert!(!replies.last().unwrap().is_error());
-        assert!(!session.on_user_broadcast(&broadcast, &state).await.unwrap()[0].is_error());
+        let replies = replies.map_err(anyhow::Error::msg)?;
+        assert!(!replies.last().context("no reply")?.is_error());
+        assert!(
+            !session
+                .on_user_broadcast(&broadcast, &state)
+                .await
+                .map_err(anyhow::Error::msg)?[0]
+                .is_error()
+        );
         assert!(target_rx.try_recv().is_err());
 
         let state = state_with_policy(Refuse);
         state.insert_user(test_user(42, "Bob")).await;
         assert!(session.on_send_instant_msg(&pm, &state).await.is_err());
         assert!(session.on_user_broadcast(&broadcast, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn send_instant_msg_to_a_user_who_is_gone_is_an_error() {
+    async fn send_instant_msg_to_a_user_who_is_gone_is_an_error() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -1230,13 +1307,14 @@ mod tests {
         let replies = session.on_send_instant_msg(&request, &state).await;
 
         assert_eq!(
-            replies.unwrap_err(),
+            replies.err().context("the call succeeded")?,
             "Couldn't send your message because the client is not connected to this server."
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn msg_allowed_via_access_extra_msg_without_send_message() {
+    async fn msg_allowed_via_access_extra_msg_without_send_message() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::empty());
         session.access_extra.insert(AccessExtra::MSG_OVERRIDE);
         let state = Arc::<SharedState>::default();
@@ -1252,9 +1330,10 @@ mod tests {
             ],
         );
         let replies = session.on_send_instant_msg(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         assert!(target_rx.try_recv().is_ok());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1276,7 +1355,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn user_broadcast_is_cut_and_an_empty_one_is_not_sent() {
+    async fn user_broadcast_is_cut_and_an_empty_one_is_not_sent() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1292,29 +1371,39 @@ mod tests {
         session
             .on_user_broadcast(&broadcast("b".repeat(5000)), &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let sent = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a UserBroadcast request");
+            .context("expected a UserBroadcast request")?;
         assert_eq!(
-            sent.received(encoding).string(FieldId::Data).unwrap().len(),
-            state.policy().text_limits().message.unwrap()
+            sent.received(encoding)
+                .string(FieldId::Data)
+                .context("no Data field")?
+                .len(),
+            state
+                .policy()
+                .text_limits()
+                .message
+                .context("no limit is set")?
         );
 
         let replies = session
             .on_user_broadcast(&broadcast(String::new()), &state)
             .await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         assert!(rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn user_broadcast_reaches_recipients_with_different_encodings() {
-        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis").unwrap();
-        let utf8 = hotline_proto::text_encoding::Encoding::from_label("utf-8").unwrap();
+    async fn user_broadcast_reaches_recipients_with_different_encodings() -> anyhow::Result<()> {
+        let sjis = hotline_proto::text_encoding::Encoding::from_label("shift-jis")
+            .map_err(anyhow::Error::msg)?;
+        let utf8 = hotline_proto::text_encoding::Encoding::from_label("utf-8")
+            .map_err(anyhow::Error::msg)?;
         let konnichiwa = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}";
         let session = test_session("Alice", Access::all());
         session.encoding.set(utf8);
@@ -1327,30 +1416,38 @@ mod tests {
             vec![Field::string(FieldId::Data, konnichiwa)],
         )
         .received(utf8);
-        session.on_user_broadcast(&request, &state).await.unwrap();
+        session
+            .on_user_broadcast(&request, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let next = |rx: &mut crate::state::Inbox| {
             rx.try_recv()
                 .ok()
                 .and_then(RecipientMessage::into_request)
-                .expect("expected a UserBroadcast request")
+                .context("expected a UserBroadcast request")
         };
-        let to_sjis = next(&mut sjis_rx);
-        let to_utf8 = next(&mut utf8_rx);
+        let to_sjis = next(&mut sjis_rx)?;
+        let to_utf8 = next(&mut utf8_rx)?;
         assert_eq!(to_sjis, to_utf8);
 
         let sjis_data = to_sjis.received(sjis);
         let utf8_data = to_utf8.received(utf8);
-        let bytes = |tx: &Transaction<IncomingRequest>| {
-            tx.field(FieldId::Data).unwrap().as_bytes().to_vec()
+        let bytes = |tx: &Transaction<IncomingRequest>| -> anyhow::Result<Vec<u8>> {
+            Ok(tx
+                .field(FieldId::Data)
+                .context("no Data field")?
+                .as_bytes()
+                .to_vec())
         };
-        assert_ne!(bytes(&sjis_data), bytes(&utf8_data));
+        assert_ne!(bytes(&sjis_data)?, bytes(&utf8_data)?);
         assert_eq!(sjis_data.string(FieldId::Data).as_deref(), Some(konnichiwa));
         assert_eq!(utf8_data.string(FieldId::Data).as_deref(), Some(konnichiwa));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn message_broadcast_reaches_everyone_except_sender() {
+    async fn message_broadcast_reaches_everyone_except_sender() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
@@ -1363,24 +1460,25 @@ mod tests {
             vec![Field::string(FieldId::Data, "server going down")],
         );
         let replies = session.on_user_broadcast(&request, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
 
         let sent = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a UserBroadcast request");
+            .context("expected a UserBroadcast request")?;
         assert_eq!(sent.opcode(), Opcode::UserBroadcast);
         assert_eq!(
             sent.received(encoding)
                 .field(FieldId::Data)
-                .unwrap()
+                .context("no Data field")?
                 .as_string(),
             "server going down"
         );
 
         assert!(sender_rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]

@@ -1076,6 +1076,7 @@ fn prints(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_codec::{Client, RequestSink};
     use hotline_proto::OutgoingRequest;
     use hotline_proto::TryEncode;
@@ -1132,13 +1133,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn login_from_a_banned_address_says_why() {
+    async fn login_from_a_banned_address_says_why() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let ip = session.remote_addr.ip();
         let login = request(Opcode::Login, 1, vec![]);
 
-        state.ban(crate::BanRecord::new(ip, None)).await.unwrap();
+        state
+            .ban(crate::BanRecord::new(ip, None))
+            .await
+            .map_err(anyhow::Error::msg)?;
         let replies = session
             .on_login(&login, &state, &ServerConfig::default())
             .await;
@@ -1151,7 +1155,7 @@ mod tests {
         state
             .ban(crate::BanRecord::new(ip, Some(later)))
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let replies = session
             .on_login(&login, &state, &ServerConfig::default())
             .await;
@@ -1159,17 +1163,18 @@ mod tests {
             replies,
             Err("You are temporarily banned on this server.".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_reply_advertises_server_version_190() {
+    async fn login_reply_advertises_server_version_190() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             replies[0]
@@ -1178,17 +1183,18 @@ mod tests {
                 .map(Field::as_u16),
             Some(190)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_reply_sends_community_banner_id_zero() {
+    async fn login_reply_sends_community_banner_id_zero() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             replies[0]
@@ -1197,10 +1203,11 @@ mod tests {
                 .map(Field::as_u16),
             Some(0)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_reply_sends_empty_server_name_when_unconfigured() {
+    async fn login_reply_sends_empty_server_name_when_unconfigured() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
@@ -1211,16 +1218,17 @@ mod tests {
 
         let login = request(Opcode::Login, 1, vec![]);
         let replies = session.on_login(&login, &state, &config).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             replies[0].received(encoding).string(FieldId::ServerName),
             Some(String::new())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_with_name_registers_and_broadcasts_join_immediately() {
+    async fn login_with_name_registers_and_broadcasts_join_immediately() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
@@ -1237,15 +1245,21 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 42),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let notify = observer
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("login should announce a join");
+            .context("login should announce a join")?;
         assert_eq!(
-            notify.received(encoding).string(FieldId::UserName).unwrap(),
+            notify
+                .received(encoding)
+                .string(FieldId::UserName)
+                .context("no UserName field")?,
             "Alice"
         );
         assert_eq!(
@@ -1260,14 +1274,15 @@ mod tests {
             "the joiner itself must not receive its own join announcement"
         );
 
-        let joiner = state.user(1).await.expect("joiner should be registered");
+        let joiner = state.user(1).await.context("joiner should be registered")?;
         assert_eq!(&*joiner.name, "Alice");
         assert_eq!(joiner.icon, 42);
         assert!(matches!(session.state, SessionState::Joined));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_records_the_connect() {
+    async fn login_records_the_connect() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let (state, log) = state_recording_activity(Default::default());
         let login = request(
@@ -1281,12 +1296,13 @@ mod tests {
         session
             .on_login(&login, &state, &ServerConfig::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(log.activities(), [Activity::Connect]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_without_a_name_and_icon_records_no_connect() {
+    async fn login_without_a_name_and_icon_records_no_connect() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let (state, log) = state_recording_activity(Default::default());
         let login = request(
@@ -1297,12 +1313,13 @@ mod tests {
         session
             .on_login(&login, &state, &ServerConfig::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(log.activities(), []);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_with_an_empty_name_defers_join_and_records_no_connect() {
+    async fn login_with_an_empty_name_defers_join_and_records_no_connect() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let (state, log) = state_recording_activity(Default::default());
         session.state = SessionState::Agreement;
@@ -1318,23 +1335,28 @@ mod tests {
         session
             .on_login(&login, &state, &ServerConfig::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert!(matches!(session.state, SessionState::Agreement));
         assert_eq!(log.activities(), []);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_records_the_connect() {
+    async fn agreed_records_the_connect() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         session.login = "guest".into();
         let (state, log) = state_recording_activity(Default::default());
         let agreed = request(Opcode::Agreed, 1, vec![]);
-        session.on_agreed(&agreed, &state).await.unwrap();
+        session
+            .on_agreed(&agreed, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(log.activities(), [Activity::Connect]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_grants_the_matching_account_privileges() {
+    async fn login_grants_the_matching_account_privileges() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1349,7 +1371,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let login = request(
             Opcode::Login,
@@ -1359,14 +1381,18 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.name, "Alice");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_changes_each_cr_to_a_dash() {
+    async fn login_changes_each_cr_to_a_dash() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1381,7 +1407,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let login = request(
             Opcode::Login,
@@ -1391,14 +1417,18 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.login, "a-b");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_matches_the_account_regardless_of_case() {
+    async fn login_matches_the_account_regardless_of_case() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1413,7 +1443,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let login = request(
             Opcode::Login,
@@ -1423,14 +1453,18 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(session.access, Access::BROADCAST);
         assert_eq!(&*session.login, "alice");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_cuts_the_login_and_the_password_at_32_bytes() {
+    async fn login_cuts_the_login_and_the_password_at_32_bytes() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1440,7 +1474,10 @@ mod tests {
             name: "Alice".into(),
             access: Access::BROADCAST,
         };
-        state.put_account("l".repeat(32), account).await.unwrap();
+        state
+            .put_account("l".repeat(32), account)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let login = request(
             Opcode::Login,
@@ -1450,13 +1487,17 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserPassword, "p".repeat(40)),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(session.access, Access::BROADCAST);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_grants_the_account_user_getlist_setting() {
+    async fn login_grants_the_account_user_getlist_setting() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1471,20 +1512,24 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let login = request(
             Opcode::Login,
             1,
             vec![Field::obfuscated_string(FieldId::UserLogin, "alice")],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(!session.access_extra.contains(AccessExtra::USER_GETLIST));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_with_wrong_password_fails_the_login() {
+    async fn login_with_wrong_password_fails_the_login() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1499,7 +1544,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let mut rx = state.register_recipient(session.user_id).await;
 
         let login = request(
@@ -1516,6 +1561,7 @@ mod tests {
         assert!(matches!(session.state, SessionState::LoginFailed));
         assert!(rx.try_recv().is_err());
         assert!(session.login.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1549,7 +1595,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn login_with_a_nonempty_password_against_a_blank_stored_one_is_rejected() {
+    async fn login_with_a_nonempty_password_against_a_blank_stored_one_is_rejected()
+    -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1564,7 +1611,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let login = request(
             Opcode::Login,
@@ -1577,6 +1624,7 @@ mod tests {
         let replies = session.on_login(&login, &state, &config).await;
 
         assert!(replies.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1599,10 +1647,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn login_without_a_guest_account_is_rejected() {
+    async fn login_without_a_guest_account_is_rejected() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
-        state.delete_account("guest").await.unwrap();
+        state
+            .delete_account("guest")
+            .await
+            .map_err(anyhow::Error::msg)?;
         let config = ServerConfig::default();
         let mut rx = state.register_recipient(session.user_id).await;
 
@@ -1612,6 +1663,7 @@ mod tests {
         assert!(replies.is_err());
         assert!(matches!(session.state, SessionState::LoginFailed));
         assert!(rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1673,7 +1725,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handle_joined_replies_to_a_second_login_with_unknown_transaction() {
+    async fn handle_joined_replies_to_a_second_login_with_unknown_transaction() -> anyhow::Result<()>
+    {
         let mut session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1682,11 +1735,12 @@ mod tests {
             .handle(&request(Opcode::Login, 1, vec![]), &state, &config)
             .await;
 
-        assert_eq!(error_text(&replies[0]), "Unknown transaction type!");
+        assert_eq!(error_text(&replies[0])?, "Unknown transaction type!");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn handle_replies_to_a_failed_request_with_its_trans() {
+    async fn handle_replies_to_a_failed_request_with_its_trans() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::OPEN_USER);
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1700,15 +1754,16 @@ mod tests {
             .handle(&get, &state, &config)
             .await
             .try_into()
-            .unwrap();
+            .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         assert!(reply.is_error());
         assert_eq!(reply.received(text_encoding::DEFAULT).id(), 7);
-        assert_eq!(error_text(&reply), "No account with login “bob”.");
+        assert_eq!(error_text(&reply)?, "No account with login “bob”.");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_without_name_defers_join_until_agreed() {
+    async fn login_without_name_defers_join_until_agreed() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
@@ -1717,7 +1772,10 @@ mod tests {
 
         session.state = SessionState::Agreement;
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(bystander.try_recv().is_err());
         assert!(matches!(session.state, SessionState::Agreement));
@@ -1730,22 +1788,29 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 42),
             ],
         );
-        session.on_agreed(&agreed, &state).await.unwrap();
+        session
+            .on_agreed(&agreed, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let notify = bystander
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("agreed should announce a join");
+            .context("agreed should announce a join")?;
         assert_eq!(
-            notify.received(encoding).string(FieldId::UserName).unwrap(),
+            notify
+                .received(encoding)
+                .string(FieldId::UserName)
+                .context("no UserName field")?,
             "Alice"
         );
         assert!(matches!(session.state, SessionState::Joined));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn pre_150_client_joins_immediately_without_a_name() {
+    async fn pre_150_client_joins_immediately_without_a_name() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1754,17 +1819,22 @@ mod tests {
         session.state = SessionState::Agreement;
         // No Version field: counts as pre-150.
         let login = request(Opcode::Login, 1, vec![]);
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(
             bystander.try_recv().is_ok(),
             "pre-150 clients join immediately even without a name"
         );
         assert!(matches!(session.state, SessionState::Joined));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn modern_client_with_a_name_but_no_icon_defers_join_until_agreed() {
+    async fn modern_client_with_a_name_but_no_icon_defers_join_until_agreed() -> anyhow::Result<()>
+    {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1779,17 +1849,21 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(
             bystander.try_recv().is_err(),
             "a modern client with no (or zero) icon must not join until Agreed"
         );
         assert!(matches!(session.state, SessionState::Agreement));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn modern_client_with_a_name_and_icon_joins_immediately() {
+    async fn modern_client_with_a_name_and_icon_joins_immediately() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1805,17 +1879,21 @@ mod tests {
                 Field::u16(FieldId::UserIconID, 42),
             ],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(
             bystander.try_recv().is_ok(),
             "a modern client with a name and a non-zero icon joins immediately"
         );
         assert!(matches!(session.state, SessionState::Joined));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_with_name_sends_user_access_before_the_agreement() {
+    async fn login_with_name_sends_user_access_before_the_agreement() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1830,19 +1908,20 @@ mod tests {
             ],
         );
         let replies = session.on_login(&login, &state, &config).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         let position = |opcode| {
             replies
                 .iter()
                 .position(|tx| tx.opcode() == Some(opcode))
-                .unwrap()
+                .context("no reply has this opcode")
         };
-        assert!(position(Opcode::UserAccess) < position(Opcode::ShowAgreement));
+        assert!(position(Opcode::UserAccess)? < position(Opcode::ShowAgreement)?);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_request_carries_image_banner_type_with_no_url() {
+    async fn agreed_request_carries_image_banner_type_with_no_url() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(TestImageBanner {
@@ -1852,7 +1931,10 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1862,25 +1944,26 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         let banner = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::ServerBanner))
-            .expect("expected a myTran_ServerBanner request");
+            .context("expected a myTran_ServerBanner request")?;
         assert_eq!(
             banner
                 .received(encoding)
                 .field(FieldId::ServerBannerType)
-                .unwrap()
+                .context("no ServerBannerType field")?
                 .as_bytes(),
             b"JPEG"
         );
         assert!(banner.field(FieldId::ServerBannerUrl).is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_request_carries_url_banner_type_and_url() {
+    async fn agreed_request_carries_url_banner_type_and_url() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(crate::banner::UrlBannerProvider::new(
@@ -1889,7 +1972,10 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1899,17 +1985,17 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         let banner = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::ServerBanner))
-            .expect("expected a myTran_ServerBanner request");
+            .context("expected a myTran_ServerBanner request")?;
         assert_eq!(
             banner
                 .received(encoding)
                 .field(FieldId::ServerBannerType)
-                .unwrap()
+                .context("no ServerBannerType field")?
                 .as_bytes(),
             b"URL "
         );
@@ -1917,10 +2003,11 @@ mod tests {
             banner.received(encoding).string(FieldId::ServerBannerUrl),
             Some("https://example.com/banner.jpg".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_request_omitted_below_client_version_151() {
+    async fn agreed_request_omitted_below_client_version_151() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(TestImageBanner {
             format: *b"JPEG",
@@ -1929,7 +2016,10 @@ mod tests {
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 150)]);
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1939,23 +2029,27 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert!(
             !replies
                 .iter()
                 .any(|tx| tx.opcode() == Some(Opcode::ServerBanner))
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_request_omitted_when_no_banner_configured() {
+    async fn agreed_request_omitted_when_no_banner_configured() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
         let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let agreed = request(
             Opcode::Agreed,
             2,
@@ -1965,17 +2059,18 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert!(
             !replies
                 .iter()
                 .any(|tx| tx.opcode() == Some(Opcode::ServerBanner))
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_with_a_name_and_icon_sends_no_banner() {
+    async fn login_with_a_name_and_icon_sends_no_banner() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         let state = state_with_banner(std::sync::Arc::new(TestImageBanner {
             format: *b"JPEG",
@@ -1993,7 +2088,7 @@ mod tests {
             ],
         );
         let replies = session.on_login(&login, &state, &config).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert!(matches!(session.state, SessionState::Joined));
         assert!(
@@ -2001,6 +2096,7 @@ mod tests {
                 .iter()
                 .any(|tx| tx.opcode() == Some(Opcode::ServerBanner))
         );
+        Ok(())
     }
 
     /// The [`myField_NoServerAgreement`] (154) and [`myField_Data`] (101)
@@ -2014,7 +2110,7 @@ mod tests {
         access: Access,
         vers: Option<u16>,
         agreement: &str,
-    ) -> Option<(Option<Field>, Option<Field>)> {
+    ) -> anyhow::Result<Option<(Option<Field>, Option<Field>)>> {
         let mut session = test_session("guest1", Access::empty());
         let account = Account {
             access_extra: AccessExtra::default(),
@@ -2022,7 +2118,10 @@ mod tests {
             name: "Skipper".into(),
             access,
         };
-        state.put_account("skipper", account).await.unwrap();
+        state
+            .put_account("skipper", account)
+            .await
+            .map_err(anyhow::Error::msg)?;
         let config = ServerConfig {
             agreement: agreement.into(),
             ..ServerConfig::default()
@@ -2035,35 +2134,37 @@ mod tests {
                 .collect(),
         );
         let replies = session.on_login(&login, state, &config).await;
-        let replies = replies.unwrap();
-        replies
+        let replies = replies.map_err(anyhow::Error::msg)?;
+        let agreement = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::ShowAgreement))
             .map(|tx| {
                 let no_agreement = tx.field(FieldId::NoServerAgreement).cloned();
                 (no_agreement, tx.field(FieldId::Data).cloned())
-            })
+            });
+        Ok(agreement)
     }
 
     #[tokio::test]
-    async fn login_always_sends_the_agreement_push() {
+    async fn login_always_sends_the_agreement_push() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let text = Some((None, Some(Field::string(FieldId::Data, "please behave"))));
         for vers in [None, Some(151)] {
-            let skip = login_agreement(&state, Access::NO_AGREEMENT, vers, "please behave").await;
+            let skip = login_agreement(&state, Access::NO_AGREEMENT, vers, "please behave").await?;
             assert_eq!(
                 skip,
                 Some((Some(Field::u16(FieldId::NoServerAgreement, 1)), None))
             );
-            let shown = login_agreement(&state, Access::empty(), vers, "please behave").await;
+            let shown = login_agreement(&state, Access::empty(), vers, "please behave").await?;
             assert_eq!(shown, text);
-            let empty = login_agreement(&state, Access::empty(), vers, "").await;
+            let empty = login_agreement(&state, Access::empty(), vers, "").await?;
             assert_eq!(empty, Some((None, None)));
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_selfinfo_carries_the_joiners_own_user_list_entry() {
+    async fn agreed_selfinfo_carries_the_joiners_own_user_list_entry() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut session = test_session("guest1", Access::default());
         session.login = "guest".into();
@@ -2078,20 +2179,21 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         let selfinfo = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
-            .expect("on_agreed should send UserAccess");
+            .context("on_agreed should send UserAccess")?;
         let entry = selfinfo
             .received(encoding)
             .field(FieldId::UserNameWithInfo)
             .and_then(|f| UserNameWithInfo::decode(f.as_bytes(), encoding).ok())
-            .expect("UserAccess should carry the joiner's own UserList entry");
+            .context("UserAccess should carry the joiner's own UserList entry")?;
         assert_eq!(entry.user_id, 1); // test_session()'s fixed user_id
         assert_eq!(&*entry.name, "Alice");
         assert_eq!(entry.icon, 42);
+        Ok(())
     }
 
     fn agreed_as(name: &str, options: UserChangeOptions) -> Transaction<IncomingRequest> {
@@ -2107,7 +2209,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agreed_without_any_name_takes_the_account_name() {
+    async fn agreed_without_any_name_takes_the_account_name() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::ANY_NAME);
         session.login = "alice".into();
         session.account_name = "Stale".into();
@@ -2123,16 +2225,20 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let agreed = agreed_as("Mallory", UserChangeOptions::empty());
-        session.on_agreed(&agreed, &state).await.unwrap();
+        session
+            .on_agreed(&agreed, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(&*session.name, "Guest");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_with_any_name_cleans_and_cuts_the_name() {
+    async fn agreed_with_any_name_cleans_and_cuts_the_name() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::ANY_NAME);
         session.login = "guest".into();
         let state = Arc::<SharedState>::default();
@@ -2141,47 +2247,56 @@ mod tests {
         session
             .on_agreed(&agreed_as(&long, UserChangeOptions::empty()), &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(&*session.name, format!("a*b{}", "c".repeat(28)));
 
         session
             .on_agreed(&agreed_as("", UserChangeOptions::empty()), &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(&*session.name, "***");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_replaces_each_code_point_that_does_not_print() {
+    async fn agreed_replaces_each_code_point_that_does_not_print() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::ANY_NAME);
         session.login = "guest".into();
         let state = Arc::<SharedState>::default();
 
-        let utf8 = Encoding::from_label("utf-8").unwrap();
+        let utf8 = Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         session.encoding.set(utf8);
         let sent = "a\u{202e}b\u{200b}c\u{2028}d\u{2029}e\u{378}f\u{f8ff}";
         let fields = vec![Field::string(FieldId::UserName, sent)];
         let agreed = Transaction::request(Opcode::Agreed, fields).received(utf8);
-        session.on_agreed(&agreed, &state).await.unwrap();
+        session
+            .on_agreed(&agreed, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(&*session.name, "a*b*c*d*e*f\u{f8ff}");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_reads_the_refusal_options() {
+    async fn agreed_reads_the_refusal_options() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::default());
         session.login = "guest".into();
         let state = Arc::<SharedState>::default();
 
         let agreed = agreed_as("Alice", UserChangeOptions::REFUSE_PM);
-        session.on_agreed(&agreed, &state).await.unwrap();
+        session
+            .on_agreed(&agreed, &state)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(session.refuses_pm);
         assert!(session.user_flags().contains(UserFlags::REFUSES_PM));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_client_user_info_without_any_name_keeps_the_name() {
+    async fn set_client_user_info_without_any_name_keeps_the_name() -> anyhow::Result<()> {
         let mut session = test_session("Guest", Access::default() - Access::ANY_NAME);
         let state = Arc::<SharedState>::default();
 
@@ -2196,13 +2311,14 @@ mod tests {
         session
             .on_set_client_user_info(&request, &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(&*session.name, "Guest");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn agreed_selfinfo_sends_the_access_read_again() {
+    async fn agreed_selfinfo_sends_the_access_read_again() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::all());
         session.login = "alice".into();
         let state = Arc::<SharedState>::default();
@@ -2217,7 +2333,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let agreed = request(
             Opcode::Agreed,
@@ -2228,12 +2344,12 @@ mod tests {
             ],
         );
         let replies = session.on_agreed(&agreed, &state).await;
-        let replies = replies.unwrap();
+        let replies = replies.map_err(anyhow::Error::msg)?;
 
         let selfinfo = replies
             .iter()
             .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
-            .expect("on_agreed should send UserAccess");
+            .context("on_agreed should send UserAccess")?;
         assert_eq!(
             selfinfo
                 .received(text_encoding::DEFAULT)
@@ -2241,10 +2357,11 @@ mod tests {
                 .and_then(Field::as_u64),
             Some(Access::DOWNLOAD_FILE.bits())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn login_colors_by_privilege_not_by_admin_login_identity() {
+    async fn login_colors_by_privilege_not_by_admin_login_identity() -> anyhow::Result<()> {
         // Color derives from DISCONNECT_USERS alone, even for a non-admin
         // login, and must be correct in the join broadcast itself.
         let mut session = test_session("guest1", Access::empty());
@@ -2260,7 +2377,7 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         let config = ServerConfig::default();
         let mut bystander = state.register_recipient(2).await;
 
@@ -2269,13 +2386,16 @@ mod tests {
             1,
             vec![Field::string(FieldId::UserName, "Mod")],
         );
-        session.on_login(&login, &state, &config).await.unwrap();
+        session
+            .on_login(&login, &state, &config)
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let notify = bystander
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("login should announce a join");
+            .context("login should announce a join")?;
         let color = notify
             .received(text_encoding::DEFAULT)
             .field(FieldId::UserFlags)
@@ -2285,10 +2405,11 @@ mod tests {
             UserFlags::from_bits_truncate(color).contains(UserFlags::ADMIN),
             "join broadcast should already carry the admin color for a privileged non-admin-login user"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_away_broadcasts_the_away_bit_and_clears_it() {
+    async fn set_away_broadcasts_the_away_bit_and_clears_it() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::empty());
         let state = Arc::<SharedState>::default();
         state
@@ -2301,7 +2422,7 @@ mod tests {
                 access: session.access,
                 access_extra: AccessExtra::USER_GETLIST,
                 account_name: Box::default(),
-                remote_addr: "127.0.0.1:0".parse().unwrap(),
+                remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                 connected_at: Instant::now(),
                 last_active: Instant::now(),
                 refuses_pm: false,
@@ -2316,7 +2437,7 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a UserChange request")
+            .context("expected a UserChange request")?
             .received(text_encoding::DEFAULT)
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
@@ -2329,13 +2450,14 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .expect("expected a UserChange request")
+            .context("expected a UserChange request")?
             .received(text_encoding::DEFAULT)
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
             .map(UserFlags::from_bits_truncate)
             .unwrap_or_else(UserFlags::empty);
         assert!(!color.contains(UserFlags::AWAY));
+        Ok(())
     }
 
     #[test]
@@ -2360,7 +2482,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_client_user_info_reads_the_refusal_bits_out_of_options() {
+    async fn set_client_user_info_reads_the_refusal_bits_out_of_options() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -2379,17 +2501,18 @@ mod tests {
         session
             .on_set_client_user_info(&request, &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert!(session.refuses_pm);
         assert!(session.refuses_chat);
         assert!(session.automatic_response.is_none());
         assert!(session.user_flags().contains(UserFlags::REFUSES_PM));
         assert!(session.user_flags().contains(UserFlags::REFUSES_CHAT));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_client_user_info_reads_a_custom_automatic_response() {
+    async fn set_client_user_info_reads_a_custom_automatic_response() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -2409,13 +2532,14 @@ mod tests {
         session
             .on_set_client_user_info(&request, &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(session.automatic_response.as_deref(), Some("Back in five."));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_client_user_info_cuts_the_automatic_response_to_127_bytes() {
+    async fn set_client_user_info_cuts_the_automatic_response_to_127_bytes() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -2435,16 +2559,18 @@ mod tests {
         session
             .on_set_client_user_info(&request, &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             session.automatic_response.as_deref().map(str::len),
             state.policy().text_limits().automatic_response
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_client_user_info_falls_back_to_a_default_automatic_response_text() {
+    async fn set_client_user_info_falls_back_to_a_default_automatic_response_text()
+    -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
@@ -2463,12 +2589,13 @@ mod tests {
         session
             .on_set_client_user_info(&request, &state)
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             session.automatic_response.as_deref(),
             Some("I'm not able to respond right now. Please try later!")
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -2487,45 +2614,45 @@ mod tests {
     /// A malformed transaction leaves `run` through `?` and must still
     /// unregister the session.
     #[tokio::test]
-    async fn a_malformed_transaction_still_unregisters_the_session() {
+    async fn a_malformed_transaction_still_unregisters_the_session() -> anyhow::Result<()> {
         use tokio::net::TcpListener;
 
         let state = Arc::<SharedState>::default();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
 
         let server_state = state.clone();
         let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
+            let (stream, _) = listener.accept().await?;
             Session::run(stream, server_state, ServerConfig::default()).await
         });
 
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut client = tokio::net::TcpStream::connect(addr).await?;
         client
             .write_all(&ClientHandshake::default().encode())
-            .await
-            .unwrap();
+            .await?;
         let mut reply = [0u8; ServerHandshake::LEN];
-        client.read_exact(&mut reply).await.unwrap();
+        client.read_exact(&mut reply).await?;
 
         // A 20-byte header declaring total_size == data_size == 0.
-        client.write_all(&[0u8; 20]).await.unwrap();
+        client.write_all(&[0u8; 20]).await?;
 
-        assert!(server.await.unwrap().is_err());
+        assert!(server.await?.is_err());
         assert_eq!(state.connection_count().await, 0);
         assert!(state.users().await.is_empty());
+        Ok(())
     }
 
     /// Runs one session with a short login timeout and an agreement.
     /// Returns its task, a client socket, and the state.
-    async fn run_with_short_login_timeout() -> (
+    async fn run_with_short_login_timeout() -> anyhow::Result<(
         tokio::task::JoinHandle<Result<()>>,
         tokio::net::TcpStream,
         Arc<SharedState>,
-    ) {
+    )> {
         let state = Arc::<SharedState>::default();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
         let config = ServerConfig {
             login_timeout: Duration::from_millis(300),
             agreement: "Hotline".into(),
@@ -2533,67 +2660,68 @@ mod tests {
         };
         let server_state = state.clone();
         let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
+            let (stream, _) = listener.accept().await?;
             Session::run(stream, server_state, config).await
         });
-        let client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        (server, client, state)
+        let client = tokio::net::TcpStream::connect(addr).await?;
+        Ok((server, client, state))
     }
 
     #[tokio::test]
-    async fn login_restarts_the_login_timeout() {
-        let (server, mut client, state) = run_with_short_login_timeout().await;
+    async fn login_restarts_the_login_timeout() -> anyhow::Result<()> {
+        let (server, mut client, state) = run_with_short_login_timeout().await?;
         let guest = Account {
             access_extra: AccessExtra::default(),
             password: "".into(),
             name: "Guest".into(),
             access: Access::empty(),
         };
-        state.put_account("guest", guest).await.unwrap();
+        state
+            .put_account("guest", guest)
+            .await
+            .map_err(anyhow::Error::msg)?;
         client
             .write_all(&ClientHandshake::default().encode())
-            .await
-            .unwrap();
+            .await?;
         let mut reply = [0u8; ServerHandshake::LEN];
-        client.read_exact(&mut reply).await.unwrap();
+        client.read_exact(&mut reply).await?;
         let fields = vec![Field::u16(FieldId::Vers, 190)];
         let login = Transaction::request(Opcode::Login, fields)
             .with_id(0)
-            .try_encode(text_encoding::DEFAULT)
-            .unwrap();
+            .try_encode(text_encoding::DEFAULT)?;
         for _ in 0..3 {
             tokio::time::sleep(Duration::from_millis(200)).await;
-            client.write_all(&login).await.unwrap();
+            client.write_all(&login).await?;
         }
 
         assert!(!server.is_finished());
         let finished = tokio::time::timeout(Duration::from_secs(5), server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
+        Ok(())
     }
 
     /// Runs one session on `state`, and does the handshake. Returns its
     /// task and a framed client.
     async fn run_session(
         state: Arc<SharedState>,
-    ) -> (
+    ) -> anyhow::Result<(
         tokio::task::JoinHandle<Result<()>>,
         Framed<TcpStream, TransactionCodec<Client>>,
-    ) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+    )> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
         let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
+            let (stream, _) = listener.accept().await?;
             Session::run(stream, state, ServerConfig::default()).await
         });
-        let mut client = TcpStream::connect(addr).await.unwrap();
+        let mut client = TcpStream::connect(addr).await?;
         client
             .write_all(&ClientHandshake::default().encode())
-            .await
-            .unwrap();
+            .await?;
         let mut reply = [0u8; ServerHandshake::LEN];
-        client.read_exact(&mut reply).await.unwrap();
+        client.read_exact(&mut reply).await?;
         let codec = TransactionCodec::for_client(EncodingHandle::default());
-        (server, Framed::new(client, codec))
+        Ok((server, Framed::new(client, codec)))
     }
 
     /// Wait until `state` holds `count` connections.
@@ -2620,53 +2748,62 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn login_failed_reads_no_request_and_closes_after_the_wait() {
-        let (server, mut client) = run_session(Arc::<SharedState>::default()).await;
+    async fn login_failed_reads_no_request_and_closes_after_the_wait() -> anyhow::Result<()> {
+        let (server, mut client) = run_session(Arc::<SharedState>::default()).await?;
 
-        client.send_request(unknown_login()).await.unwrap();
-        assert!(client.next().await.unwrap().unwrap().is_error());
-        client.send_request(unknown_login()).await.unwrap();
+        client.send_request(unknown_login()).await?;
+        assert!(
+            client
+                .next()
+                .await
+                .context("the connection closed")??
+                .is_error()
+        );
+        client.send_request(unknown_login()).await?;
 
         let finished = tokio::time::timeout(2 * LOGIN_FAILED_WAIT, server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
         assert!(client.next().await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn run_answers_no_reply_from_the_client() {
-        let (_server, mut client) = run_session(Arc::<SharedState>::default()).await;
+    async fn run_answers_no_reply_from_the_client() -> anyhow::Result<()> {
+        let (_server, mut client) = run_session(Arc::<SharedState>::default()).await?;
 
         let reply = request(Opcode::Login, 9, vec![]).reply(vec![]);
-        let bytes = reply.try_encode(text_encoding::DEFAULT).unwrap();
-        client.get_mut().write_all(&bytes).await.unwrap();
-        client.send_request(unknown_login()).await.unwrap();
+        let bytes = reply.try_encode(text_encoding::DEFAULT)?;
+        client.get_mut().write_all(&bytes).await?;
+        client.send_request(unknown_login()).await?;
 
-        let reply = client.next().await.unwrap().unwrap();
+        let reply = client.next().await.context("the connection closed")??;
         assert!(reply.is_error());
         assert_eq!(reply.id(), 1);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn kick_sends_a_server_msg_and_closes() {
+    async fn kick_sends_a_server_msg_and_closes() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let (server, mut client) = run_session(state.clone()).await;
+        let (server, mut client) = run_session(state.clone()).await?;
         wait_for_connections(&state, 1).await;
 
         state.kick(1, "Go away.").await;
 
-        let notice = client.next().await.unwrap().unwrap();
+        let notice = client.next().await.context("the connection closed")??;
         assert_eq!(notice.opcode(), Some(Opcode::ServerMsg));
         assert_eq!(notice.string(FieldId::Data).as_deref(), Some("Go away."));
         assert!(client.next().await.is_none());
         drop(client);
         let finished = tokio::time::timeout(KICK_DRAIN_TIMEOUT / 2, server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn kick_writes_the_queued_pushes_before_the_notice() {
+    async fn kick_writes_the_queued_pushes_before_the_notice() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let (server, mut client) = run_session(state.clone()).await;
+        let (server, mut client) = run_session(state.clone()).await?;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "first")];
         state
@@ -2675,20 +2812,21 @@ mod tests {
 
         state.kick(1, "Go away.").await;
 
-        let first = client.next().await.unwrap().unwrap();
+        let first = client.next().await.context("the connection closed")??;
         assert_eq!(first.string(FieldId::Data).as_deref(), Some("first"));
-        let notice = client.next().await.unwrap().unwrap();
+        let notice = client.next().await.context("the connection closed")??;
         assert_eq!(notice.string(FieldId::Data).as_deref(), Some("Go away."));
         assert!(client.next().await.is_none());
         drop(client);
         let finished = tokio::time::timeout(KICK_DRAIN_TIMEOUT / 2, server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn kick_leaves_the_server_before_it_writes_the_notice() {
+    async fn kick_leaves_the_server_before_it_writes_the_notice() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let (server, mut client) = run_session(state.clone()).await;
+        let (server, mut client) = run_session(state.clone()).await?;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "a".repeat(60_000))];
         let msg = Transaction::request(Opcode::ServerMsg, data);
@@ -2707,41 +2845,50 @@ mod tests {
             last = tx.string(FieldId::Data);
         }
         assert_eq!(last.as_deref(), Some("Go away."));
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn disconnect_closes_with_no_message_and_no_drain() {
+    async fn disconnect_closes_with_no_message_and_no_drain() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let (server, mut client) = run_session(state.clone()).await;
+        let (server, mut client) = run_session(state.clone()).await?;
         wait_for_connections(&state, 1).await;
 
         state.disconnect(1).await;
 
         let finished = tokio::time::timeout(KICK_DRAIN_TIMEOUT / 2, server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
         assert!(client.next().await.is_none());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn kick_closes_after_the_drain_when_the_client_stays_open() {
+    async fn kick_closes_after_the_drain_when_the_client_stays_open() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let (server, mut client) = run_session(state.clone()).await;
+        let (server, mut client) = run_session(state.clone()).await?;
         wait_for_connections(&state, 1).await;
         let start = tokio::time::Instant::now();
 
         state.kick(1, "Go away.").await;
 
-        assert!(client.next().await.unwrap().is_ok());
+        assert!(
+            client
+                .next()
+                .await
+                .context("the connection closed")?
+                .is_ok()
+        );
         assert!(client.next().await.is_none());
         let finished = tokio::time::timeout(2 * KICK_DRAIN_TIMEOUT, server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
         assert!(start.elapsed() >= KICK_DRAIN_TIMEOUT);
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn kick_ends_a_session_whose_client_does_not_read() {
+    async fn kick_ends_a_session_whose_client_does_not_read() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let (server, mut client) = run_session(state.clone()).await;
+        let (server, mut client) = run_session(state.clone()).await?;
         wait_for_connections(&state, 1).await;
         let data = vec![Field::string(FieldId::Data, "a".repeat(60_000))];
         let msg = Transaction::request(Opcode::ServerMsg, data);
@@ -2754,20 +2901,22 @@ mod tests {
         state.kick(1, "Go away.").await;
 
         let finished = tokio::time::timeout(2 * KICK_WRITE_TIMEOUT, server).await;
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
         while let Some(Ok(tx)) = client.next().await {
             assert_ne!(tx.string(FieldId::Data).as_deref(), Some("Go away."));
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_client_that_never_sends_a_handshake_is_closed() {
-        let (server, mut client, _) = run_with_short_login_timeout().await;
+    async fn a_client_that_never_sends_a_handshake_is_closed() -> anyhow::Result<()> {
+        let (server, mut client, _) = run_with_short_login_timeout().await?;
 
         let finished = tokio::time::timeout(Duration::from_secs(5), server).await;
 
-        assert!(finished.unwrap().unwrap().is_ok());
+        assert!(finished??.is_ok());
         let mut byte = [0u8; 1];
-        assert_eq!(client.read(&mut byte).await.unwrap(), 0);
+        assert_eq!(client.read(&mut byte).await?, 0);
+        Ok(())
     }
 }
