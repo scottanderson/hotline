@@ -294,8 +294,8 @@ async fn old_post_news_reaches_readers_and_get_msgs() -> anyhow::Result<()> {
 #[tokio::test]
 async fn get_file_name_list_lists_the_root_and_a_folder() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::default(), "readme.txt", *b"hi");
-    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"wad");
+    files.seed(&HlPath::default(), "readme.txt", *b"hi")?;
+    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"wad")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -326,7 +326,7 @@ async fn names(client: &HotlineClient, path: &HlPath) -> anyhow::Result<Vec<Stri
 #[tokio::test]
 async fn file_operations_create_describe_move_alias_and_delete() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::default(), "readme.txt", *b"hi");
+    files.seed(&HlPath::default(), "readme.txt", *b"hi")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -363,7 +363,7 @@ async fn file_operations_create_describe_move_alias_and_delete() -> anyhow::Resu
 #[tokio::test]
 async fn kill_download_takes_a_download_out_of_the_queue() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::default(), "a.txt", *b"a");
+    files.seed(&HlPath::default(), "a.txt", *b"a")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -389,7 +389,7 @@ async fn kill_download_takes_a_download_out_of_the_queue() -> anyhow::Result<()>
 #[tokio::test]
 async fn download_file_receives_the_data_fork() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD data");
+    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD data")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -414,7 +414,7 @@ async fn download_file_receives_the_data_fork() -> anyhow::Result<()> {
 #[tokio::test]
 async fn receive_forks_returns_the_data_fork_and_info() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD data");
+    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD data")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -440,7 +440,7 @@ async fn receive_forks_returns_the_data_fork_and_info() -> anyhow::Result<()> {
 #[tokio::test]
 async fn download_file_from_an_offset_receives_the_rest() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::default(), "doom.wad", *b"IWAD data");
+    files.seed(&HlPath::default(), "doom.wad", *b"IWAD data")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -463,7 +463,7 @@ async fn download_file_from_an_offset_receives_the_rest() -> anyhow::Result<()> 
 #[tokio::test]
 async fn upload_file_resumes_a_partial_upload() -> anyhow::Result<()> {
     let files = Arc::new(InMemoryFileProvider::default());
-    files.seed(&HlPath::new(["Uploads"]), "new.txt.hpf", *b"hel");
+    files.seed(&HlPath::new(["Uploads"]), "new.txt.hpf", *b"hel")?;
     let providers = Providers {
         files,
         ..Providers::default()
@@ -488,7 +488,7 @@ async fn upload_file_resumes_a_partial_upload() -> anyhow::Result<()> {
 #[tokio::test]
 async fn upload_file_stores_the_data_in_the_upload_folder() -> anyhow::Result<()> {
     let files = Arc::new(InMemoryFileProvider::default());
-    files.seed(&HlPath::new(["Uploads"]), "keep.txt", *b"");
+    files.seed(&HlPath::new(["Uploads"]), "keep.txt", *b"")?;
     let providers = Providers {
         files,
         ..Providers::default()
@@ -513,8 +513,8 @@ async fn upload_file_stores_the_data_in_the_upload_folder() -> anyhow::Result<()
 #[tokio::test]
 async fn download_folder_steps_through_every_item() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD");
-    files.seed(&HlPath::new(["Games", "Maps"]), "e1m1.map", *b"map");
+    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD")?;
+    files.seed(&HlPath::new(["Games", "Maps"]), "e1m1.map", *b"map")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -550,7 +550,7 @@ async fn download_folder_steps_through_every_item() -> anyhow::Result<()> {
 #[tokio::test]
 async fn download_folder_resumes_a_file_from_an_offset() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD");
+    files.seed(&HlPath::new(["Games"]), "doom.wad", *b"IWAD")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()
@@ -573,7 +573,7 @@ async fn download_folder_resumes_a_file_from_an_offset() -> anyhow::Result<()> {
 #[tokio::test]
 async fn upload_folder_stores_every_item() -> anyhow::Result<()> {
     let files = InMemoryFileProvider::default();
-    files.seed(&HlPath::new(["Uploads"]), "keep.txt", *b"");
+    files.seed(&HlPath::new(["Uploads"]), "keep.txt", *b"")?;
     let providers = Providers {
         files: Arc::new(files),
         ..Providers::default()

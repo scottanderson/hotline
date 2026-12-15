@@ -825,7 +825,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_replies_with_ref_and_total_size() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -876,7 +876,7 @@ mod tests {
         use crate::file::FileProvider;
 
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let requester = FileRequester { login: "Alice" };
         let finder_info = crate::file::FinderInfo {
             file_type: *b"ttro",
@@ -928,7 +928,7 @@ mod tests {
     async fn download_file_reply_carries_no_waiting_count_under_the_download_cap()
     -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -951,7 +951,7 @@ mod tests {
     #[tokio::test]
     async fn kill_download_cancels_this_sessions_download() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
         let get = request(
@@ -992,8 +992,8 @@ mod tests {
     async fn download_file_past_the_download_cap_queues_and_reports_waiting_count()
     -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
-        files.seed(&HlPath::default(), "b.txt", *b"world");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
+        files.seed(&HlPath::default(), "b.txt", *b"world")?;
         let state = state_with_files(files);
         state.set_download_limits(1, 10);
         let mut first_session = test_session("Alice", Access::all());
@@ -1085,7 +1085,7 @@ mod tests {
     async fn download_file_with_resume_data_shrinks_the_transfer_and_records_the_offset()
     -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello world");
+        files.seed(&HlPath::default(), "a.txt", *b"hello world")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -1143,7 +1143,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_counts_and_resumes_the_resource_fork() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello world");
+        files.seed(&HlPath::default(), "a.txt", *b"hello world")?;
         files.seed_resource_fork(&HlPath::default(), "a.txt", *b"rsrc");
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
@@ -1188,7 +1188,7 @@ mod tests {
     async fn download_file_with_resume_data_past_eof_clamps_to_zero_remaining() -> anyhow::Result<()>
     {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -1226,9 +1226,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn download_file_with_malformed_resume_data_is_an_error() {
+    async fn download_file_with_malformed_resume_data_is_an_error() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -1241,6 +1241,7 @@ mod tests {
             ],
         );
         assert!(session.on_download_file(&get, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1261,8 +1262,8 @@ mod tests {
     -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
-        files.seed(&HlPath::new(["Drop Box"]), "mine.txt.hpf", *b"h");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
+        files.seed(&HlPath::new(["Drop Box"]), "mine.txt.hpf", *b"h")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1299,7 +1300,7 @@ mod tests {
     async fn file_list_of_a_dropbox_is_visible_with_view_drop_boxes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -1328,7 +1329,7 @@ mod tests {
     {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1353,7 +1354,7 @@ mod tests {
     async fn delete_file_in_a_dropbox_succeeds_without_view_drop_boxes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1390,7 +1391,7 @@ mod tests {
     async fn move_file_out_of_a_dropbox_is_denied_without_view_drop_boxes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1426,7 +1427,7 @@ mod tests {
     -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1461,7 +1462,7 @@ mod tests {
     async fn get_file_info_in_a_dropbox_is_denied_without_view_drop_boxes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1507,7 +1508,7 @@ mod tests {
     async fn set_file_info_in_a_dropbox_is_denied_without_view_drop_boxes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1533,8 +1534,8 @@ mod tests {
     async fn move_file_into_a_dropbox_succeeds_without_view_drop_boxes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
-        files.seed(&HlPath::new(["Drop Box"]), "placeholder.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
+        files.seed(&HlPath::new(["Drop Box"]), "placeholder.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -1588,7 +1589,7 @@ mod tests {
     #[tokio::test]
     async fn download_fldr_denied_without_download_folders() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::DOWNLOAD_FOLDER);
@@ -1603,8 +1604,8 @@ mod tests {
     async fn download_fldr_replies_with_size_count_and_ref_and_registers_the_items()
     -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
-        files.seed(&HlPath::new(["Top", "Sub"]), "b.txt", *b"hi");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
+        files.seed(&HlPath::new(["Top", "Sub"]), "b.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -1676,7 +1677,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_raw_of_an_empty_file_replies_without_a_ref() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "empty.txt", *b"");
+        files.seed(&HlPath::default(), "empty.txt", *b"")?;
         let (state, log) = state_recording_activity(files);
         let session = test_session("Alice", Access::all());
 
@@ -1711,7 +1712,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_reads_four_byte_transfer_options() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "empty.txt", *b"");
+        files.seed(&HlPath::default(), "empty.txt", *b"")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -1736,7 +1737,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_records_the_download() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let (state, log) = state_recording_activity(files);
         let session = test_session("Alice", Access::all());
 
@@ -1789,7 +1790,7 @@ mod tests {
     #[tokio::test]
     async fn download_fldr_records_the_download() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
         let (state, log) = state_recording_activity(files);
         let session = test_session("Alice", Access::all());
 
@@ -1808,7 +1809,7 @@ mod tests {
     #[tokio::test]
     async fn upload_file_records_the_upload() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "taken.txt", *b"hello");
+        files.seed(&HlPath::default(), "taken.txt", *b"hello")?;
         let (state, log) = state_recording_activity(files);
         let session = test_session("Alice", Access::all());
 
@@ -1873,7 +1874,7 @@ mod tests {
     #[tokio::test]
     async fn upload_fldr_creates_the_folder_and_replies_with_a_ref() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Uploads"]), "other.txt", *b"x");
+        files.seed(&HlPath::new(["Uploads"]), "other.txt", *b"x")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::UPLOAD_ANYWHERE);
@@ -1967,8 +1968,8 @@ mod tests {
     async fn upload_fldr_rejects_an_existing_name_unless_resuming_into_a_folder()
     -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"x");
-        files.seed(&HlPath::default(), "file.txt", *b"x");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"x")?;
+        files.seed(&HlPath::default(), "file.txt", *b"x")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
         let resume = || vec![Field::u16(FieldId::FileXferOptions, 1)];
@@ -2007,7 +2008,7 @@ mod tests {
     async fn upload_file_into_a_dropbox_is_allowed_without_upload_anywhere() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Uploads"]), "b.txt", *b"");
+        files.seed(&HlPath::new(["Uploads"]), "b.txt", *b"")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::UPLOAD_ANYWHERE);
@@ -2069,7 +2070,7 @@ mod tests {
     async fn upload_fldr_needs_the_size_plus_a_margin_free_even_to_resume() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
         files.set_free_space(Some(512_100));
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"x");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"x")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
         let put = |name, size, resume| {
@@ -2100,9 +2101,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_rejects_an_existing_file() {
+    async fn upload_file_rejects_an_existing_file() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"existing");
+        files.seed(&HlPath::default(), "a.txt", *b"existing")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2114,13 +2115,14 @@ mod tests {
         assert_eq!(session
             .on_upload_file(&put, &state)
             .await, Err("Cannot accept upload because there is already a file named “a.txt”. Try choosing a different name.".into()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn upload_file_rejects_a_new_upload_over_a_partial_upload() {
+    async fn upload_file_rejects_a_new_upload_over_a_partial_upload() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
         let partial = crate::file::partial_upload_name("a.txt");
-        files.seed(&HlPath::default(), &partial, *b"hello");
+        files.seed(&HlPath::default(), &partial, *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2135,6 +2137,7 @@ mod tests {
                 .file_exists(FileRequester { login: "" }, &HlPath::default(), &partial)
                 .await
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -2144,7 +2147,7 @@ mod tests {
             &HlPath::default(),
             &crate::file::partial_upload_name("a.txt"),
             *b"hello",
-        );
+        )?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2187,7 +2190,7 @@ mod tests {
     #[tokio::test]
     async fn upload_file_resume_of_a_completed_upload_is_an_error() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2214,7 +2217,7 @@ mod tests {
     async fn upload_file_resume_reports_the_resource_fork_size() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
         let partial = crate::file::partial_upload_name("a.txt");
-        files.seed(&HlPath::default(), &partial, *b"hello");
+        files.seed(&HlPath::default(), &partial, *b"hello")?;
         files.seed_resource_fork(&HlPath::default(), &partial, *b"rs");
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
@@ -2264,7 +2267,7 @@ mod tests {
             &HlPath::default(),
             &crate::file::partial_upload_name("a.txt"),
             *b"",
-        );
+        )?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2404,7 +2407,7 @@ mod tests {
     async fn upload_file_into_a_file_is_an_error() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2426,7 +2429,7 @@ mod tests {
     #[tokio::test]
     async fn delete_file_removes_a_file() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"bye");
+        files.seed(&HlPath::default(), "a.txt", *b"bye")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2451,9 +2454,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_file_denied_without_delete_files() {
+    async fn delete_file_denied_without_delete_files() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"bye");
+        files.seed(&HlPath::default(), "a.txt", *b"bye")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::DELETE_FILE);
@@ -2465,6 +2468,7 @@ mod tests {
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
         assert!(session.on_delete_file(&delete, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -2488,7 +2492,7 @@ mod tests {
     -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Sub"]), "a.txt", *b"bye");
+        files.seed(&HlPath::new(["Sub"]), "a.txt", *b"bye")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2545,9 +2549,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_folder_over_a_file_is_an_error() {
+    async fn new_folder_over_a_file_is_an_error() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2559,13 +2563,14 @@ mod tests {
         assert_eq!(session
             .on_new_folder(&mkdir, &state)
             .await, Err("Cannot create folder “a.txt” because there is already a file or folder with that name.".into()));
+        Ok(())
     }
 
     #[tokio::test]
     async fn move_file_to_a_missing_folder_is_an_error() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2613,8 +2618,8 @@ mod tests {
     async fn delete_file_removes_a_partial_upload_by_its_listed_name() -> anyhow::Result<()> {
         let partial = crate::file::partial_upload_name("a.txt");
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"done");
-        files.seed(&HlPath::default(), &partial, *b"half");
+        files.seed(&HlPath::default(), "a.txt", *b"done")?;
+        files.seed(&HlPath::default(), &partial, *b"half")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2710,21 +2715,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn file_list_denied_without_access_extra() {
+    async fn file_list_denied_without_access_extra() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::FILE_LIST);
 
         let list = request(Opcode::GetFileNameList, 1, vec![]);
         assert!(session.on_get_file_name_list(&list, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn get_file_info_denied_without_access_extra() {
+    async fn get_file_info_denied_without_access_extra() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::FILE_GETINFO);
@@ -2735,13 +2741,14 @@ mod tests {
             vec![Field::string(FieldId::FileName, "a.txt")],
         );
         assert!(session.on_get_file_info(&getinfo, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
     async fn get_file_info_returns_name_and_size() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
@@ -2791,7 +2798,7 @@ mod tests {
     async fn get_file_info_of_a_folder_sends_its_kind_and_no_size() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
@@ -2825,7 +2832,7 @@ mod tests {
     async fn get_file_info_sends_a_code_with_no_display_name_as_is() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.gif", *b"GIF89a");
+        files.seed(&HlPath::default(), "a.gif", *b"GIF89a")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
@@ -2858,7 +2865,7 @@ mod tests {
     -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
@@ -2891,7 +2898,7 @@ mod tests {
     #[tokio::test]
     async fn set_file_info_renames_a_file() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -2925,7 +2932,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_file_info_renames_after_a_failed_comment_write_only_by_policy() {
+    async fn set_file_info_renames_after_a_failed_comment_write_only_by_policy()
+    -> anyhow::Result<()> {
         struct StopOnCommentError;
         impl crate::ServerPolicy for StopOnCommentError {
             fn error(&self, _case: crate::Silent) -> Option<std::borrow::Cow<'static, str>> {
@@ -2942,17 +2950,17 @@ mod tests {
                 Field::string(FieldId::FileComment, "a note"),
             ],
         );
-        let files = || {
+        let files = || -> std::io::Result<_> {
             let files = crate::file::InMemoryFileProvider::default();
-            files.seed(&HlPath::default(), "a.txt", *b"hi");
+            files.seed(&HlPath::default(), "a.txt", *b"hi")?;
             files.set_comment_writes_fail(true);
-            files
+            Ok(files)
         };
 
         for (state, renamed) in [
-            (state_with_files(files()), true),
+            (state_with_files(files()?), true),
             (
-                state_with_files_and_policy(files(), StopOnCommentError),
+                state_with_files_and_policy(files()?, StopOnCommentError),
                 false,
             ),
         ] {
@@ -2968,12 +2976,13 @@ mod tests {
                 renamed
             );
         }
+        Ok(())
     }
 
     #[tokio::test]
     async fn set_file_info_renames_to_the_validated_name() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3004,8 +3013,8 @@ mod tests {
     async fn set_file_info_renames_a_partial_upload_by_its_listed_name() -> anyhow::Result<()> {
         let partial = crate::file::partial_upload_name("a.txt");
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"done");
-        files.seed(&HlPath::default(), &partial, *b"half");
+        files.seed(&HlPath::default(), "a.txt", *b"done")?;
+        files.seed(&HlPath::default(), &partial, *b"half")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3048,9 +3057,9 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let partial = crate::file::partial_upload_name("a.txt");
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"done");
-        files.seed(&HlPath::default(), &partial, *b"half");
-        files.seed(&HlPath::new(["Sub"]), "placeholder.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"done")?;
+        files.seed(&HlPath::default(), &partial, *b"half")?;
+        files.seed(&HlPath::new(["Sub"]), "placeholder.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3087,9 +3096,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_file_info_denied_without_rename_files() {
+    async fn set_file_info_denied_without_rename_files() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::RENAME_FILE);
@@ -3104,12 +3113,14 @@ mod tests {
             ],
         );
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_file_info_rename_of_a_drop_box_is_denied_without_view_drop_boxes() {
+    async fn set_file_info_rename_of_a_drop_box_is_denied_without_view_drop_boxes()
+    -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES);
@@ -3127,12 +3138,14 @@ mod tests {
             session.on_set_file_info(&setinfo, &state).await,
             Err("You are not allowed to rename drop boxes.".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_file_info_rename_of_a_drop_box_checks_the_rename_privilege_first() {
+    async fn set_file_info_rename_of_a_drop_box_checks_the_rename_privilege_first()
+    -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"hi");
+        files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::VIEW_DROP_BOXES | Access::RENAME_FOLDER);
@@ -3148,12 +3161,13 @@ mod tests {
         );
         let reply = session.on_set_file_info(&setinfo, &state).await;
         assert_eq!(reply, Err("You are not allowed to rename folders.".into()));
+        Ok(())
     }
 
     #[tokio::test]
     async fn set_file_info_rename_to_a_lnk_name_is_denied_only_on_windows() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3182,7 +3196,7 @@ mod tests {
     #[tokio::test]
     async fn set_file_info_without_a_new_name_is_a_no_op() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3211,7 +3225,7 @@ mod tests {
     async fn set_file_info_sets_a_comment_returned_by_getinfo() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
@@ -3255,7 +3269,7 @@ mod tests {
         use crate::file::FileProvider;
 
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let requester = FileRequester { login: "Alice" };
         files
             .set_comment(requester, &HlPath::default(), "a.txt", &"x".repeat(300))
@@ -3284,7 +3298,7 @@ mod tests {
     #[tokio::test]
     async fn set_file_info_keeps_the_first_255_bytes_of_a_comment() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
         let requester = FileRequester { login: "Alice" };
@@ -3322,7 +3336,7 @@ mod tests {
     #[tokio::test]
     async fn set_file_info_sets_the_comment_when_the_rename_is_denied() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"x");
+        files.seed(&HlPath::default(), "a.txt", *b"x")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::RENAME_FILE);
@@ -3357,9 +3371,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_file_info_comment_denied_without_set_file_comment() {
+    async fn set_file_info_comment_denied_without_set_file_comment() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::SET_FILE_COMMENT);
@@ -3374,12 +3388,14 @@ mod tests {
             ],
         );
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_file_info_folder_comment_denied_without_set_folder_comment() {
+    async fn set_file_info_folder_comment_denied_without_set_folder_comment() -> anyhow::Result<()>
+    {
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Folder"]), "a.txt", *b"hi");
+        files.seed(&HlPath::new(["Folder"]), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::SET_FOLDER_COMMENT);
@@ -3394,6 +3410,7 @@ mod tests {
             ],
         );
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -3430,8 +3447,8 @@ mod tests {
     async fn move_file_relocates_a_file() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
-        files.seed(&HlPath::new(["Sub"]), ".keep", *b"");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
+        files.seed(&HlPath::new(["Sub"]), ".keep", *b"")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3471,7 +3488,7 @@ mod tests {
     async fn move_file_to_root_treats_an_absent_new_path_as_root() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Sub"]), "a.txt", *b"hi");
+        files.seed(&HlPath::new(["Sub"]), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
@@ -3512,7 +3529,7 @@ mod tests {
     async fn move_file_denied_without_move_files() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::MOVE_FILE);
@@ -3537,7 +3554,7 @@ mod tests {
     async fn make_file_alias_denied_without_make_aliases() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let mut access = Access::all();
         access.remove(Access::MAKE_ALIAS);
@@ -3563,8 +3580,8 @@ mod tests {
     {
         let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
-        files.seed(&HlPath::new(["Sub"]), "b.txt", *b"");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
+        files.seed(&HlPath::new(["Sub"]), "b.txt", *b"")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 

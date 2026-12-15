@@ -707,7 +707,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_asks_before_it_resumes_a_partial_download() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello world");
+        files.seed(&HlPath::default(), "a.txt", *b"hello world")?;
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("a.txt.hpf"), b"hello ")?;
         let (mut session, client) = file_session(files, dir.path()).await?;
@@ -740,7 +740,7 @@ mod tests {
     #[tokio::test]
     async fn download_file_asks_for_a_new_name_when_the_file_is_there() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"new");
+        files.seed(&HlPath::default(), "a.txt", *b"new")?;
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("a.txt"), b"old")?;
         let (mut session, client) = file_session(files, dir.path()).await?;
@@ -768,9 +768,9 @@ mod tests {
     -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
         let games = HlPath::new(["Games"]);
-        files.seed(&games, "a.txt", *b"aaaa");
-        files.seed(&games, "b.txt", *b"bbbb");
-        files.seed(&games, "c.txt", *b"cccc");
+        files.seed(&games, "a.txt", *b"aaaa")?;
+        files.seed(&games, "b.txt", *b"bbbb")?;
+        files.seed(&games, "c.txt", *b"cccc")?;
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("Games");
         std::fs::create_dir(&root)?;
@@ -845,7 +845,7 @@ mod tests {
     async fn upload_asks_before_it_resumes_a_listed_partial_upload() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
         let uploads = HlPath::new(["Uploads"]);
-        files.seed(&uploads, "a.txt.hpf", *b"hel");
+        files.seed(&uploads, "a.txt.hpf", *b"hel")?;
         let dir = tempfile::tempdir()?;
         let local = dir.path().join("a.txt");
         std::fs::write(&local, b"hello")?;

@@ -1037,7 +1037,7 @@ mod tests {
     async fn resuming_an_upload_discards_bytes_already_written_past_the_resume_offset()
     -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt.hpf", *b"hello world");
+        files.seed(&HlPath::default(), "a.txt.hpf", *b"hello world")?;
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
         let file = FileTransfer {
@@ -1099,7 +1099,7 @@ mod tests {
     #[tokio::test]
     async fn htxf_connection_from_the_wrong_address_leaves_the_transfer() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello");
+        files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         state.set_download_limits(1, 10);
 
@@ -1410,7 +1410,7 @@ mod tests {
     #[tokio::test]
     async fn a_queued_download_leaves_the_queue_when_its_client_closes() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"hello world");
+        files.seed(&HlPath::default(), "a.txt", *b"hello world")?;
         let state = state_with_files(files);
         state.set_download_limits(1, 10);
         let held = state
@@ -1637,8 +1637,8 @@ mod tests {
     #[tokio::test]
     async fn folder_download_steps_through_each_item_then_closes() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top", "Sub"]), "a.txt", *b"hello");
-        files.seed(&HlPath::new(["Top"]), "b.txt", *b"hi");
+        files.seed(&HlPath::new(["Top", "Sub"]), "a.txt", *b"hello")?;
+        files.seed(&HlPath::new(["Top"]), "b.txt", *b"hi")?;
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
         let store = shared_files(&state, "alice").await?;
@@ -1705,7 +1705,7 @@ mod tests {
     #[tokio::test]
     async fn folder_download_resumes_a_file_from_its_resume_data() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
         let store = shared_files(&state, "alice").await?;
@@ -1739,7 +1739,7 @@ mod tests {
     #[tokio::test]
     async fn folder_download_sends_and_resumes_the_resource_fork() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
         files.seed_resource_fork(&HlPath::new(["Top"]), "a.txt", *b"rsrc");
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
@@ -1776,7 +1776,7 @@ mod tests {
     #[tokio::test]
     async fn folder_upload_resumes_both_forks() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt.hpf", *b"hello ");
+        files.seed(&HlPath::new(["Top"]), "a.txt.hpf", *b"hello ")?;
         files.seed_resource_fork(&HlPath::new(["Top"]), "a.txt.hpf", *b"rs");
         let state = state_with_files(files);
         let folder = folder_transfer(&state, "Top", Vec::new(), 1).await?;
@@ -1813,7 +1813,7 @@ mod tests {
     async fn folder_upload_creates_items_skips_existing_files_and_ends_at_the_item_count()
     -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "exists.txt", *b"old");
+        files.seed(&HlPath::new(["Top"]), "exists.txt", *b"old")?;
         let state = state_with_files(files);
         let folder = folder_transfer(&state, "Top", Vec::new(), 3).await?;
         let (mut client, server) =
@@ -1844,7 +1844,7 @@ mod tests {
     #[tokio::test]
     async fn folder_upload_resumes_an_unfinished_file() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt.hpf", *b"hello ");
+        files.seed(&HlPath::new(["Top"]), "a.txt.hpf", *b"hello ")?;
         let state = state_with_files(files);
         let folder = folder_transfer(&state, "Top", Vec::new(), 1).await?;
         let (mut client, server) =
@@ -1867,7 +1867,7 @@ mod tests {
     #[tokio::test]
     async fn folder_upload_skips_an_item_whose_parent_is_a_file() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "f", *b"x");
+        files.seed(&HlPath::new(["Top"]), "f", *b"x")?;
         let state = state_with_files(files);
         let folder = folder_transfer(&state, "Top", Vec::new(), 2).await?;
         let (mut client, server) =

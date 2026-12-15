@@ -511,7 +511,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_transfer_takes_a_queued_download_out_of_the_queue() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"a");
+        files.seed(&HlPath::default(), "a.txt", *b"a")?;
         let providers = Providers {
             files: Arc::new(files),
             ..Providers::default()

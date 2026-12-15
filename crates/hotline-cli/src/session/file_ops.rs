@@ -132,7 +132,7 @@ mod tests {
     #[tokio::test]
     async fn edit_file_lists_the_folder_again() -> anyhow::Result<()> {
         let files = hotline_server::InMemoryFileProvider::default();
-        files.seed(&HlPath::default(), "a.txt", *b"a");
+        files.seed(&HlPath::default(), "a.txt", *b"a")?;
         let providers = hotline_server::Providers {
             files: std::sync::Arc::new(files),
             ..hotline_server::Providers::default()

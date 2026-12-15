@@ -97,15 +97,15 @@ impl InMemoryFileProvider {
     /// Seed a file at `dir`/`name` with `data`, creating any missing
     /// intermediate directories. For tests/fixtures.
     ///
-    /// # Panics
-    /// Panics if the path runs through a file.
-    #[expect(clippy::expect_used, reason = "a fixture with a bad path is a bug")]
-    pub fn seed(&self, dir: &HlPath, name: &str, data: impl Into<Vec<u8>>) {
+    /// Fails with [`io::ErrorKind::NotADirectory`] if the path runs
+    /// through a file.
+    pub fn seed(&self, dir: &HlPath, name: &str, data: impl Into<Vec<u8>>) -> io::Result<()> {
         let mut root = lock(&self.store.root);
         let d = root
             .make_dirs(&dir.components)
-            .expect("the seed path runs through a file");
+            .ok_or(io::Error::from(io::ErrorKind::NotADirectory))?;
         d.entries.insert(name.into(), Node::File(data.into()));
+        Ok(())
     }
 
     /// Set the resource fork of `dir`/`name` to `data`. For tests/fixtures.
@@ -573,8 +573,8 @@ mod tests {
     #[tokio::test]
     async fn list_gives_a_folder_its_entry_count_as_its_size() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
-        provider.seed(&HlPath::new(["Top", "Sub"]), "b.txt", *b"x");
+        provider.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
+        provider.seed(&HlPath::new(["Top", "Sub"]), "b.txt", *b"x")?;
 
         let entries = provider
             .list(requester(), &HlPath::default())
@@ -589,7 +589,7 @@ mod tests {
     async fn list_and_info_count_the_resource_fork_in_the_size() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let root = HlPath::default();
-        provider.seed(&root, "a.txt", *b"hello");
+        provider.seed(&root, "a.txt", *b"hello")?;
         provider.seed_resource_fork(&root, "a.txt", *b"rsrc");
 
         let entries = provider
@@ -608,7 +608,7 @@ mod tests {
     #[tokio::test]
     async fn seeded_file_is_listed_and_readable() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hello");
+        provider.seed(&HlPath::default(), "a.txt", *b"hello")?;
 
         let entries = provider
             .list(requester(), &HlPath::default())
@@ -643,9 +643,9 @@ mod tests {
     async fn walk_lists_a_folder_before_its_contents() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let top = HlPath::new(["Top"]);
-        provider.seed(&top, "b.txt", *b"bb");
-        provider.seed(&HlPath::new(["Top", "A"]), "inner.txt", *b"x");
-        provider.seed(&HlPath::default(), "outside.txt", *b"no");
+        provider.seed(&top, "b.txt", *b"bb")?;
+        provider.seed(&HlPath::new(["Top", "A"]), "inner.txt", *b"x")?;
+        provider.seed(&HlPath::default(), "outside.txt", *b"no")?;
 
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
@@ -668,14 +668,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn walk_of_a_file_is_empty_and_of_a_missing_name_is_none() {
+    async fn walk_of_a_file_is_empty_and_of_a_missing_name_is_none() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hello");
+        provider.seed(&HlPath::default(), "a.txt", *b"hello")?;
 
         let root = HlPath::default();
         let walk = |name| provider.walk(requester(), &root, name);
         assert_eq!(walk("a.txt").await, Some(Vec::new()));
         assert_eq!(walk("missing").await, None);
+        Ok(())
     }
 
     #[tokio::test]
@@ -734,7 +735,7 @@ mod tests {
     async fn create_write_drops_a_stale_resource_fork() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let root = HlPath::default();
-        provider.seed(&root, &partial_upload_name("b.txt"), *b"old");
+        provider.seed(&root, &partial_upload_name("b.txt"), *b"old")?;
         provider.seed_resource_fork(&root, &partial_upload_name("b.txt"), *b"rsrc");
         provider.create_write(requester(), &root, "b.txt").await?;
         let partial = partial_upload_name("b.txt");
@@ -752,7 +753,7 @@ mod tests {
     -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let root = HlPath::default();
-        provider.seed(&root, &partial_upload_name("b.txt"), *b"");
+        provider.seed(&root, &partial_upload_name("b.txt"), *b"")?;
         provider.seed_resource_fork(&root, &partial_upload_name("b.txt"), *b"rsXX");
         let mut writer = provider
             .open_resource_write(requester(), &root, "b.txt", 2)
@@ -776,7 +777,7 @@ mod tests {
             &HlPath::default(),
             &partial_upload_name("b.txt"),
             *b"hello ",
-        );
+        )?;
         let mut writer = provider
             .open_write_resume(requester(), &HlPath::default(), "b.txt", 6)
             .await?;
@@ -799,7 +800,7 @@ mod tests {
             &HlPath::default(),
             &partial_upload_name("b.txt"),
             *b"hello world",
-        );
+        )?;
         let mut writer = provider
             .open_write_resume(requester(), &HlPath::default(), "b.txt", 6)
             .await?;
@@ -849,7 +850,7 @@ mod tests {
     #[tokio::test]
     async fn seed_creates_missing_intermediate_directories() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::new(["Uploads"]), "a.txt", *b"hi");
+        provider.seed(&HlPath::new(["Uploads"]), "a.txt", *b"hi")?;
 
         let entries = provider
             .list(requester(), &HlPath::new(["Uploads"]))
@@ -901,7 +902,7 @@ mod tests {
     #[tokio::test]
     async fn move_from_a_missing_directory_errors_without_creating_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hi");
+        provider.seed(&HlPath::default(), "a.txt", *b"hi")?;
 
         let err = provider
             .r#move(
@@ -926,7 +927,7 @@ mod tests {
     #[tokio::test]
     async fn move_into_a_missing_directory_errors_without_creating_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hi");
+        provider.seed(&HlPath::default(), "a.txt", *b"hi")?;
 
         let err = provider
             .r#move(
@@ -958,8 +959,8 @@ mod tests {
     #[tokio::test]
     async fn move_onto_an_existing_name_keeps_both_entries() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"root");
-        provider.seed(&HlPath::new(["Sub"]), "a.txt", *b"sub");
+        provider.seed(&HlPath::default(), "a.txt", *b"root")?;
+        provider.seed(&HlPath::new(["Sub"]), "a.txt", *b"sub")?;
 
         let err = provider
             .r#move(
@@ -984,7 +985,7 @@ mod tests {
     #[tokio::test]
     async fn move_of_a_folder_into_itself_errors() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::new(["A", "B"]), "a.txt", *b"hi");
+        provider.seed(&HlPath::new(["A", "B"]), "a.txt", *b"hi")?;
 
         let err = provider
             .r#move(
@@ -1008,7 +1009,7 @@ mod tests {
     #[tokio::test]
     async fn a_path_through_a_file_errors_and_the_tree_stays_usable() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hi");
+        provider.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let through_file = HlPath::new(["a.txt"]);
 
         let err = provider
@@ -1040,7 +1041,7 @@ mod tests {
     async fn create_write_onto_a_folder_with_the_partial_name_errors() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let partial = partial_upload_name("up.txt");
-        provider.seed(&HlPath::new([partial.as_str()]), "inner.txt", *b"keep");
+        provider.seed(&HlPath::new([partial.as_str()]), "inner.txt", *b"keep")?;
 
         let err = provider
             .create_write(requester(), &HlPath::default(), "up.txt")
@@ -1077,7 +1078,7 @@ mod tests {
     #[tokio::test]
     async fn deleting_a_folder_drops_its_own_and_its_contents_comments() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img");
+        provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img")?;
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
             .await?;
@@ -1093,7 +1094,7 @@ mod tests {
         provider
             .delete(requester(), &HlPath::default(), "Vacation", true)
             .await?;
-        provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img");
+        provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img")?;
 
         assert_eq!(
             provider
@@ -1113,7 +1114,7 @@ mod tests {
     #[tokio::test]
     async fn set_comment_round_trips_and_empty_string_clears_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hi");
+        provider.seed(&HlPath::default(), "a.txt", *b"hi")?;
 
         assert_eq!(
             provider
@@ -1147,7 +1148,7 @@ mod tests {
     #[tokio::test]
     async fn renaming_a_file_carries_its_comment_to_the_new_name() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hi");
+        provider.seed(&HlPath::default(), "a.txt", *b"hi")?;
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
             .await?;
@@ -1174,7 +1175,7 @@ mod tests {
     #[tokio::test]
     async fn moving_a_file_carries_its_comment_to_the_new_directory() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::default(), "a.txt", *b"hi");
+        provider.seed(&HlPath::default(), "a.txt", *b"hi")?;
         provider
             .mkdir(requester(), &HlPath::default(), "Dest")
             .await?;
@@ -1206,7 +1207,7 @@ mod tests {
         provider
             .mkdir(requester(), &HlPath::default(), "Vacation")
             .await?;
-        provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img");
+        provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img")?;
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
             .await?;
@@ -1241,7 +1242,7 @@ mod tests {
     #[tokio::test]
     async fn symlink_of_a_folder_deep_copies_its_contents() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
-        provider.seed(&HlPath::new(["Folder"]), "a.txt", *b"hi");
+        provider.seed(&HlPath::new(["Folder"]), "a.txt", *b"hi")?;
 
         provider
             .symlink(

@@ -2330,7 +2330,7 @@ mod tests {
     #[tokio::test]
     async fn an_account_with_its_own_files_lists_only_them() -> anyhow::Result<()> {
         let (state, files, _) = state_with_alice_stores();
-        files.seed(&HlPath::default(), "own.txt", "x");
+        files.seed(&HlPath::default(), "own.txt", "x")?;
         let state = &state;
         let list = |login| async move {
             let files = state
@@ -2511,8 +2511,8 @@ mod tests {
     #[tokio::test]
     async fn list_files_lists_the_root_directory() -> anyhow::Result<()> {
         let files = Arc::new(InMemoryFileProvider::default());
-        files.seed(&HlPath::default(), "a.txt", *b"hi");
-        files.seed(&HlPath::new(["sub"]), "inner.txt", *b"x");
+        files.seed(&HlPath::default(), "a.txt", *b"hi")?;
+        files.seed(&HlPath::new(["sub"]), "inner.txt", *b"x")?;
         let state = SharedState::new(Providers {
             files,
             ..Providers::default()
@@ -2605,8 +2605,8 @@ mod tests {
     async fn walk_folder_skips_a_drop_box_and_its_contents_without_view_drop_boxes()
     -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Top"]), "a.txt", *b"a");
-        files.seed(&HlPath::new(["Top", "My Drop Box"]), "secret.txt", *b"s");
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"a")?;
+        files.seed(&HlPath::new(["Top", "My Drop Box"]), "secret.txt", *b"s")?;
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
         let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
@@ -2633,7 +2633,7 @@ mod tests {
     #[tokio::test]
     async fn walk_folder_refuses_a_drop_box_root_without_view_drop_boxes() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
-        files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"a");
+        files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"a")?;
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
         let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
