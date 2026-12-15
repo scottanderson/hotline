@@ -241,6 +241,8 @@ fn recompute(inner: &mut Inner) -> Vec<QueueUpdate> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
@@ -317,7 +319,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wait_for_slot_resolves_once_promoted() {
+    async fn wait_for_slot_resolves_once_promoted() -> anyhow::Result<()> {
         let q = Arc::new(with_limits(1, 10));
         q.admit(TransferRef(1), 100);
         assert_eq!(q.admit(TransferRef(2), 101), 1);
@@ -328,11 +330,12 @@ mod tests {
         });
         tokio::task::yield_now().await;
         q.release(TransferRef(1));
-        assert!(waiter.await.unwrap());
+        assert!(waiter.await?);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_wakeup_before_the_wait_starts_is_kept() {
+    async fn a_wakeup_before_the_wait_starts_is_kept() -> anyhow::Result<()> {
         let mut inner = Inner::default();
         let notify = Arc::new(Notify::new());
         inner.notify.insert(TransferRef(2), notify.clone());
@@ -341,11 +344,12 @@ mod tests {
 
         tokio::time::timeout(std::time::Duration::from_secs(1), notify.notified())
             .await
-            .expect("wake should store a permit");
+            .context("wake should store a permit")?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn disconnecting_a_waiting_user_ends_their_wait_without_a_slot() {
+    async fn disconnecting_a_waiting_user_ends_their_wait_without_a_slot() -> anyhow::Result<()> {
         let q = Arc::new(with_limits(1, 10));
         q.admit(TransferRef(1), 100);
         assert_eq!(q.admit(TransferRef(2), 101), 1);
@@ -359,9 +363,9 @@ mod tests {
 
         let granted = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
             .await
-            .expect("the waiter should wake")
-            .unwrap();
+            .context("the waiter should wake")??;
         assert!(!granted);
+        Ok(())
     }
 
     #[test]
@@ -386,30 +390,36 @@ mod tests {
     }
 
     #[test]
-    fn disconnecting_a_user_cancels_their_running_download() {
+    fn disconnecting_a_user_cancels_their_running_download() -> anyhow::Result<()> {
         let q = with_limits(1, 10);
         q.admit(TransferRef(1), 100);
-        let cancel = q.cancel_token(TransferRef(1)).unwrap();
+        let cancel = q
+            .cancel_token(TransferRef(1))
+            .context("no transfer has this reference")?;
 
         q.remove_user(100);
 
         assert!(cancel.is_cancelled());
+        Ok(())
     }
 
     #[test]
-    fn killing_a_running_download_cancels_it_and_frees_its_slot() {
+    fn killing_a_running_download_cancels_it_and_frees_its_slot() -> anyhow::Result<()> {
         let queue = with_limits(1, 10);
         queue.admit(TransferRef(1), 5);
         queue.admit(TransferRef(2), 6);
-        let cancel = queue.cancel_token(TransferRef(1)).unwrap();
+        let cancel = queue
+            .cancel_token(TransferRef(1))
+            .context("no transfer has this reference")?;
 
         let updates = queue
             .kill(TransferRef(1), 5)
-            .expect("user 5 owns download 1");
+            .context("user 5 owns download 1")?;
 
         assert!(cancel.is_cancelled());
         assert!(queue.cancel_token(TransferRef(1)).is_none());
         assert_eq!(updates, vec![update(6, 2, 0)]);
+        Ok(())
     }
 
     #[test]
@@ -424,12 +434,15 @@ mod tests {
 
     /// A kill leaves another client's download alone.
     #[test]
-    fn another_users_download_is_not_killed() {
+    fn another_users_download_is_not_killed() -> anyhow::Result<()> {
         let queue = with_limits(1, 10);
         queue.admit(TransferRef(1), 5);
-        let cancel = queue.cancel_token(TransferRef(1)).unwrap();
+        let cancel = queue
+            .cancel_token(TransferRef(1))
+            .context("no transfer has this reference")?;
 
         assert!(queue.kill(TransferRef(1), 6).is_none());
         assert!(!cancel.is_cancelled());
+        Ok(())
     }
 }

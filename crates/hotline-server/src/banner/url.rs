@@ -36,16 +36,19 @@ impl BannerProvider for UrlBannerProvider {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[tokio::test]
-    async fn url_banner_reports_its_url_and_type_tag() {
+    async fn url_banner_reports_its_url_and_type_tag() -> anyhow::Result<()> {
         let provider = UrlBannerProvider::new("https://example.com/banner");
-        let kind = provider.kind().await.unwrap();
+        let kind = provider.kind().await.context("no banner")?;
         assert_eq!(
             kind,
             BannerKind::Url("https://example.com/banner".to_string())
         );
         assert_eq!(&kind.type_tag(), b"URL ");
+        Ok(())
     }
 }

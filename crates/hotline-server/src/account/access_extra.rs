@@ -146,16 +146,19 @@ impl Default for AccessExtra {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     /// Whatever `/access` displays, it must also accept back.
     #[test]
-    fn every_flag_round_trips_through_its_console_name() {
+    fn every_flag_round_trips_through_its_console_name() -> anyhow::Result<()> {
         for (_, flag) in AccessExtra::all().iter_names() {
-            let key = flag.console_name().expect("every flag has a key");
+            let key = flag.console_name().context("every flag has a key")?;
             assert_eq!(AccessExtra::from_console_name(key), Some(flag));
         }
         assert_eq!(AccessExtra::from_console_name("nope"), None);
+        Ok(())
     }
 
     /// The key stays `msg`.

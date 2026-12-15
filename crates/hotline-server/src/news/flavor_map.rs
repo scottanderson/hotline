@@ -101,44 +101,47 @@ mod tests {
     }
 
     #[test]
-    fn ascii_data_serializes_as_a_string_regardless_of_mime_type() {
-        let json =
-            serde_json::to_value(Wrapper(map("application/octet-stream", b"hello"))).unwrap();
+    fn ascii_data_serializes_as_a_string_regardless_of_mime_type() -> anyhow::Result<()> {
+        let json = serde_json::to_value(Wrapper(map("application/octet-stream", b"hello")))?;
         assert_eq!(json["application/octet-stream"], "hello");
+        Ok(())
     }
 
     #[test]
-    fn text_mime_typed_utf8_data_serializes_as_a_string() {
-        let json = serde_json::to_value(Wrapper(map("text/plain", "café".as_bytes()))).unwrap();
+    fn text_mime_typed_utf8_data_serializes_as_a_string() -> anyhow::Result<()> {
+        let json = serde_json::to_value(Wrapper(map("text/plain", "café".as_bytes())))?;
         assert_eq!(json["text/plain"], "café");
+        Ok(())
     }
 
     #[test]
-    fn non_text_mime_typed_utf8_data_still_serializes_as_a_string() {
+    fn non_text_mime_typed_utf8_data_still_serializes_as_a_string() -> anyhow::Result<()> {
         // Any data that decodes cleanly as UTF-8 is stored as a string, regardless of MIME type.
         let json =
-            serde_json::to_value(Wrapper(map("application/octet-stream", "café".as_bytes())))
-                .unwrap();
+            serde_json::to_value(Wrapper(map("application/octet-stream", "café".as_bytes())))?;
         assert_eq!(json["application/octet-stream"], "café");
+        Ok(())
     }
 
     #[test]
-    fn non_ascii_non_text_data_serializes_as_a_byte_array() {
+    fn non_ascii_non_text_data_serializes_as_a_byte_array() -> anyhow::Result<()> {
         let data = [0xff, 0x00, 0x80];
-        let json = serde_json::to_value(Wrapper(map("application/octet-stream", &data))).unwrap();
+        let json = serde_json::to_value(Wrapper(map("application/octet-stream", &data)))?;
         assert!(json["application/octet-stream"].is_array(), "{json}");
+        Ok(())
     }
 
     #[test]
-    fn data_round_trips_through_either_representation() {
+    fn data_round_trips_through_either_representation() -> anyhow::Result<()> {
         for (mime_type, data) in [
             ("text/plain", b"hello world".as_slice()),
             ("application/octet-stream", &[0xff, 0x00, 0x80]),
         ] {
             let original = map(mime_type, data);
-            let json = serde_json::to_string(&Wrapper(original.clone())).unwrap();
-            let Wrapper(round_tripped) = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&Wrapper(original.clone()))?;
+            let Wrapper(round_tripped) = serde_json::from_str(&json)?;
             assert_eq!(round_tripped, original, "for mime type {mime_type}");
         }
+        Ok(())
     }
 }

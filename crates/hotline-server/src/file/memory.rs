@@ -560,6 +560,7 @@ fn not_found() -> io::Error {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
@@ -570,7 +571,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_gives_a_folder_its_entry_count_as_its_size() {
+    async fn list_gives_a_folder_its_entry_count_as_its_size() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::new(["Top"]), "a.txt", *b"hello");
         provider.seed(&HlPath::new(["Top", "Sub"]), "b.txt", *b"x");
@@ -578,33 +579,41 @@ mod tests {
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(&*entries[0].name, "Top");
         assert_eq!(entries[0].size, 2);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn list_and_info_count_the_resource_fork_in_the_size() {
+    async fn list_and_info_count_the_resource_fork_in_the_size() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let root = HlPath::default();
         provider.seed(&root, "a.txt", *b"hello");
         provider.seed_resource_fork(&root, "a.txt", *b"rsrc");
 
-        let entries = provider.list(requester(), &root).await.unwrap();
+        let entries = provider
+            .list(requester(), &root)
+            .await
+            .context("the folder does not exist")?;
         assert_eq!(entries[0].size, 9);
-        let info = provider.info(requester(), &root, "a.txt").await.unwrap();
+        let info = provider
+            .info(requester(), &root, "a.txt")
+            .await
+            .context("the file does not exist")?;
         assert_eq!(info.size, 9);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn seeded_file_is_listed_and_readable() {
+    async fn seeded_file_is_listed_and_readable() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hello");
 
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(entries.len(), 1);
         assert_eq!(&*entries[0].name, "a.txt");
         assert_eq!(entries[0].size, 5);
@@ -623,15 +632,15 @@ mod tests {
 
         let mut reader = provider
             .open_read(requester(), &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
+            .await?;
         let mut buf = Vec::new();
-        reader.read_to_end(&mut buf).await.unwrap();
+        reader.read_to_end(&mut buf).await?;
         assert_eq!(buf, b"hello");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn walk_lists_a_folder_before_its_contents() {
+    async fn walk_lists_a_folder_before_its_contents() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let top = HlPath::new(["Top"]);
         provider.seed(&top, "b.txt", *b"bb");
@@ -641,7 +650,7 @@ mod tests {
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         let item = |path: &[&str], is_folder, size| FolderItem {
             path: HlPath::new(path.iter().copied()),
             is_folder,
@@ -655,6 +664,7 @@ mod tests {
                 item(&["b.txt"], false, 2),
             ]
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -669,13 +679,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_write_persists_bytes_without_an_explicit_shutdown() {
+    async fn create_write_persists_bytes_without_an_explicit_shutdown() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let mut writer = provider
             .create_write(requester(), &HlPath::default(), "b.txt")
-            .await
-            .unwrap();
-        writer.write_all(b"world").await.unwrap();
+            .await?;
+        writer.write_all(b"world").await?;
 
         assert_eq!(
             provider
@@ -683,29 +692,28 @@ mod tests {
                 .await,
             Some(5)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_in_progress_upload_is_listed_under_its_real_hpf_name() {
+    async fn an_in_progress_upload_is_listed_under_its_real_hpf_name() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let mut writer = provider
             .create_write(requester(), &HlPath::default(), "b.txt")
-            .await
-            .unwrap();
-        writer.write_all(b"world").await.unwrap();
+            .await?;
+        writer.write_all(b"world").await?;
 
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(&*entries[0].name, "b.txt.hpf");
         assert_eq!(entries[0].file_type, PARTIAL_TYPE);
         assert_eq!(entries[0].creator, PARTIAL_CREATOR);
 
         provider
             .finish_upload(requester(), &HlPath::default(), "b.txt")
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -716,21 +724,19 @@ mod tests {
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(&*entries[0].name, "b.txt");
         assert_ne!(entries[0].file_type, PARTIAL_TYPE);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn create_write_drops_a_stale_resource_fork() {
+    async fn create_write_drops_a_stale_resource_fork() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let root = HlPath::default();
         provider.seed(&root, &partial_upload_name("b.txt"), *b"old");
         provider.seed_resource_fork(&root, &partial_upload_name("b.txt"), *b"rsrc");
-        provider
-            .create_write(requester(), &root, "b.txt")
-            .await
-            .unwrap();
+        provider.create_write(requester(), &root, "b.txt").await?;
         let partial = partial_upload_name("b.txt");
         assert_eq!(
             provider
@@ -738,35 +744,33 @@ mod tests {
                 .await,
             0
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_resource_write_appends_from_the_offset_and_follows_the_upload() {
+    async fn open_resource_write_appends_from_the_offset_and_follows_the_upload()
+    -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let root = HlPath::default();
         provider.seed(&root, &partial_upload_name("b.txt"), *b"");
         provider.seed_resource_fork(&root, &partial_upload_name("b.txt"), *b"rsXX");
         let mut writer = provider
             .open_resource_write(requester(), &root, "b.txt", 2)
-            .await
-            .unwrap();
-        writer.write_all(b"rc").await.unwrap();
-        provider
-            .finish_upload(requester(), &root, "b.txt")
-            .await
-            .unwrap();
+            .await?;
+        writer.write_all(b"rc").await?;
+        provider.finish_upload(requester(), &root, "b.txt").await?;
 
         let mut reader = provider
             .open_resource_read(requester(), &root, "b.txt", 1)
-            .await
-            .unwrap();
+            .await?;
         let mut fork = Vec::new();
-        reader.read_to_end(&mut fork).await.unwrap();
+        reader.read_to_end(&mut fork).await?;
         assert_eq!(fork, b"src");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_write_resume_appends_to_an_existing_file() {
+    async fn open_write_resume_appends_to_an_existing_file() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(
             &HlPath::default(),
@@ -775,9 +779,8 @@ mod tests {
         );
         let mut writer = provider
             .open_write_resume(requester(), &HlPath::default(), "b.txt", 6)
-            .await
-            .unwrap();
-        writer.write_all(b"world").await.unwrap();
+            .await?;
+        writer.write_all(b"world").await?;
 
         assert_eq!(
             provider
@@ -785,10 +788,12 @@ mod tests {
                 .await,
             Some(11)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_write_resume_truncates_bytes_written_past_the_resume_offset() {
+    async fn open_write_resume_truncates_bytes_written_past_the_resume_offset() -> anyhow::Result<()>
+    {
         let provider = InMemoryFileProvider::default();
         provider.seed(
             &HlPath::default(),
@@ -797,9 +802,8 @@ mod tests {
         );
         let mut writer = provider
             .open_write_resume(requester(), &HlPath::default(), "b.txt", 6)
-            .await
-            .unwrap();
-        writer.write_all(b"there").await.unwrap();
+            .await?;
+        writer.write_all(b"there").await?;
 
         assert_eq!(
             provider
@@ -813,11 +817,11 @@ mod tests {
                 &HlPath::default(),
                 &partial_upload_name("b.txt"),
             )
-            .await
-            .unwrap();
+            .await?;
         let mut buf = Vec::new();
-        reader.read_to_end(&mut buf).await.unwrap();
+        reader.read_to_end(&mut buf).await?;
         assert_eq!(buf, b"hello there");
+        Ok(())
     }
 
     #[tokio::test]
@@ -843,26 +847,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn seed_creates_missing_intermediate_directories() {
+    async fn seed_creates_missing_intermediate_directories() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::new(["Uploads"]), "a.txt", *b"hi");
 
         let entries = provider
             .list(requester(), &HlPath::new(["Uploads"]))
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(entries.len(), 1);
         assert_eq!(&*entries[0].name, "a.txt");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_in_a_missing_directory_errors_without_creating_it() {
+    async fn delete_in_a_missing_directory_errors_without_creating_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
 
         let err = provider
             .delete(requester(), &HlPath::new(["Nope"]), "a.txt", false)
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(
             provider
@@ -870,16 +876,18 @@ mod tests {
                 .await
                 .is_none()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rename_in_a_missing_directory_errors_without_creating_it() {
+    async fn rename_in_a_missing_directory_errors_without_creating_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
 
         let err = provider
             .rename(requester(), &HlPath::new(["Nope"]), "a.txt", "b.txt")
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(
             provider
@@ -887,10 +895,11 @@ mod tests {
                 .await
                 .is_none()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn move_from_a_missing_directory_errors_without_creating_it() {
+    async fn move_from_a_missing_directory_errors_without_creating_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hi");
 
@@ -902,7 +911,8 @@ mod tests {
                 &HlPath::default(),
             )
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(
             provider
@@ -910,10 +920,11 @@ mod tests {
                 .await
                 .is_none()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn move_into_a_missing_directory_errors_without_creating_it() {
+    async fn move_into_a_missing_directory_errors_without_creating_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hi");
 
@@ -925,7 +936,8 @@ mod tests {
                 &HlPath::new(["Nope"]),
             )
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(
             provider
@@ -940,10 +952,11 @@ mod tests {
                 .exists(requester(), &HlPath::default(), "a.txt")
                 .await
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn move_onto_an_existing_name_keeps_both_entries() {
+    async fn move_onto_an_existing_name_keeps_both_entries() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"root");
         provider.seed(&HlPath::new(["Sub"]), "a.txt", *b"sub");
@@ -956,7 +969,8 @@ mod tests {
                 &HlPath::new(["Sub"]),
             )
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(
             provider
@@ -964,10 +978,11 @@ mod tests {
                 .await,
             Some(4)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn move_of_a_folder_into_itself_errors() {
+    async fn move_of_a_folder_into_itself_errors() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::new(["A", "B"]), "a.txt", *b"hi");
 
@@ -979,17 +994,19 @@ mod tests {
                 &HlPath::new(["A", "B"]),
             )
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         assert!(
             provider
                 .exists(requester(), &HlPath::new(["A", "B"]), "a.txt")
                 .await
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_path_through_a_file_errors_and_the_tree_stays_usable() {
+    async fn a_path_through_a_file_errors_and_the_tree_stays_usable() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hi");
         let through_file = HlPath::new(["a.txt"]);
@@ -997,12 +1014,14 @@ mod tests {
         let err = provider
             .mkdir(requester(), &through_file, "New")
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         let err = provider
             .symlink(requester(), &HlPath::default(), "a.txt", &through_file, "b")
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(
             provider
@@ -1013,12 +1032,12 @@ mod tests {
 
         provider
             .mkdir(requester(), &HlPath::default(), "New")
-            .await
-            .unwrap();
+            .await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn create_write_onto_a_folder_with_the_partial_name_errors() {
+    async fn create_write_onto_a_folder_with_the_partial_name_errors() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         let partial = partial_upload_name("up.txt");
         provider.seed(&HlPath::new([partial.as_str()]), "inner.txt", *b"keep");
@@ -1027,7 +1046,7 @@ mod tests {
             .create_write(requester(), &HlPath::default(), "up.txt")
             .await
             .err()
-            .unwrap();
+            .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::IsADirectory);
         assert!(
             provider
@@ -1035,6 +1054,7 @@ mod tests {
                 .await
                 .is_some()
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -1055,13 +1075,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deleting_a_folder_drops_its_own_and_its_contents_comments() {
+    async fn deleting_a_folder_drops_its_own_and_its_contents_comments() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img");
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
-            .await
-            .unwrap();
+            .await?;
         provider
             .set_comment(
                 requester(),
@@ -1069,13 +1088,11 @@ mod tests {
                 "photo.png",
                 "a photo note",
             )
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .delete(requester(), &HlPath::default(), "Vacation", true)
-            .await
-            .unwrap();
+            .await?;
         provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img");
 
         assert_eq!(
@@ -1090,10 +1107,11 @@ mod tests {
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_comment_round_trips_and_empty_string_clears_it() {
+    async fn set_comment_round_trips_and_empty_string_clears_it() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hi");
 
@@ -1106,8 +1124,7 @@ mod tests {
 
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
         assert_eq!(
             provider
                 .comment(requester(), &HlPath::default(), "a.txt")
@@ -1117,29 +1134,27 @@ mod tests {
 
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "")
-            .await
-            .unwrap();
+            .await?;
         assert_eq!(
             provider
                 .comment(requester(), &HlPath::default(), "a.txt")
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn renaming_a_file_carries_its_comment_to_the_new_name() {
+    async fn renaming_a_file_carries_its_comment_to_the_new_name() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hi");
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .rename(requester(), &HlPath::default(), "a.txt", "b.txt")
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -1153,20 +1168,19 @@ mod tests {
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn moving_a_file_carries_its_comment_to_the_new_directory() {
+    async fn moving_a_file_carries_its_comment_to_the_new_directory() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::default(), "a.txt", *b"hi");
         provider
             .mkdir(requester(), &HlPath::default(), "Dest")
-            .await
-            .unwrap();
+            .await?;
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .r#move(
@@ -1175,8 +1189,7 @@ mod tests {
                 "a.txt",
                 &HlPath::new(["Dest"]),
             )
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -1184,20 +1197,19 @@ mod tests {
                 .await,
             Some("a note".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn renaming_a_folder_carries_its_own_and_its_contents_comments() {
+    async fn renaming_a_folder_carries_its_own_and_its_contents_comments() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider
             .mkdir(requester(), &HlPath::default(), "Vacation")
-            .await
-            .unwrap();
+            .await?;
         provider.seed(&HlPath::new(["Vacation"]), "photo.png", *b"img");
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
-            .await
-            .unwrap();
+            .await?;
         provider
             .set_comment(
                 requester(),
@@ -1205,13 +1217,11 @@ mod tests {
                 "photo.png",
                 "a photo note",
             )
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .rename(requester(), &HlPath::default(), "Vacation", "Trip")
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -1225,10 +1235,11 @@ mod tests {
                 .await,
             Some("a photo note".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn symlink_of_a_folder_deep_copies_its_contents() {
+    async fn symlink_of_a_folder_deep_copies_its_contents() -> anyhow::Result<()> {
         let provider = InMemoryFileProvider::default();
         provider.seed(&HlPath::new(["Folder"]), "a.txt", *b"hi");
 
@@ -1240,15 +1251,15 @@ mod tests {
                 &HlPath::default(),
                 "Alias",
             )
-            .await
-            .unwrap();
+            .await?;
 
         let entries = provider
             .list(requester(), &HlPath::new(["Alias"]))
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(entries.len(), 1);
         assert_eq!(&*entries[0].name, "a.txt");
         assert_eq!(entries[0].size, 2);
+        Ok(())
     }
 }

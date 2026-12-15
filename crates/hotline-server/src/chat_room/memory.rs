@@ -72,6 +72,8 @@ impl ChatRoomProvider for InMemoryChatRoomProvider {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     fn room(members: Vec<u16>) -> ChatRoom {
@@ -82,19 +84,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_provider_holds_the_empty_main_room() {
+    async fn a_new_provider_holds_the_empty_main_room() -> anyhow::Result<()> {
         let provider = InMemoryChatRoomProvider::default();
-        assert!(provider.room(0).await.unwrap().members.is_empty());
+        assert!(
+            provider
+                .room(0)
+                .await
+                .context("no room has this ID")?
+                .members
+                .is_empty()
+        );
         assert!(provider.room(1).await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn create_gives_each_room_a_new_chat_id() {
+    async fn create_gives_each_room_a_new_chat_id() -> anyhow::Result<()> {
         let provider = InMemoryChatRoomProvider::default();
         let first = provider.create(room(vec![1])).await;
         let second = provider.create(room(vec![2])).await;
         assert_eq!((first & 0xFF, second & 0xFF), (1, 2));
-        assert_eq!(provider.room(second).await.unwrap().members, [2]);
+        assert_eq!(
+            provider
+                .room(second)
+                .await
+                .context("no room has this ID")?
+                .members,
+            [2]
+        );
+        Ok(())
     }
 
     fn provider_with(random: fn() -> u32, counter: u8) -> InMemoryChatRoomProvider {
@@ -125,7 +143,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_changes_the_room_or_deletes_it() {
+    async fn update_changes_the_room_or_deletes_it() -> anyhow::Result<()> {
         let provider = InMemoryChatRoomProvider::default();
         let chat_id = provider.create(room(vec![1])).await;
 
@@ -136,11 +154,19 @@ mod tests {
             })
             .await;
         assert!(changed);
-        assert_eq!(&*provider.room(chat_id).await.unwrap().subject, "news");
+        assert_eq!(
+            &*provider
+                .room(chat_id)
+                .await
+                .context("no room has this ID")?
+                .subject,
+            "news"
+        );
 
         assert!(provider.update(chat_id, &mut |_| false).await);
         assert!(provider.room(chat_id).await.is_none());
         assert!(!provider.update(chat_id, &mut |_| true).await);
+        Ok(())
     }
 
     #[tokio::test]

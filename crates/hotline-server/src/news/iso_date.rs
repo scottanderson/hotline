@@ -22,6 +22,7 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use chrono::{DateTime, Utc};
 
     use super::to_string;
@@ -30,15 +31,17 @@ mod tests {
     struct Wrapper(#[serde(with = "super")] DateTime<Utc>);
 
     #[test]
-    fn date_round_trips_through_an_iso_8601_string() {
-        let date = DateTime::from_timestamp(1_709_644_455, 789_000_000).unwrap();
+    fn date_round_trips_through_an_iso_8601_string() -> anyhow::Result<()> {
+        let date = DateTime::from_timestamp(1_709_644_455, 789_000_000)
+            .context("the time is out of range")?;
 
         let text = to_string(&date);
 
         assert_eq!(text, "2024-03-05T13:14:15.789Z");
         let json = serde_json::Value::String(text);
-        let Wrapper(round_tripped) = serde_json::from_value(json).unwrap();
+        let Wrapper(round_tripped) = serde_json::from_value(json)?;
         assert_eq!(round_tripped, date);
+        Ok(())
     }
 
     #[test]

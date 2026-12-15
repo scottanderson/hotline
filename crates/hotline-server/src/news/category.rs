@@ -339,21 +339,24 @@ impl<'de> Deserialize<'de> for NewsCategory {
 mod tests {
     use std::fmt::Write as _;
 
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
-    fn a_guid_serializes_as_a_hyphenated_uuid_string() {
+    fn a_guid_serializes_as_a_hyphenated_uuid_string() -> anyhow::Result<()> {
         let mut category = NewsCategory::new();
         category.guid = Uuid::from_bytes([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]);
 
-        let json = serde_json::to_value(&category).unwrap();
+        let json = serde_json::to_value(&category)?;
 
         assert_eq!(
             json["guid"], "00010203-0405-0607-0809-0a0b0c0d0eff",
             "{json}"
         );
-        let round_tripped: NewsCategory = serde_json::from_value(json).unwrap();
+        let round_tripped: NewsCategory = serde_json::from_value(json)?;
         assert_eq!(round_tripped.guid, category.guid);
+        Ok(())
     }
 
     #[test]
@@ -379,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_nests_under_its_parent_in_json_instead_of_linking_by_id() {
+    fn a_reply_nests_under_its_parent_in_json_instead_of_linking_by_id() -> anyhow::Result<()> {
         let mut category = NewsCategory::new();
         let root = category
             .add_article(
@@ -390,7 +393,7 @@ mod tests {
                 "text/plain".into(),
                 b"hi".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         category
             .add_article(
                 root,
@@ -400,9 +403,9 @@ mod tests {
                 "text/plain".into(),
                 b"hey".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let json = serde_json::to_value(&category).unwrap();
+        let json = serde_json::to_value(&category)?;
 
         let root_json = &json["articles"][0];
         assert_eq!(root_json["id"], root);
@@ -414,10 +417,11 @@ mod tests {
             root_json["children"][0].get("parent_id").is_none(),
             "{json}"
         );
+        Ok(())
     }
 
     #[test]
-    fn a_thread_round_trips_through_the_nested_json_shape() {
+    fn a_thread_round_trips_through_the_nested_json_shape() -> anyhow::Result<()> {
         let mut category = NewsCategory::new();
         let root = category
             .add_article(
@@ -428,7 +432,7 @@ mod tests {
                 "text/plain".into(),
                 b"hi".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let reply = category
             .add_article(
                 root,
@@ -438,19 +442,20 @@ mod tests {
                 "text/plain".into(),
                 b"hey".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let json = serde_json::to_value(&category).unwrap();
-        let round_tripped: NewsCategory = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(&category)?;
+        let round_tripped: NewsCategory = serde_json::from_value(json)?;
 
         assert_eq!(round_tripped.roots, vec![root]);
         assert_eq!(round_tripped.articles[&root].children, vec![reply]);
         assert_eq!(round_tripped.articles[&reply].parent_id, root);
         assert_eq!(&*round_tripped.articles[&reply].title, "Reply");
+        Ok(())
     }
 
     #[test]
-    fn add_sn_and_del_sn_are_recovered_from_next_article_id_not_stored() {
+    fn add_sn_and_del_sn_are_recovered_from_next_article_id_not_stored() -> anyhow::Result<()> {
         let mut category = NewsCategory::new();
         category
             .add_article(
@@ -461,19 +466,20 @@ mod tests {
                 "text/plain".into(),
                 b"hi".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let json = serde_json::to_value(&category).unwrap();
+        let json = serde_json::to_value(&category)?;
 
         assert!(json.get("add_sn").is_none(), "{json}");
         assert!(json.get("del_sn").is_none(), "{json}");
-        let round_tripped: NewsCategory = serde_json::from_value(json).unwrap();
+        let round_tripped: NewsCategory = serde_json::from_value(json)?;
         assert_eq!(round_tripped.add_sn, category.add_sn);
         assert_eq!(round_tripped.del_sn, category.del_sn);
+        Ok(())
     }
 
     #[test]
-    fn a_leaf_article_with_no_flags_omits_both_from_json() {
+    fn a_leaf_article_with_no_flags_omits_both_from_json() -> anyhow::Result<()> {
         let mut category = NewsCategory::new();
         category
             .add_article(
@@ -484,21 +490,26 @@ mod tests {
                 "text/plain".into(),
                 b"hi".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let json = serde_json::to_value(&category).unwrap();
+        let json = serde_json::to_value(&category)?;
 
         let root_json = &json["articles"][0];
         assert!(root_json.get("flags").is_none(), "{json}");
         assert!(root_json.get("children").is_none(), "{json}");
-        let round_tripped: NewsCategory = serde_json::from_value(json).unwrap();
-        let article = round_tripped.articles.values().next().unwrap();
+        let round_tripped: NewsCategory = serde_json::from_value(json)?;
+        let article = round_tripped
+            .articles
+            .values()
+            .next()
+            .context("no article")?;
         assert_eq!(article.flags, 0);
         assert!(article.children.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn a_flagged_article_with_a_reply_keeps_both_in_json() {
+    fn a_flagged_article_with_a_reply_keeps_both_in_json() -> anyhow::Result<()> {
         let mut category = NewsCategory::new();
         let root = category
             .add_article(
@@ -509,7 +520,7 @@ mod tests {
                 "text/plain".into(),
                 b"hi".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         category
             .add_article(
                 root,
@@ -519,20 +530,21 @@ mod tests {
                 "text/plain".into(),
                 b"hey".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let json = serde_json::to_value(&category).unwrap();
+        let json = serde_json::to_value(&category)?;
 
         let root_json = &json["articles"][0];
         assert_eq!(root_json["flags"], 7);
         assert_eq!(root_json["children"][0]["title"], "Reply");
-        let round_tripped: NewsCategory = serde_json::from_value(json).unwrap();
+        let round_tripped: NewsCategory = serde_json::from_value(json)?;
         assert_eq!(round_tripped.articles[&root].flags, 7);
         assert_eq!(round_tripped.articles[&root].children, vec![root + 1]);
+        Ok(())
     }
 
     #[test]
-    fn a_duplicate_article_id_is_rejected_on_load() {
+    fn a_duplicate_article_id_is_rejected_on_load() -> anyhow::Result<()> {
         let json = serde_json::json!({
             "guid": Uuid::new_v4(),
             "next_article_id": 3,
@@ -559,15 +571,18 @@ mod tests {
         let result: Result<NewsCategory, _> = serde_json::from_value(json);
 
         let err = result
-            .expect_err("duplicate id must be rejected")
+            .err()
+            .context("duplicate id must be rejected")?
             .to_string();
         assert!(err.contains("duplicate article id"), "{err}");
+        Ok(())
     }
 
     /// Raw JSON text, not `serde_json::Value`: only the text parser has
     /// the recursion cap the real load path relies on.
     #[test]
-    fn deeply_nested_json_text_fails_to_parse_instead_of_overflowing_the_stack() {
+    fn deeply_nested_json_text_fails_to_parse_instead_of_overflowing_the_stack()
+    -> anyhow::Result<()> {
         let depth = 1000;
         let mut json = String::new();
         for id in 0..depth {
@@ -576,15 +591,13 @@ mod tests {
                 "{{\"id\":{id},\"date\":\"2024-01-01T00:00:00.000Z\",\
                  \"title\":\"x\",\"poster\":\"alice\",\
                  \"data\":{{\"text/plain\":\"\"}},\"children\":["
-            )
-            .unwrap();
+            )?;
         }
         write!(
             json,
             "{{\"id\":{depth},\"date\":\"2024-01-01T00:00:00.000Z\",\
              \"title\":\"x\",\"poster\":\"alice\",\"data\":{{\"text/plain\":\"\"}}}}"
-        )
-        .unwrap();
+        )?;
         json.push_str(&"]}".repeat(depth as usize));
         let json = format!(
             "{{\"guid\":\"{}\",\"next_article_id\":{},\"articles\":[{json}]}}",
@@ -594,10 +607,13 @@ mod tests {
 
         let result: Result<NewsCategory, _> = serde_json::from_str(&json);
 
-        let err = result.expect_err("nesting must exceed the parser's cap");
+        let err = result
+            .err()
+            .context("nesting must exceed the parser's cap")?;
         assert!(
             err.to_string().contains("recursion limit exceeded"),
             "{err}"
         );
+        Ok(())
     }
 }

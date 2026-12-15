@@ -80,6 +80,10 @@ impl Drop for ConnectionPermit {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::PoisonError;
+
+    use anyhow::Context;
+
     use super::*;
 
     const ALICE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 1));
@@ -93,32 +97,42 @@ mod tests {
     }
 
     #[test]
-    fn an_address_at_its_limit_is_refused() {
+    fn an_address_at_its_limit_is_refused() -> anyhow::Result<()> {
         let limits = limits(0, 2);
-        let _first = limits.try_acquire(ALICE).unwrap();
-        let _second = limits.try_acquire(ALICE).unwrap();
+        let _first = limits.try_acquire(ALICE).context("the limit is full")?;
+        let _second = limits.try_acquire(ALICE).context("the limit is full")?;
 
         assert!(limits.try_acquire(ALICE).is_none());
         assert!(limits.try_acquire(BOB).is_some());
+        Ok(())
     }
 
     #[test]
-    fn the_total_limit_covers_every_address() {
+    fn the_total_limit_covers_every_address() -> anyhow::Result<()> {
         let limits = limits(2, 0);
-        let _first = limits.try_acquire(ALICE).unwrap();
-        let _second = limits.try_acquire(BOB).unwrap();
+        let _first = limits.try_acquire(ALICE).context("the limit is full")?;
+        let _second = limits.try_acquire(BOB).context("the limit is full")?;
 
         assert!(limits.try_acquire(BOB).is_none());
+        Ok(())
     }
 
     #[test]
-    fn dropping_a_permit_frees_its_place() {
+    fn dropping_a_permit_frees_its_place() -> anyhow::Result<()> {
         let limits = limits(1, 1);
-        let first = limits.try_acquire(ALICE).unwrap();
+        let first = limits.try_acquire(ALICE).context("the limit is full")?;
         drop(first);
 
-        assert!(limits.open.lock().unwrap().by_address.is_empty());
+        assert!(
+            limits
+                .open
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .by_address
+                .is_empty()
+        );
         assert!(limits.try_acquire(ALICE).is_some());
+        Ok(())
     }
 
     #[test]

@@ -64,16 +64,17 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn counts_bytes_both_ways() {
+    async fn counts_bytes_both_ways() -> anyhow::Result<()> {
         let (mut peer, ours) = tokio::io::duplex(64);
         let count = Arc::new(AtomicU64::new(0));
         let mut stream = CountingStream::new(ours, count.clone());
 
-        stream.write_all(b"hello").await.unwrap();
-        peer.write_all(b"abc").await.unwrap();
+        stream.write_all(b"hello").await?;
+        peer.write_all(b"abc").await?;
         let mut buf = [0u8; 3];
-        stream.read_exact(&mut buf).await.unwrap();
+        stream.read_exact(&mut buf).await?;
 
         assert_eq!(count.load(Ordering::Relaxed), 8);
+        Ok(())
     }
 }

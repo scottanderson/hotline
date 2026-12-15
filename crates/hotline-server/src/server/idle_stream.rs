@@ -74,6 +74,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for IdleStream<S> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
@@ -81,26 +82,32 @@ mod tests {
     const TIMEOUT: Duration = Duration::from_secs(120);
 
     #[tokio::test(start_paused = true)]
-    async fn a_silent_peer_times_out() {
+    async fn a_silent_peer_times_out() -> anyhow::Result<()> {
         let (_peer, ours) = tokio::io::duplex(64);
         let mut stream = IdleStream::new(ours, TIMEOUT);
 
         let mut byte = [0u8; 1];
-        let error = stream.read_exact(&mut byte).await.unwrap_err();
+        let error = stream
+            .read_exact(&mut byte)
+            .await
+            .err()
+            .context("the call succeeded")?;
 
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn each_received_byte_restarts_the_timer() {
+    async fn each_received_byte_restarts_the_timer() -> anyhow::Result<()> {
         let (mut peer, ours) = tokio::io::duplex(64);
         let mut stream = IdleStream::new(ours, TIMEOUT);
         let mut byte = [0u8; 1];
 
         for _ in 0..3 {
             tokio::time::sleep(TIMEOUT - Duration::from_secs(1)).await;
-            peer.write_all(b"x").await.unwrap();
-            stream.read_exact(&mut byte).await.unwrap();
+            peer.write_all(b"x").await?;
+            stream.read_exact(&mut byte).await?;
         }
+        Ok(())
     }
 }

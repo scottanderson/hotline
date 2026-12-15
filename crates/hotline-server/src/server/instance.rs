@@ -121,40 +121,45 @@ fn port_above(addr: SocketAddr, n: u16) -> Result<SocketAddr> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[tokio::test]
-    async fn run_on_closes_a_connection_while_quitting() {
+    async fn run_on_closes_a_connection_while_quitting() -> anyhow::Result<()> {
         use tokio::io::AsyncReadExt;
 
         let server = Server::new(ServerConfig::default(), Providers::default());
         server.state().start_quit();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let htxf_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let htxf_listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
         tokio::spawn(server.run_on(listener, htxf_listener));
 
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut client = tokio::net::TcpStream::connect(addr).await?;
         let mut buf = Vec::new();
         let read = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             client.read_to_end(&mut buf),
         )
         .await
-        .expect("the server should close the socket");
-        assert_eq!(read.unwrap(), 0);
+        .context("the server should close the socket")?;
+        assert_eq!(read?, 0);
+        Ok(())
     }
 
     #[test]
-    fn port_above_adds_to_the_port() {
-        let addr: SocketAddr = "127.0.0.1:5500".parse().unwrap();
-        assert_eq!(port_above(addr, 2).unwrap().port(), 5502);
+    fn port_above_adds_to_the_port() -> anyhow::Result<()> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], 5500));
+        assert_eq!(port_above(addr, 2)?.port(), 5502);
+        Ok(())
     }
 
     #[test]
-    fn port_above_65535_is_an_error() {
-        let addr: SocketAddr = "127.0.0.1:65534".parse().unwrap();
-        assert_eq!(port_above(addr, 1).unwrap().port(), 65535);
+    fn port_above_65535_is_an_error() -> anyhow::Result<()> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], 65534));
+        assert_eq!(port_above(addr, 1)?.port(), 65535);
         assert!(port_above(addr, 2).is_err());
+        Ok(())
     }
 }

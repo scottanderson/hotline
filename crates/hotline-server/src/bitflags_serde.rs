@@ -111,44 +111,43 @@ mod tests {
     }
 
     #[test]
-    fn all_round_trips_through_every_flag() {
-        assert_eq!(serde_json::to_string(&Toy::all()).unwrap(), "\"ALL\"");
-        assert_eq!(serde_json::from_str::<Toy>("\"ALL\"").unwrap(), Toy::all());
+    fn all_round_trips_through_every_flag() -> anyhow::Result<()> {
+        assert_eq!(serde_json::to_string(&Toy::all())?, "\"ALL\"");
+        assert_eq!(serde_json::from_str::<Toy>("\"ALL\"")?, Toy::all());
+        Ok(())
     }
 
     #[test]
-    fn a_partial_set_round_trips_as_an_array_of_names() {
+    fn a_partial_set_round_trips_as_an_array_of_names() -> anyhow::Result<()> {
         let value = Toy::A | Toy::C;
-        assert_eq!(serde_json::to_string(&value).unwrap(), "[\"A\",\"C\"]");
-        assert_eq!(
-            serde_json::from_str::<Toy>("[\"A\", \"C\"]").unwrap(),
-            value
-        );
+        assert_eq!(serde_json::to_string(&value)?, "[\"A\",\"C\"]");
+        assert_eq!(serde_json::from_str::<Toy>("[\"A\", \"C\"]")?, value);
+        Ok(())
     }
 
     #[test]
-    fn empty_round_trips_as_an_empty_array() {
-        assert_eq!(serde_json::to_string(&Toy::empty()).unwrap(), "[]");
-        assert_eq!(serde_json::from_str::<Toy>("[]").unwrap(), Toy::empty());
+    fn empty_round_trips_as_an_empty_array() -> anyhow::Result<()> {
+        assert_eq!(serde_json::to_string(&Toy::empty())?, "[]");
+        assert_eq!(serde_json::from_str::<Toy>("[]")?, Toy::empty());
+        Ok(())
     }
 
     #[test]
-    fn undefined_bits_round_trip_as_a_hex_string() {
+    fn undefined_bits_round_trip_as_a_hex_string() -> anyhow::Result<()> {
         let value = Toy::A | Toy::from_bits_retain(0x80);
-        assert_eq!(serde_json::to_string(&value).unwrap(), "[\"A\",\"0x80\"]");
-        assert_eq!(
-            serde_json::from_str::<Toy>("[\"A\", \"0x80\"]").unwrap(),
-            value
-        );
+        assert_eq!(serde_json::to_string(&value)?, "[\"A\",\"0x80\"]");
+        assert_eq!(serde_json::from_str::<Toy>("[\"A\", \"0x80\"]")?, value);
+        Ok(())
     }
 
     #[test]
-    fn all_with_an_undefined_bit_is_not_written_as_all() {
+    fn all_with_an_undefined_bit_is_not_written_as_all() -> anyhow::Result<()> {
         let value = Toy::all() | Toy::from_bits_retain(0x80);
         assert_eq!(
-            serde_json::to_string(&value).unwrap(),
+            serde_json::to_string(&value)?,
             "[\"A\",\"B\",\"C\",\"0x80\"]"
         );
+        Ok(())
     }
 
     #[test]

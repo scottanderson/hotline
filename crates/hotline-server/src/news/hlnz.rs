@@ -278,6 +278,7 @@ impl NewsCategory {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use chrono::{FixedOffset, Utc};
     use hotline_proto::text_encoding;
     use hotline_proto::wire::{ArrayWriter, VecWriter, Writer};
@@ -427,9 +428,10 @@ mod tests {
     }
 
     #[test]
-    fn from_hlnz_reads_a_thread() {
+    fn from_hlnz_reads_a_thread() -> anyhow::Result<()> {
         let category =
-            NewsCategory::from_hlnz(&file(&thread(), 3, 9), text_encoding::DEFAULT, &Utc).unwrap();
+            NewsCategory::from_hlnz(&file(&thread(), 3, 9), text_encoding::DEFAULT, &Utc)
+                .map_err(anyhow::Error::msg)?;
 
         assert_eq!(category.guid, Uuid::from_bytes([7; 16]));
         assert_eq!(category.roots, [1, 2]);
@@ -443,20 +445,23 @@ mod tests {
         assert_eq!(category.articles[&3].parent_id, 1);
         assert_eq!(category.articles[&2].parent_id, 0);
         assert_eq!(category.add_sn, 9);
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_stores_a_local_date_as_utc() {
-        let east = FixedOffset::east_opt(2 * 3600).unwrap();
+    fn from_hlnz_stores_a_local_date_as_utc() -> anyhow::Result<()> {
+        let east = FixedOffset::east_opt(2 * 3600).context("the offset is not valid")?;
         let category =
-            NewsCategory::from_hlnz(&file(&thread(), 3, 9), text_encoding::DEFAULT, &east).unwrap();
+            NewsCategory::from_hlnz(&file(&thread(), 3, 9), text_encoding::DEFAULT, &east)
+                .map_err(anyhow::Error::msg)?;
 
         let date = category.articles[&1].date;
         assert_eq!(date.to_rfc3339(), "2000-12-31T23:00:00+00:00");
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_keeps_every_flavor() {
+    fn from_hlnz_keeps_every_flavor() -> anyhow::Result<()> {
         let roots = [Art {
             id: 1,
             title: b"pic",
@@ -464,16 +469,17 @@ mod tests {
             children: vec![],
         }];
 
-        let category =
-            NewsCategory::from_hlnz(&file(&roots, 1, 2), text_encoding::DEFAULT, &Utc).unwrap();
+        let category = NewsCategory::from_hlnz(&file(&roots, 1, 2), text_encoding::DEFAULT, &Utc)
+            .map_err(anyhow::Error::msg)?;
 
         let data = &category.articles[&1].data;
         assert_eq!(&*data["text/plain"], b"see");
         assert_eq!(&*data["image/gif"], b"\x8e\x00");
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_gives_an_article_with_no_flavor_an_empty_body() {
+    fn from_hlnz_gives_an_article_with_no_flavor_an_empty_body() -> anyhow::Result<()> {
         let roots = [Art {
             id: 1,
             title: b"empty",
@@ -481,14 +487,15 @@ mod tests {
             children: vec![],
         }];
 
-        let category =
-            NewsCategory::from_hlnz(&file(&roots, 1, 2), text_encoding::DEFAULT, &Utc).unwrap();
+        let category = NewsCategory::from_hlnz(&file(&roots, 1, 2), text_encoding::DEFAULT, &Utc)
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(&*category.articles[&1].data["text/plain"], b"");
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_keeps_an_article_whose_flavor_is_cut_short() {
+    fn from_hlnz_keeps_an_article_whose_flavor_is_cut_short() -> anyhow::Result<()> {
         let roots = [Art {
             id: 1,
             title: b"cut",
@@ -502,62 +509,73 @@ mod tests {
             text_encoding::DEFAULT,
             &Utc,
         )
-        .unwrap();
+        .map_err(anyhow::Error::msg)?;
 
         assert_eq!(&*category.articles[&1].title, "cut");
         assert_eq!(&*category.articles[&1].data["text/plain"], b"");
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_cuts_a_title_to_63_bytes_and_a_poster_to_31() {
+    fn from_hlnz_cuts_a_title_to_63_bytes_and_a_poster_to_31() -> anyhow::Result<()> {
         let mut bytes = file(&[art(1, &[b'x'; 63], b"", vec![])], 1, 2);
         bytes[HEADER_AREA as usize + TITLE_AT] = 200;
         bytes[HEADER_AREA as usize + TITLE_AT + 64] = 200;
 
-        let category = NewsCategory::from_hlnz(&bytes, text_encoding::DEFAULT, &Utc).unwrap();
+        let category = NewsCategory::from_hlnz(&bytes, text_encoding::DEFAULT, &Utc)
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(category.articles[&1].title.len(), 63);
         assert_eq!(category.articles[&1].poster.len(), 31);
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_rejects_an_article_id_of_0() {
+    fn from_hlnz_rejects_an_article_id_of_0() -> anyhow::Result<()> {
         assert_eq!(
             NewsCategory::from_hlnz(
                 &file(&[art(0, b"a", b"a", vec![])], 1, 2),
                 text_encoding::DEFAULT,
                 &Utc
             )
-            .unwrap_err(),
+            .err()
+            .context("the call succeeded")?,
             "HLNZ article id is 0"
         );
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_reads_only_the_header_article_count() {
+    fn from_hlnz_reads_only_the_header_article_count() -> anyhow::Result<()> {
         let category =
-            NewsCategory::from_hlnz(&file(&thread(), 2, 4), text_encoding::DEFAULT, &Utc).unwrap();
+            NewsCategory::from_hlnz(&file(&thread(), 2, 4), text_encoding::DEFAULT, &Utc)
+                .map_err(anyhow::Error::msg)?;
 
         assert_eq!(category.roots, [1]);
         assert_eq!(category.articles[&1].children, [3]);
         assert!(!category.articles.contains_key(&2));
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_sets_the_next_id_past_every_article() {
+    fn from_hlnz_sets_the_next_id_past_every_article() -> anyhow::Result<()> {
         let category =
-            NewsCategory::from_hlnz(&file(&thread(), 3, 1), text_encoding::DEFAULT, &Utc).unwrap();
+            NewsCategory::from_hlnz(&file(&thread(), 3, 1), text_encoding::DEFAULT, &Utc)
+                .map_err(anyhow::Error::msg)?;
 
         assert_eq!(category.add_sn, 4);
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_keeps_a_next_id_of_0_as_no_id_left() {
+    fn from_hlnz_keeps_a_next_id_of_0_as_no_id_left() -> anyhow::Result<()> {
         let mut category =
-            NewsCategory::from_hlnz(&file(&thread(), 3, 0), text_encoding::DEFAULT, &Utc).unwrap();
+            NewsCategory::from_hlnz(&file(&thread(), 3, 0), text_encoding::DEFAULT, &Utc)
+                .map_err(anyhow::Error::msg)?;
 
         let post = category.add_article(0, "".into(), "".into(), 0, "".into(), [].into());
         assert_eq!(post, Err(PostError::NoArticleId));
+        Ok(())
     }
 
     #[test]
@@ -572,24 +590,30 @@ mod tests {
     }
 
     #[test]
-    fn from_hlnz_rejects_a_loop_in_the_article_list() {
+    fn from_hlnz_rejects_a_loop_in_the_article_list() -> anyhow::Result<()> {
         let mut bytes = file(&[art(1, b"a", b"a", vec![])], 5, 2);
         bytes[HEADER_AREA as usize + NEXT_ARTICLE_AT + 3] = 1;
 
         assert_eq!(
-            NewsCategory::from_hlnz(&bytes, text_encoding::DEFAULT, &Utc).unwrap_err(),
+            NewsCategory::from_hlnz(&bytes, text_encoding::DEFAULT, &Utc)
+                .err()
+                .context("the call succeeded")?,
             "HLNZ article list has a loop"
         );
+        Ok(())
     }
 
     #[test]
-    fn from_hlnz_rejects_a_child_with_its_parents_id() {
+    fn from_hlnz_rejects_a_child_with_its_parents_id() -> anyhow::Result<()> {
         let roots = [art(1, b"a", b"a", vec![art(1, b"b", b"b", vec![])])];
 
         assert_eq!(
-            NewsCategory::from_hlnz(&file(&roots, 2, 2), text_encoding::DEFAULT, &Utc).unwrap_err(),
+            NewsCategory::from_hlnz(&file(&roots, 2, 2), text_encoding::DEFAULT, &Utc)
+                .err()
+                .context("the call succeeded")?,
             "duplicate article id in HLNZ file"
         );
+        Ok(())
     }
 
     #[test]

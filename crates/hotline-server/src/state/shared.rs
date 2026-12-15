@@ -1983,7 +1983,10 @@ impl SharedState {
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
     use std::time::Instant;
+
+    use anyhow::Context;
 
     use super::*;
     use crate::file::InMemoryFileProvider;
@@ -1999,12 +2002,12 @@ mod tests {
     }
 
     #[test]
-    fn wire_date_takes_the_local_time_of_the_policy() {
+    fn wire_date_takes_the_local_time_of_the_policy() -> anyhow::Result<()> {
         let state = SharedState::new(Providers {
             policy: Arc::new(AheadClock),
             ..Providers::default()
         });
-        let at = DateTime::from_timestamp(1_704_067_200, 0).unwrap();
+        let at = DateTime::from_timestamp(1_704_067_200, 0).context("the time is out of range")?;
         let date = HlDate {
             year: 2024,
             milliseconds: 0,
@@ -2015,16 +2018,17 @@ mod tests {
         assert_eq!(state.file_date(None), HlDate::default());
         let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 50);
         assert_eq!(state.file_date(Some(far)), UNREADABLE_FILE_DATE);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_running_transfer_reports_its_bytes_until_its_guard_drops() {
+    async fn a_running_transfer_reports_its_bytes_until_its_guard_drops() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let transfer = PendingTransfer {
             kind: TransferKind::File(crate::state::FileTransfer {
                 target: crate::state::TransferTarget {
                     login: "bob".into(),
-                    store: state.files_for("bob").await.unwrap(),
+                    store: state.files_for("bob").await.map_err(anyhow::Error::msg)?,
                     dir: HlPath::default(),
                     name: "a.txt".into(),
                 },
@@ -2037,7 +2041,7 @@ mod tests {
             direction: TransferDirection::Put,
             size: 1000,
             resume_offset: 0,
-            client_ip: "192.0.2.1".parse().unwrap(),
+            client_ip: IpAddr::from([192, 0, 2, 1]),
             user_id: 2,
         };
         let reference = state.register_transfer(transfer).await;
@@ -2045,8 +2049,13 @@ mod tests {
         assert_eq!(pending.active.len(), 1);
         assert_eq!(pending.active[0].done, 0);
 
-        let taken = state.take_transfer(reference).await.unwrap();
-        let guard = state.start_progress(reference, &taken).unwrap();
+        let taken = state
+            .take_transfer(reference)
+            .await
+            .context("no transfer has this reference")?;
+        let guard = state
+            .start_progress(reference, &taken)
+            .context("the transfer is not queued")?;
         guard.counter().fetch_add(400, Ordering::Relaxed);
         let running = state.transfer_report(2).await;
         assert_eq!(running.active.len(), 1);
@@ -2055,17 +2064,18 @@ mod tests {
 
         drop(guard);
         assert_eq!(state.transfer_report(2).await, TransferReport::default());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_connected_download_that_waits_for_a_slot_reports_as_waiting() {
+    async fn a_connected_download_that_waits_for_a_slot_reports_as_waiting() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state.set_download_limits(1, 1);
         let transfer = PendingTransfer {
             kind: TransferKind::File(crate::state::FileTransfer {
                 target: crate::state::TransferTarget {
                     login: "bob".into(),
-                    store: state.files_for("bob").await.unwrap(),
+                    store: state.files_for("bob").await.map_err(anyhow::Error::msg)?,
                     dir: HlPath::default(),
                     name: "a.txt".into(),
                 },
@@ -2078,7 +2088,7 @@ mod tests {
             direction: TransferDirection::Get,
             size: 1000,
             resume_offset: 0,
-            client_ip: "192.0.2.1".parse().unwrap(),
+            client_ip: IpAddr::from([192, 0, 2, 1]),
             user_id: 2,
         };
         let first = state.register_transfer(transfer.clone()).await;
@@ -2086,11 +2096,17 @@ mod tests {
         let second = state.register_transfer(transfer).await;
         assert_eq!(state.admit_download(second, 2), 1);
 
-        let taken = state.take_transfer(second).await.unwrap();
-        let _guard = state.start_progress(second, &taken).unwrap();
+        let taken = state
+            .take_transfer(second)
+            .await
+            .context("no transfer has this reference")?;
+        let _guard = state
+            .start_progress(second, &taken)
+            .context("the transfer is not queued")?;
         let report = state.transfer_report(2).await;
         assert_eq!(report.active.len(), 1);
         assert_eq!(report.waiting.len(), 1);
+        Ok(())
     }
 
     #[tokio::test]
@@ -2105,16 +2121,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn connect_skips_a_user_id_that_a_connection_holds() {
+    async fn connect_skips_a_user_id_that_a_connection_holds() -> anyhow::Result<()> {
         let state = SharedState::default();
         let _held = state.register_recipient(2).await;
-        let first = state.connect().await.unwrap();
-        let second = state.connect().await.unwrap();
+        let first = state.connect().await.context("the server is full")?;
+        let second = state.connect().await.context("the server is full")?;
         assert_eq!((first.user_id, second.user_id), (1, 3));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn announce_quit_sends_a_disconnect_msg_to_each_session() {
+    async fn announce_quit_sends_a_disconnect_msg_to_each_session() -> anyhow::Result<()> {
         let state = SharedState::default();
         let mut rx = state.register_recipient(1).await;
 
@@ -2124,17 +2141,18 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_request)
-            .unwrap()
+            .context("the date or the time is not valid")?
             .received(hotline_proto::text_encoding::DEFAULT);
         assert_eq!(disconnect.opcode(), Opcode::DisconnectMsg);
         assert_eq!(
             disconnect.string(FieldId::Data).as_deref(),
             Some("Back soon.")
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn connections_closed_resolves_once_each_inbox_drops() {
+    async fn connections_closed_resolves_once_each_inbox_drops() -> anyhow::Result<()> {
         let state = Arc::new(SharedState::default());
         let rx = state.register_recipient(1).await;
         let waiting = tokio::spawn(async move { state.connections_closed().await });
@@ -2143,10 +2161,8 @@ mod tests {
 
         drop(rx);
 
-        tokio::time::timeout(Duration::from_secs(5), waiting)
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), waiting).await??;
+        Ok(())
     }
 
     #[tokio::test]
@@ -2162,7 +2178,8 @@ mod tests {
 
     /// Two `SharedState`s sharing a news provider see each other's writes.
     #[tokio::test]
-    async fn news_is_visible_across_shared_states_backed_by_the_same_provider() {
+    async fn news_is_visible_across_shared_states_backed_by_the_same_provider() -> anyhow::Result<()>
+    {
         let provider = Arc::new(InMemoryNewsProvider::default());
         let state = SharedState::new(Providers {
             flat_news: provider.clone(),
@@ -2174,7 +2191,7 @@ mod tests {
         state
             .news_mkcategory("", &HlPath::default(), "General")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         state
             .news_post_article(
                 "",
@@ -2187,7 +2204,7 @@ mod tests {
                 b"hello".as_slice().into(),
             )
             .await
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
         let other = SharedState::new(Providers {
             flat_news: provider.clone(),
@@ -2203,9 +2220,10 @@ mod tests {
                 hotline_proto::text_encoding::DEFAULT,
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(articles.articles.len(), 1);
         assert_eq!(&*articles.articles[0].title, "Hi");
+        Ok(())
     }
 
     /// Own files and threaded news for `alice` only.
@@ -2252,7 +2270,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_whose_own_stores_do_not_open_gets_an_error() {
+    async fn an_account_whose_own_stores_do_not_open_gets_an_error() -> anyhow::Result<()> {
         let state = SharedState::new(Providers {
             account_stores: Arc::new(BrokenAliceStores),
             ..Providers::default()
@@ -2271,14 +2289,25 @@ mod tests {
         );
 
         let bob = FileRequester { login: "bob" };
-        let bob_files = state.files_for("bob").await.unwrap();
+        let bob_files = state.files_for("bob").await.map_err(anyhow::Error::msg)?;
         state
             .mkdir(&*bob_files, bob, &root, "New", Access::all())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert!(state.file_exists(bob, &root, "New").await);
-        state.news_mkcategory("bob", &root, "Shared").await.unwrap();
-        assert_eq!(state.news_list_dir("bob", &root).await.unwrap().len(), 1);
+        state
+            .news_mkcategory("bob", &root, "Shared")
+            .await
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(
+            state
+                .news_list_dir("bob", &root)
+                .await
+                .map_err(anyhow::Error::msg)?
+                .len(),
+            1
+        );
+        Ok(())
     }
 
     fn state_with_alice_stores() -> (
@@ -2299,51 +2328,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_with_its_own_files_lists_only_them() {
+    async fn an_account_with_its_own_files_lists_only_them() -> anyhow::Result<()> {
         let (state, files, _) = state_with_alice_stores();
         files.seed(&HlPath::default(), "own.txt", "x");
         let state = &state;
         let list = |login| async move {
-            state
+            let files = state
                 .list_files(FileRequester { login }, &HlPath::default(), Access::all())
                 .await
-                .unwrap()
+                .map_err(anyhow::Error::msg)?;
+            let names: Vec<_> = files
                 .into_iter()
                 .map(|file| file.name.to_string())
-                .collect::<Vec<_>>()
+                .collect();
+            anyhow::Ok(names)
         };
 
-        assert_eq!(list("alice").await, ["own.txt"]);
-        assert!(list("bob").await.is_empty());
+        assert_eq!(list("alice").await?, ["own.txt"]);
+        assert!(list("bob").await?.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_account_with_its_own_threaded_news_writes_only_there() {
+    async fn an_account_with_its_own_threaded_news_writes_only_there() -> anyhow::Result<()> {
         let (state, _, news) = state_with_alice_stores();
 
         state
             .news_mkcategory("alice", &HlPath::default(), "Own")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let shared = state
             .news_list_dir("bob", &HlPath::default())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert!(shared.is_empty());
-        let own = news.list_dir(&[]).await.unwrap();
+        let own = news
+            .list_dir(&[])
+            .await
+            .context("the folder does not exist")?;
         assert_eq!(own.len(), 1);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn temp_ban_keeps_a_permanent_ban() {
+    async fn temp_ban_keeps_a_permanent_ban() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let ip = IpAddr::from([10, 0, 0, 1]);
-        state.ban(BanRecord::new(ip, None)).await.unwrap();
+        state
+            .ban(BanRecord::new(ip, None))
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         state.temp_ban(ip).await;
 
-        assert_eq!(state.is_banned(ip).await.unwrap().until, None);
+        assert_eq!(
+            state
+                .is_banned(ip)
+                .await
+                .context("the address is not banned")?
+                .until,
+            None
+        );
+        Ok(())
     }
 
     /// A post has a header, the body, and a footer, with no `<` byte.
@@ -2375,7 +2422,7 @@ mod tests {
                     client_version: None,
                     access: Access::empty(),
                     access_extra: AccessExtra::default(),
-                    remote_addr: "127.0.0.1:0".parse().unwrap(),
+                    remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                     connected_at: Instant::now(),
                     last_active: Instant::now(),
                     refuses_pm: false,
@@ -2439,7 +2486,7 @@ mod tests {
                     client_version: None,
                     access: Access::empty(),
                     access_extra: AccessExtra::default(),
-                    remote_addr: "127.0.0.1:0".parse().unwrap(),
+                    remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                     connected_at: Instant::now(),
                     last_active: Instant::now(),
                     refuses_pm: false,
@@ -2462,7 +2509,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_files_lists_the_root_directory() {
+    async fn list_files_lists_the_root_directory() -> anyhow::Result<()> {
         let files = Arc::new(InMemoryFileProvider::default());
         files.seed(&HlPath::default(), "a.txt", *b"hi");
         files.seed(&HlPath::new(["sub"]), "inner.txt", *b"x");
@@ -2475,7 +2522,7 @@ mod tests {
         let mut entries = state
             .list_files(requester, &HlPath::default(), Access::all())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         entries.sort_by(|a, b| a.name.cmp(&b.name));
 
         assert_eq!(entries.len(), 2);
@@ -2483,6 +2530,7 @@ mod tests {
         assert_eq!(entries[0].size, 2);
         assert_eq!(&*entries[1].name, "sub");
         assert_eq!(&entries[1].file_type, b"fldr");
+        Ok(())
     }
 
     fn state_with_files(files: InMemoryFileProvider) -> Arc<SharedState> {
@@ -2493,14 +2541,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_account_refuses_a_taken_login() {
+    async fn create_account_refuses_a_taken_login() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        state.create_account("bob", Account::guest()).await.unwrap();
+        state
+            .create_account("bob", Account::guest())
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert!(state.create_account("bob", Account::guest()).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn replace_account_refuses_a_deleted_login_and_writes_a_taken_rename_over_it() {
+    async fn replace_account_refuses_a_deleted_login_and_writes_a_taken_rename_over_it()
+    -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         assert!(
             state
@@ -2513,19 +2566,25 @@ mod tests {
         state
             .put_account("bob", Account::admin("bob's"))
             .await
-            .unwrap();
-        state.put_account("amy", Account::guest()).await.unwrap();
+            .map_err(anyhow::Error::msg)?;
+        state
+            .put_account("amy", Account::guest())
+            .await
+            .map_err(anyhow::Error::msg)?;
         let replaced = state
             .replace_account("bob", "amy", |bob| Account {
                 name: "Edited".into(),
                 ..bob
             })
             .await
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(replaced.over_taken_login);
         assert!(state.account("bob").await.is_some());
         assert_eq!(
-            state.account("amy").await.unwrap(),
+            state
+                .account("amy")
+                .await
+                .context("no account has this login")?,
             Account {
                 name: "Edited".into(),
                 ..Account::admin("bob's")
@@ -2535,20 +2594,22 @@ mod tests {
         let replaced = state
             .replace_account("bob", "bobby", |_| Account::guest())
             .await
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(!replaced.over_taken_login);
         assert!(state.account("bob").await.is_none());
         assert!(state.account("bobby").await.is_some());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn walk_folder_skips_a_drop_box_and_its_contents_without_view_drop_boxes() {
+    async fn walk_folder_skips_a_drop_box_and_its_contents_without_view_drop_boxes()
+    -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Top"]), "a.txt", *b"a");
         files.seed(&HlPath::new(["Top", "My Drop Box"]), "secret.txt", *b"s");
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
-        let store = state.files_for("alice").await.unwrap();
+        let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
         let root = HlPath::default();
         let walk = |access| state.walk_folder(&*store, requester, &root, "Top", access);
 
@@ -2556,19 +2617,26 @@ mod tests {
             items.into_iter().map(|i| i.path.components).collect()
         };
         assert_eq!(
-            paths(walk(Access::empty()).await.unwrap()),
+            paths(walk(Access::empty()).await.map_err(anyhow::Error::msg)?),
             [vec!["a.txt".to_string()]]
         );
-        assert_eq!(walk(Access::VIEW_DROP_BOXES).await.unwrap().len(), 3);
+        assert_eq!(
+            walk(Access::VIEW_DROP_BOXES)
+                .await
+                .map_err(anyhow::Error::msg)?
+                .len(),
+            3
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn walk_folder_refuses_a_drop_box_root_without_view_drop_boxes() {
+    async fn walk_folder_refuses_a_drop_box_root_without_view_drop_boxes() -> anyhow::Result<()> {
         let files = InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Drop Box"]), "a.txt", *b"a");
         let state = state_with_files(files);
         let requester = FileRequester { login: "alice" };
-        let store = state.files_for("alice").await.unwrap();
+        let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
         assert!(
             state
                 .walk_folder(
@@ -2581,32 +2649,30 @@ mod tests {
                 .await
                 .is_err()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_in_progress_upload_is_listed_under_its_real_hpf_name() {
+    async fn an_in_progress_upload_is_listed_under_its_real_hpf_name() -> anyhow::Result<()> {
         let files = Arc::new(InMemoryFileProvider::default());
         let state = SharedState::new(Providers {
             files,
             ..Providers::default()
         });
         let requester = FileRequester { login: "alice" };
-        let store = state.files_for("alice").await.unwrap();
+        let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
 
         {
             let mut writer = store
                 .create_write(requester, &HlPath::default(), "a.txt")
-                .await
-                .unwrap();
-            tokio::io::AsyncWriteExt::write_all(&mut writer, b"hi")
-                .await
-                .unwrap();
+                .await?;
+            tokio::io::AsyncWriteExt::write_all(&mut writer, b"hi").await?;
         }
 
         let entries = state
             .list_files(requester, &HlPath::default(), Access::all())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(&*entries[0].name, "a.txt.hpf");
         assert_eq!(entries[0].file_type, crate::file::PARTIAL_TYPE);
         assert_eq!(entries[0].creator, crate::file::PARTIAL_CREATOR);
@@ -2620,14 +2686,13 @@ mod tests {
                 Access::all(),
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(info.file_type, crate::file::PARTIAL_TYPE);
         assert_eq!(info.creator, crate::file::PARTIAL_CREATOR);
 
         store
             .finish_upload(requester, &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
+            .await?;
         let info = state
             .file_info(
                 &*store,
@@ -2637,8 +2702,9 @@ mod tests {
                 Access::all(),
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_ne!(info.file_type, crate::file::PARTIAL_TYPE);
+        Ok(())
     }
 
     #[test]
@@ -2655,9 +2721,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn register_transfer_allocates_distinct_refs_and_take_consumes_them() {
+    async fn register_transfer_allocates_distinct_refs_and_take_consumes_them() -> anyhow::Result<()>
+    {
         let state = Arc::<SharedState>::default();
-        let store = state.files_for("alice").await.unwrap();
+        let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
         let make = || PendingTransfer {
             kind: TransferKind::File(crate::state::FileTransfer {
                 target: crate::state::TransferTarget {
@@ -2675,7 +2742,7 @@ mod tests {
             direction: TransferDirection::Get,
             size: 0,
             resume_offset: 0,
-            client_ip: "127.0.0.1".parse().unwrap(),
+            client_ip: IpAddr::from([127, 0, 0, 1]),
             user_id: 1,
         };
 
@@ -2686,17 +2753,18 @@ mod tests {
         assert!(state.take_transfer(ref_a).await.is_some());
         assert!(state.take_transfer(ref_a).await.is_none());
         assert!(state.take_transfer(ref_b).await.is_some());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_upload_whose_htxf_connection_never_arrives_expires() {
+    async fn an_upload_whose_htxf_connection_never_arrives_expires() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reference = state
             .register_transfer(PendingTransfer {
                 kind: TransferKind::File(crate::state::FileTransfer {
                     target: crate::state::TransferTarget {
                         login: "alice".into(),
-                        store: state.files_for("alice").await.unwrap(),
+                        store: state.files_for("alice").await.map_err(anyhow::Error::msg)?,
                         dir: HlPath::default(),
                         name: "x".into(),
                     },
@@ -2709,7 +2777,7 @@ mod tests {
                 direction: TransferDirection::Put,
                 size: 0,
                 resume_offset: 0,
-                client_ip: "127.0.0.1".parse().unwrap(),
+                client_ip: IpAddr::from([127, 0, 0, 1]),
                 user_id: 1,
             })
             .await;
@@ -2719,13 +2787,15 @@ mod tests {
         tokio::task::yield_now().await;
 
         assert!(state.take_transfer(reference).await.is_none());
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_admitted_download_whose_htxf_connection_never_arrives_frees_its_slot() {
+    async fn an_admitted_download_whose_htxf_connection_never_arrives_frees_its_slot()
+    -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state.set_download_limits(1, 10);
-        let store = state.files_for("alice").await.unwrap();
+        let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
         let make = || PendingTransfer {
             kind: TransferKind::File(crate::state::FileTransfer {
                 target: crate::state::TransferTarget {
@@ -2743,7 +2813,7 @@ mod tests {
             direction: TransferDirection::Get,
             size: 0,
             resume_offset: 0,
-            client_ip: "127.0.0.1".parse().unwrap(),
+            client_ip: IpAddr::from([127, 0, 0, 1]),
             user_id: 1,
         };
 
@@ -2764,15 +2834,17 @@ mod tests {
         let promoted =
             tokio::time::timeout(Duration::from_secs(1), state.wait_for_download_slot(second))
                 .await
-                .expect("second download should have been promoted once the idle slot freed");
+                .context("second download should have been promoted once the idle slot freed")?;
         assert!(promoted);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_killed_download_refuses_its_htxf_connection_and_promotes_the_next() {
+    async fn a_killed_download_refuses_its_htxf_connection_and_promotes_the_next()
+    -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state.set_download_limits(1, 10);
-        let store = state.files_for("alice").await.unwrap();
+        let store = state.files_for("alice").await.map_err(anyhow::Error::msg)?;
         let make = || PendingTransfer {
             kind: TransferKind::File(crate::state::FileTransfer {
                 target: crate::state::TransferTarget {
@@ -2790,7 +2862,7 @@ mod tests {
             direction: TransferDirection::Get,
             size: 0,
             resume_offset: 0,
-            client_ip: "127.0.0.1".parse().unwrap(),
+            client_ip: IpAddr::from([127, 0, 0, 1]),
             user_id: 1,
         };
         let first = state.register_transfer(make()).await;
@@ -2807,8 +2879,9 @@ mod tests {
         let promoted =
             tokio::time::timeout(Duration::from_secs(1), state.wait_for_download_slot(second))
                 .await
-                .expect("second download should have been promoted");
+                .context("second download should have been promoted")?;
         assert!(promoted);
+        Ok(())
     }
 
     fn test_user_entry(user_id: u16, access_extra: AccessExtra) -> UserEntry {
@@ -2821,7 +2894,7 @@ mod tests {
             client_version: None,
             access: Access::default(),
             access_extra,
-            remote_addr: "127.0.0.1:0".parse().unwrap(),
+            remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             connected_at: Instant::now(),
             last_active: Instant::now(),
             refuses_pm: false,
@@ -2831,7 +2904,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn apply_access_fields_grants_a_flag_live() {
+    async fn apply_access_fields_grants_a_flag_live() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
@@ -2841,19 +2914,21 @@ mod tests {
         let name = state
             .apply_access_fields(2, "delete_files=1")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(name, "Bob");
         let update = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_console_update)
-            .expect("expected a console update");
+            .context("expected a console update")?;
         assert_eq!(update.access, Some(Access::default() | Access::DELETE_FILE));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn apply_access_fields_rejects_broadcast_which_has_no_console_key() {
+    async fn apply_access_fields_rejects_broadcast_which_has_no_console_key() -> anyhow::Result<()>
+    {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
@@ -2862,11 +2937,12 @@ mod tests {
         let result = state.apply_access_fields(2, "broadcast=1").await;
 
         assert_eq!(result, Err("unknown argument \"broadcast\"".into()));
+        Ok(())
     }
 
     /// A console key matches only in the same case.
     #[tokio::test]
-    async fn apply_access_fields_console_key_is_case_sensitive() {
+    async fn apply_access_fields_console_key_is_case_sensitive() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
@@ -2875,11 +2951,12 @@ mod tests {
         let result = state.apply_access_fields(2, "DELETE_FILES=1").await;
 
         assert_eq!(result, Err("unknown argument \"DELETE_FILES\"".into()));
+        Ok(())
     }
 
     /// A word with no `=` stops the parse, and what came before still applies.
     #[tokio::test]
-    async fn apply_access_fields_stops_at_a_word_without_equals() {
+    async fn apply_access_fields_stops_at_a_word_without_equals() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
@@ -2893,12 +2970,13 @@ mod tests {
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_console_update)
-            .expect("expected a console update");
+            .context("expected a console update")?;
         assert_eq!(update.access, Some(Access::default() | Access::DELETE_FILE));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn apply_access_fields_refuses_a_target_without_access_volatile() {
+    async fn apply_access_fields_refuses_a_target_without_access_volatile() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let non_volatile = AccessExtra::default() - AccessExtra::ACCESS_VOLATILE;
         state.insert_user(test_user_entry(2, non_volatile)).await;
@@ -2906,10 +2984,11 @@ mod tests {
         let result = state.apply_access_fields(2, "broadcast=1").await;
 
         assert_eq!(result, Err("user cannot be modified".into()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn apply_0wn_fields_sets_icon_and_name() {
+    async fn apply_0wn_fields_sets_icon_and_name() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
@@ -2919,20 +2998,21 @@ mod tests {
         let name = state
             .apply_0wn_fields(2, "icon=42 name=New Name")
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(name.as_deref(), Some("Bob"));
         let update = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_console_update)
-            .expect("expected a console update");
+            .context("expected a console update")?;
         assert_eq!(update.icon, Some(42));
         assert_eq!(update.name.as_deref(), Some("New Name"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn apply_0wn_fields_refuses_a_target_without_is_0wn3d() {
+    async fn apply_0wn_fields_refuses_a_target_without_is_0wn3d() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::empty()))
@@ -2941,6 +3021,7 @@ mod tests {
         let result = state.apply_0wn_fields(2, "icon=5").await;
 
         assert_eq!(result, Err("User cannot be 0wned".into()));
+        Ok(())
     }
 
     /// An unknown key is ignored.
@@ -2958,25 +3039,29 @@ mod tests {
 
     /// The icon reads like `strtoul`, so a non-number is `0`.
     #[tokio::test]
-    async fn apply_0wn_fields_reads_the_icon_like_strtoul() {
+    async fn apply_0wn_fields_reads_the_icon_like_strtoul() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
             .await;
         let mut rx = state.register_recipient(2).await;
 
-        state.apply_0wn_fields(2, "iconic=0x10").await.unwrap();
+        state
+            .apply_0wn_fields(2, "iconic=0x10")
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let update = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_console_update)
-            .expect("expected a console update");
+            .context("expected a console update")?;
         assert_eq!(update.icon, Some(16));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn apply_0wn_fields_caps_a_name_at_31_bytes() {
+    async fn apply_0wn_fields_caps_a_name_at_31_bytes() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .insert_user(test_user_entry(2, AccessExtra::default()))
@@ -2987,13 +3072,14 @@ mod tests {
         state
             .apply_0wn_fields(2, &format!("name={long}"))
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         let update = rx
             .try_recv()
             .ok()
             .and_then(RecipientMessage::into_console_update)
-            .expect("expected a console update");
+            .context("expected a console update")?;
         assert_eq!(update.name.as_deref(), long.get(..31));
+        Ok(())
     }
 }

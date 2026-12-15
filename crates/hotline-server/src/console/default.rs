@@ -193,6 +193,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Instant;
 
+    use anyhow::Context;
+
     use super::*;
 
     fn actor(access_extra: AccessExtra) -> ChatCommandActor {
@@ -215,7 +217,7 @@ mod tests {
             client_version: None,
             access: Access::default(),
             access_extra,
-            remote_addr: "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+            remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             connected_at: Instant::now(),
             last_active: Instant::now(),
             refuses_pm: false,
@@ -267,12 +269,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn users_denied_without_manage_users() {
+    async fn users_denied_without_manage_users() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reply = cmd_users(&actor(AccessExtra::empty()), &state)
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(reply, "You are not allowed to manage other users.");
+        Ok(())
     }
 
     /// The `/users` layout, sent as a private message.
@@ -305,66 +309,82 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn access_denied_without_user_access() {
+    async fn access_denied_without_user_access() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reply = cmd_access("2", &actor(AccessExtra::empty()), &state)
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(reply, "You are not allowed to view another user's access.");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn access_view_reports_current_flags() {
+    async fn access_view_reports_current_flags() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         connect(&state, 2, "bob", "Bob").await;
         let reply = chat(
             cmd_access("2", &actor(AccessExtra::USER_ACCESS), &state)
                 .await
-                .unwrap(),
+                .map_err(anyhow::Error::msg)?,
         );
         assert!(reply.contains("Bob"));
         assert!(reply.contains("Access:"));
         assert!(reply.contains("AccessExtra:"));
+        Ok(())
     }
 
     /// The view has to name flags the way the modify path takes them.
     #[tokio::test]
-    async fn access_view_shows_keys_the_modify_path_accepts() {
+    async fn access_view_shows_keys_the_modify_path_accepts() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         connect(&state, 2, "bob", "Bob").await;
 
         let reply = chat(
             cmd_access("2", &actor(AccessExtra::USER_ACCESS), &state)
                 .await
-                .unwrap(),
+                .map_err(anyhow::Error::msg)?,
         );
 
         assert!(reply.contains("download_files"), "{reply}");
         assert!(reply.contains("chat_private"), "{reply}");
         assert!(!reply.contains("DOWNLOAD_FILE"), "{reply}");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn access_unknown_user_is_reported() {
+    async fn access_unknown_user_is_reported() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reply = cmd_access("99", &actor(AccessExtra::USER_ACCESS), &state).await;
-        assert_eq!(reply.unwrap_err(), "no such user (uid:99)");
+        assert_eq!(
+            reply.err().context("the call succeeded")?,
+            "no such user (uid:99)"
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn access_unknown_nickname_is_reported() {
+    async fn access_unknown_nickname_is_reported() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         connect(&state, 2, "bob", "Bob").await;
         let reply = cmd_access("Zed x=1", &actor(AccessExtra::USER_ACCESS), &state).await;
-        assert_eq!(reply.unwrap_err(), "no such user \"Zed\"");
+        assert_eq!(
+            reply.err().context("the call succeeded")?,
+            "no such user \"Zed\""
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn access_unknown_field_is_rejected() {
+    async fn access_unknown_field_is_rejected() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         connect(&state, 2, "bob", "Bob").await;
         let reply = cmd_access("2 not_a_field=1", &actor(AccessExtra::USER_ACCESS), &state).await;
-        assert_eq!(reply.unwrap_err(), "unknown argument \"not_a_field\"");
+        assert_eq!(
+            reply.err().context("the call succeeded")?,
+            "unknown argument \"not_a_field\""
+        );
+        Ok(())
     }
 
     /// A change replies nothing.
@@ -382,7 +402,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn access_modify_never_persists_to_the_account() {
+    async fn access_modify_never_persists_to_the_account() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         state
             .put_account(
@@ -395,26 +415,29 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         connect(&state, 2, "bob", "Bob").await;
 
         let reply = cmd_access("2 delete_files=1", &actor(AccessExtra::USER_ACCESS), &state).await;
         assert_eq!(reply, Ok(ConsoleReply::Silent));
 
-        let account = state.account("bob").await.expect("account exists");
+        let account = state.account("bob").await.context("account exists")?;
         assert!(!account.access.contains(Access::DELETE_FILE));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn zeroown_denied_without_user_0wn() {
+    async fn zeroown_denied_without_user_0wn() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reply = cmd_0wn("2 icon=5", &actor(AccessExtra::empty()), &state)
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(
             reply,
             "You are not allowed to overwrite another user's icon or name."
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -439,39 +462,55 @@ mod tests {
     const BANNED: &str = "10.0.0.1";
 
     #[tokio::test]
-    async fn unban_denied_without_discon_user() {
+    async fn unban_denied_without_discon_user() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let actor = ChatCommandActor {
             access: Access::empty(),
             ..actor(AccessExtra::all())
         };
-        let reply = cmd_unban(BANNED, &actor, &state).await.unwrap_err();
+        let reply = cmd_unban(BANNED, &actor, &state)
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(reply, "You are not allowed to disconnect users.");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn unban_lifts_a_ban() {
+    async fn unban_lifts_a_ban() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
-        let ip: IpAddr = BANNED.parse().unwrap();
-        state.ban(crate::BanRecord::new(ip, None)).await.unwrap();
+        let ip: IpAddr = BANNED.parse()?;
+        state
+            .ban(crate::BanRecord::new(ip, None))
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         let reply = cmd_unban(BANNED, &actor(AccessExtra::empty()), &state).await;
 
         assert_eq!(reply, Ok(ConsoleReply::Silent));
         assert!(state.is_banned(ip).await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn unban_reports_an_address_that_is_not_banned() {
+    async fn unban_reports_an_address_that_is_not_banned() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reply = cmd_unban(BANNED, &actor(AccessExtra::empty()), &state).await;
-        assert_eq!(reply.unwrap_err(), "address is not banned");
+        assert_eq!(
+            reply.err().context("the call succeeded")?,
+            "address is not banned"
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn unban_rejects_a_word_that_is_not_an_address() {
+    async fn unban_rejects_a_word_that_is_not_an_address() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let reply = cmd_unban("bob", &actor(AccessExtra::empty()), &state).await;
-        assert_eq!(reply.unwrap_err(), "not an address \"bob\"");
+        assert_eq!(
+            reply.err().context("the call succeeded")?,
+            "not an address \"bob\""
+        );
+        Ok(())
     }
 }

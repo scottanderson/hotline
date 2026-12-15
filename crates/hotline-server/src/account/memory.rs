@@ -57,6 +57,7 @@ impl AccountProvider for InMemoryAccountProvider {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::consts::Access;
 
     use super::*;
@@ -76,10 +77,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn put_then_get_round_trips() {
+    async fn put_then_get_round_trips() -> anyhow::Result<()> {
         let provider = InMemoryAccountProvider::default();
-        provider.put(USER_ALICE.into(), alice()).await.unwrap();
+        provider
+            .put(USER_ALICE.into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(provider.get(USER_ALICE).await, Some(alice()));
+        Ok(())
     }
 
     #[tokio::test]
@@ -89,28 +94,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remove_reports_whether_it_existed() {
+    async fn remove_reports_whether_it_existed() -> anyhow::Result<()> {
         let provider = InMemoryAccountProvider::default();
-        provider.put(USER_ALICE.into(), alice()).await.unwrap();
+        provider
+            .put(USER_ALICE.into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(provider.delete(USER_ALICE).await, Ok(true));
         assert_eq!(provider.delete(USER_ALICE).await, Ok(false));
         assert_eq!(provider.get(USER_ALICE).await, None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn default_seeds_an_admin_account() {
+    async fn default_seeds_an_admin_account() -> anyhow::Result<()> {
         let provider = InMemoryAccountProvider::default();
-        let admin = provider.get("admin").await.expect("admin account exists");
+        let admin = provider
+            .get("admin")
+            .await
+            .context("admin account exists")?;
         assert_eq!(&*admin.password, "admin");
         assert_eq!(admin.access, Access::all());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn default_seeds_a_guest_account() {
+    async fn default_seeds_a_guest_account() -> anyhow::Result<()> {
         let provider = InMemoryAccountProvider::default();
-        let guest = provider.get("guest").await.expect("guest account exists");
+        let guest = provider
+            .get("guest")
+            .await
+            .context("guest account exists")?;
         assert_eq!(&*guest.password, "");
         assert_eq!(guest.access, Access::default());
+        Ok(())
     }
 }

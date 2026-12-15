@@ -40,55 +40,74 @@ mod tests {
     use super::*;
 
     fn addr() -> IpAddr {
-        "192.0.2.1".parse().unwrap()
+        IpAddr::from([192, 0, 2, 1])
     }
 
     #[tokio::test]
-    async fn banned_ip_is_reported_until_unbanned() {
+    async fn banned_ip_is_reported_until_unbanned() -> anyhow::Result<()> {
         let provider = InMemoryBanProvider::default();
         assert_eq!(provider.is_banned(addr()).await, None);
 
-        provider.ban(BanRecord::new(addr(), None)).await.unwrap();
+        provider
+            .ban(BanRecord::new(addr(), None))
+            .await
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(
             provider.is_banned(addr()).await,
             Some(BanRecord::new(addr(), None))
         );
 
-        assert!(provider.unban(addr()).await.unwrap().is_some());
+        assert!(
+            provider
+                .unban(addr())
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_some()
+        );
         assert_eq!(provider.is_banned(addr()).await, None);
-        assert_eq!(provider.unban(addr()).await.unwrap(), None);
+        assert_eq!(
+            provider.unban(addr()).await.map_err(anyhow::Error::msg)?,
+            None
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn unban_of_an_expired_ban_returns_none() {
+    async fn unban_of_an_expired_ban_returns_none() -> anyhow::Result<()> {
         let provider = InMemoryBanProvider::default();
         let past = SystemTime::now() - Duration::from_secs(1);
         provider
             .ban(BanRecord::new(addr(), Some(past)))
             .await
-            .unwrap();
-        assert_eq!(provider.unban(addr()).await.unwrap(), None);
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(
+            provider.unban(addr()).await.map_err(anyhow::Error::msg)?,
+            None
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn expired_temp_ban_is_not_reported() {
+    async fn expired_temp_ban_is_not_reported() -> anyhow::Result<()> {
         let provider = InMemoryBanProvider::default();
         let past = SystemTime::now() - Duration::from_secs(1);
         provider
             .ban(BanRecord::new(addr(), Some(past)))
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert_eq!(provider.is_banned(addr()).await, None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn unexpired_temp_ban_is_reported() {
+    async fn unexpired_temp_ban_is_reported() -> anyhow::Result<()> {
         let provider = InMemoryBanProvider::default();
         let future = SystemTime::now() + Duration::from_secs(3600);
         provider
             .ban(BanRecord::new(addr(), Some(future)))
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
         assert!(provider.is_banned(addr()).await.is_some());
+        Ok(())
     }
 }

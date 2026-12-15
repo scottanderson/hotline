@@ -63,36 +63,39 @@ mod tests {
     use super::*;
 
     fn addr() -> IpAddr {
-        "192.0.2.1".parse().unwrap()
+        IpAddr::from([192, 0, 2, 1])
     }
 
     #[test]
-    fn until_serializes_as_an_rfc3339_timestamp_and_round_trips() {
+    fn until_serializes_as_an_rfc3339_timestamp_and_round_trips() -> anyhow::Result<()> {
         let record = BanRecord::new(
             addr(),
             Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
         );
-        let json = serde_json::to_string(&record).unwrap();
+        let json = serde_json::to_string(&record)?;
         assert_eq!(json, r#"{"ip":"192.0.2.1","until":"2023-11-14T22:13:20Z"}"#);
-        assert_eq!(serde_json::from_str::<BanRecord>(&json).unwrap(), record);
+        assert_eq!(serde_json::from_str::<BanRecord>(&json)?, record);
+        Ok(())
     }
 
     #[test]
-    fn a_permanent_ban_serializes_until_as_null() {
+    fn a_permanent_ban_serializes_until_as_null() -> anyhow::Result<()> {
         let record = BanRecord::new(addr(), None);
-        let json = serde_json::to_string(&record).unwrap();
+        let json = serde_json::to_string(&record)?;
         assert_eq!(json, r#"{"ip":"192.0.2.1","until":null}"#);
-        assert_eq!(serde_json::from_str::<BanRecord>(&json).unwrap(), record);
+        assert_eq!(serde_json::from_str::<BanRecord>(&json)?, record);
+        Ok(())
     }
 
     #[test]
-    fn a_note_round_trips() {
+    fn a_note_round_trips() -> anyhow::Result<()> {
         let record = BanRecord {
             note: "spam".into(),
             ..BanRecord::new(addr(), None)
         };
-        let json = serde_json::to_string(&record).unwrap();
+        let json = serde_json::to_string(&record)?;
         assert_eq!(json, r#"{"ip":"192.0.2.1","until":null,"note":"spam"}"#);
-        assert_eq!(serde_json::from_str::<BanRecord>(&json).unwrap(), record);
+        assert_eq!(serde_json::from_str::<BanRecord>(&json)?, record);
+        Ok(())
     }
 }

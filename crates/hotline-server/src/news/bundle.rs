@@ -238,34 +238,39 @@ impl NewsBundle {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
-    fn a_bundle_serializes_as_a_bare_map_with_no_entries_wrapper() {
+    fn a_bundle_serializes_as_a_bare_map_with_no_entries_wrapper() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkdir(&[], "Games").unwrap();
+        root.mkdir(&[], "Games").map_err(anyhow::Error::msg)?;
 
-        let json = serde_json::to_value(&root).unwrap();
+        let json = serde_json::to_value(&root)?;
 
         assert!(json.get("entries").is_none(), "{json}");
         assert!(json.get("Games").is_some(), "{json}");
-        let round_tripped: NewsBundle = serde_json::from_value(json).unwrap();
+        let round_tripped: NewsBundle = serde_json::from_value(json)?;
         assert!(round_tripped.entries.contains_key("Games"));
+        Ok(())
     }
 
     #[test]
-    fn mkdir_and_mkcategory_reject_a_duplicate_name() {
+    fn mkdir_and_mkcategory_reject_a_duplicate_name() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkdir(&[], "Games").unwrap();
+        root.mkdir(&[], "Games").map_err(anyhow::Error::msg)?;
         assert!(root.mkdir(&[], "Games").is_err());
         assert!(root.mkcategory(&[], "Games").is_err());
+        Ok(())
     }
 
     #[test]
-    fn list_dir_reports_bundle_item_count_and_category_article_count() {
+    fn list_dir_reports_bundle_item_count_and_category_article_count() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkdir(&[], "Bundle").unwrap();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkdir(&[], "Bundle").map_err(anyhow::Error::msg)?;
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         root.post_article(
             &["General".to_string()],
             0,
@@ -275,9 +280,9 @@ mod tests {
             "text/plain".into(),
             b"hello".as_slice().into(),
         )
-        .unwrap();
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let mut entries = root.list_dir(&[]).unwrap();
+        let mut entries = root.list_dir(&[]).context("the folder does not exist")?;
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(entries.len(), 2);
         assert!(matches!(entries[0].1, NewsListKind::Bundle { count: 0 }));
@@ -285,6 +290,7 @@ mod tests {
             NewsListKind::Category(summary) => assert_eq!(summary.count, 1),
             other => panic!("expected a category, got {other:?}"),
         }
+        Ok(())
     }
 
     #[test]
@@ -294,9 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn post_article_threads_replies_under_their_parent() {
+    fn post_article_threads_replies_under_their_parent() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         let path = ["General".to_string()];
         let top = root
             .post_article(
@@ -308,7 +315,7 @@ mod tests {
                 "text/plain".into(),
                 b"1".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let reply = root
             .post_article(
                 &path,
@@ -319,21 +326,27 @@ mod tests {
                 "text/plain".into(),
                 b"2".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        let listing = root.list_articles(&path).unwrap();
+        let listing = root
+            .list_articles(&path)
+            .context("the category does not exist")?;
         assert_eq!(listing.len(), 2);
 
-        let view = root.article(&path, reply).unwrap();
+        let view = root
+            .article(&path, reply)
+            .context("the article does not exist")?;
         assert_eq!(view.article.parent_id, top);
         assert_eq!(view.prev_id, 0);
         assert_eq!(view.next_id, 0);
+        Ok(())
     }
 
     #[test]
-    fn post_article_puts_a_reply_to_an_unknown_parent_at_the_top_level() {
+    fn post_article_puts_a_reply_to_an_unknown_parent_at_the_top_level() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         let path = ["General".to_string()];
         let id = root
             .post_article(
@@ -345,11 +358,16 @@ mod tests {
                 "text/plain".into(),
                 b"x".as_slice().into(),
             )
-            .unwrap();
-        let listing = root.list_articles(&path).unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        let listing = root
+            .list_articles(&path)
+            .context("the category does not exist")?;
         assert_eq!(listing.len(), 1);
-        let view = root.article(&path, id).unwrap();
+        let view = root
+            .article(&path, id)
+            .context("the article does not exist")?;
         assert_eq!(view.article.parent_id, 0);
+        Ok(())
     }
 
     /// Posts a reply to `parent_id` `count` times, each reply the parent
@@ -359,7 +377,7 @@ mod tests {
         path: &[String],
         mut parent_id: u32,
         count: u32,
-    ) -> u32 {
+    ) -> anyhow::Result<u32> {
         for _ in 0..count {
             parent_id = root
                 .post_article(
@@ -371,34 +389,41 @@ mod tests {
                     "text/plain".into(),
                     b"x".as_slice().into(),
                 )
-                .unwrap();
+                .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         }
-        parent_id
+        Ok(parent_id)
     }
 
     #[test]
-    fn post_article_allows_a_reply_chain_up_to_the_length_cap() {
+    fn post_article_allows_a_reply_chain_up_to_the_length_cap() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         let path = ["General".to_string()];
 
-        let last = post_reply_chain(&mut root, &path, 0, MAX_REPLY_CHAIN_LEN as u32);
+        let last = post_reply_chain(&mut root, &path, 0, MAX_REPLY_CHAIN_LEN as u32)?;
 
-        let listing = root.list_articles(&path).unwrap();
+        let listing = root
+            .list_articles(&path)
+            .context("the category does not exist")?;
         assert_eq!(listing.len(), MAX_REPLY_CHAIN_LEN);
         assert_eq!(
-            root.category(&path).unwrap().depth_of(last),
+            root.category(&path)
+                .context("the category does not exist")?
+                .depth_of(last),
             MAX_REPLY_CHAIN_LEN - 1
         );
+        Ok(())
     }
 
     #[test]
-    fn post_article_rejects_a_reply_chain_past_the_length_cap() {
+    fn post_article_rejects_a_reply_chain_past_the_length_cap() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         let path = ["General".to_string()];
 
-        let last = post_reply_chain(&mut root, &path, 0, MAX_REPLY_CHAIN_LEN as u32);
+        let last = post_reply_chain(&mut root, &path, 0, MAX_REPLY_CHAIN_LEN as u32)?;
 
         let err = root
             .post_article(
@@ -410,52 +435,68 @@ mod tests {
                 "text/plain".into(),
                 b"x".as_slice().into(),
             )
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(err, PostError::Invalid("reply chain is too deep"));
         // The rejected post left the chain exactly at the cap.
         assert_eq!(
-            root.list_articles(&path).unwrap().len(),
+            root.list_articles(&path)
+                .context("the category does not exist")?
+                .len(),
             MAX_REPLY_CHAIN_LEN
         );
+        Ok(())
     }
 
     #[test]
-    fn mkdir_rejects_a_bundle_past_the_depth_cap() {
+    fn mkdir_rejects_a_bundle_past_the_depth_cap() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
         let path: Vec<String> = (0..MAX_BUNDLE_DEPTH).map(|i| format!("b{i}")).collect();
         for depth in 0..MAX_BUNDLE_DEPTH {
-            root.mkdir(&path[..depth], &path[depth]).unwrap();
+            root.mkdir(&path[..depth], &path[depth])
+                .map_err(anyhow::Error::msg)?;
         }
 
-        let err = root.mkdir(&path, "one too many").unwrap_err();
+        let err = root
+            .mkdir(&path, "one too many")
+            .err()
+            .context("the call succeeded")?;
 
         assert_eq!(err, "news bundles are nested too deep");
+        Ok(())
     }
 
     #[test]
-    fn the_deepest_allowed_tree_loads_back_from_json_text() {
+    fn the_deepest_allowed_tree_loads_back_from_json_text() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
         let mut path: Vec<String> = (0..MAX_BUNDLE_DEPTH).map(|i| format!("b{i}")).collect();
         for depth in 0..MAX_BUNDLE_DEPTH {
-            root.mkdir(&path[..depth], &path[depth]).unwrap();
+            root.mkdir(&path[..depth], &path[depth])
+                .map_err(anyhow::Error::msg)?;
         }
-        root.mkcategory(&path, "General").unwrap();
+        root.mkcategory(&path, "General")
+            .map_err(anyhow::Error::msg)?;
         path.push("General".to_string());
-        post_reply_chain(&mut root, &path, 0, MAX_REPLY_CHAIN_LEN as u32);
+        post_reply_chain(&mut root, &path, 0, MAX_REPLY_CHAIN_LEN as u32)?;
 
-        let json = serde_json::to_vec_pretty(&root).unwrap();
-        let loaded: NewsBundle = serde_json::from_slice(&json).unwrap();
+        let json = serde_json::to_vec_pretty(&root)?;
+        let loaded: NewsBundle = serde_json::from_slice(&json)?;
 
         assert_eq!(
-            loaded.list_articles(&path).unwrap().len(),
+            loaded
+                .list_articles(&path)
+                .context("the category does not exist")?
+                .len(),
             MAX_REPLY_CHAIN_LEN
         );
+        Ok(())
     }
 
     #[test]
-    fn delete_article_recursive_removes_the_whole_subtree() {
+    fn delete_article_recursive_removes_the_whole_subtree() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         let path = ["General".to_string()];
         let top = root
             .post_article(
@@ -467,7 +508,7 @@ mod tests {
                 "text/plain".into(),
                 b"1".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let reply = root
             .post_article(
                 &path,
@@ -478,19 +519,26 @@ mod tests {
                 "text/plain".into(),
                 b"2".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        root.delete_article(&path, top, true).unwrap();
+        root.delete_article(&path, top, true)
+            .map_err(anyhow::Error::msg)?;
 
         assert!(root.article(&path, top).is_none());
         assert!(root.article(&path, reply).is_none());
-        assert!(root.list_articles(&path).unwrap().is_empty());
+        assert!(
+            root.list_articles(&path)
+                .context("the category does not exist")?
+                .is_empty()
+        );
+        Ok(())
     }
 
     #[test]
-    fn delete_article_non_recursive_promotes_the_first_child() {
+    fn delete_article_non_recursive_promotes_the_first_child() -> anyhow::Result<()> {
         let mut root = NewsBundle::default();
-        root.mkcategory(&[], "General").unwrap();
+        root.mkcategory(&[], "General")
+            .map_err(anyhow::Error::msg)?;
         let path = ["General".to_string()];
         let top = root
             .post_article(
@@ -502,7 +550,7 @@ mod tests {
                 "text/plain".into(),
                 b"1".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let first = root
             .post_article(
                 &path,
@@ -513,7 +561,7 @@ mod tests {
                 "text/plain".into(),
                 b"2".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let second = root
             .post_article(
                 &path,
@@ -524,19 +572,30 @@ mod tests {
                 "text/plain".into(),
                 b"3".as_slice().into(),
             )
-            .unwrap();
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 
-        root.delete_article(&path, top, false).unwrap();
+        root.delete_article(&path, top, false)
+            .map_err(anyhow::Error::msg)?;
 
         assert!(root.article(&path, top).is_none());
-        assert_eq!(root.list_articles(&path).unwrap().len(), 2);
+        assert_eq!(
+            root.list_articles(&path)
+                .context("the category does not exist")?
+                .len(),
+            2
+        );
 
         // The first reply is promoted to top level, in `top`'s old spot.
-        let promoted = root.article(&path, first).unwrap();
+        let promoted = root
+            .article(&path, first)
+            .context("the article does not exist")?;
         assert_eq!(promoted.article.parent_id, 0);
         // The other reply becomes the promoted article's own child.
         assert_eq!(promoted.article.children, vec![second]);
-        let demoted = root.article(&path, second).unwrap();
+        let demoted = root
+            .article(&path, second)
+            .context("the article does not exist")?;
         assert_eq!(demoted.article.parent_id, first);
+        Ok(())
     }
 }
