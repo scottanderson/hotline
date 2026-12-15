@@ -1,10 +1,6 @@
 //! Requests against a real in-process `hotline-server`.
 
-#![allow(
-    clippy::arithmetic_side_effects,
-    clippy::expect_used,
-    clippy::unwrap_used
-)]
+#![allow(clippy::arithmetic_side_effects)]
 
 use std::net::SocketAddr;
 use std::sync::Arc;

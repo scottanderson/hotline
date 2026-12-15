@@ -283,16 +283,16 @@ mod tests {
 
     #[cfg(feature = "chrono")]
     impl SpringForward {
-        fn at(hour: u32, minute: u32) -> NaiveDateTime {
-            chrono::NaiveDate::from_ymd_opt(2024, 3, 31)
-                .unwrap()
-                .and_hms_opt(hour, minute, 0)
-                .unwrap()
-        }
+        const DAY: chrono::NaiveDate = chrono::NaiveDate::from_ymd_opt(2024, 3, 31).unwrap();
+        const UTC_PLUS_1: chrono::FixedOffset = chrono::FixedOffset::east_opt(3600).unwrap();
+        const UTC_PLUS_2: chrono::FixedOffset = chrono::FixedOffset::east_opt(7200).unwrap();
 
-        fn offset(hours: i32) -> chrono::FixedOffset {
-            chrono::FixedOffset::east_opt(hours * 3600).unwrap()
-        }
+        /// The change to UTC+2, in UTC.
+        const CHANGE_UTC: NaiveDateTime = Self::DAY.and_hms_opt(1, 0, 0).unwrap();
+        /// The start of the wall-clock hour that the change skips.
+        const SKIP_START: NaiveDateTime = Self::DAY.and_hms_opt(2, 0, 0).unwrap();
+        /// The end of the wall-clock hour that the change skips.
+        const SKIP_END: NaiveDateTime = Self::DAY.and_hms_opt(3, 0, 0).unwrap();
     }
 
     #[cfg(feature = "chrono")]
@@ -314,12 +314,12 @@ mod tests {
             &self,
             local: &NaiveDateTime,
         ) -> chrono::MappedLocalTime<Self::Offset> {
-            if *local < Self::at(2, 0) {
-                chrono::MappedLocalTime::Single(Self::offset(1))
-            } else if *local < Self::at(3, 0) {
+            if *local < Self::SKIP_START {
+                chrono::MappedLocalTime::Single(Self::UTC_PLUS_1)
+            } else if *local < Self::SKIP_END {
                 chrono::MappedLocalTime::None
             } else {
-                chrono::MappedLocalTime::Single(Self::offset(2))
+                chrono::MappedLocalTime::Single(Self::UTC_PLUS_2)
             }
         }
 
@@ -328,19 +328,25 @@ mod tests {
         }
 
         fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> Self::Offset {
-            Self::offset(if *utc < Self::at(1, 0) { 1 } else { 2 })
+            if *utc < Self::CHANGE_UTC {
+                Self::UTC_PLUS_1
+            } else {
+                Self::UTC_PLUS_2
+            }
         }
     }
 
     #[cfg(feature = "chrono")]
     #[test]
     fn to_utc_moves_a_skipped_time_later_by_the_gap() -> anyhow::Result<()> {
-        let skipped = HlDate::try_from(SpringForward::at(2, 30))?;
+        let day = SpringForward::DAY;
+        let skipped = day.and_hms_opt(2, 30, 0).context("not a time")?;
+        let skipped = HlDate::try_from(skipped)?;
         let at = skipped.to_utc(&SpringForward);
         assert_eq!(at.to_rfc3339(), "2024-03-31T01:30:00+00:00");
         assert_eq!(
             at.with_timezone(&SpringForward).naive_local(),
-            SpringForward::at(3, 30)
+            day.and_hms_opt(3, 30, 0).context("not a time")?
         );
         Ok(())
     }
