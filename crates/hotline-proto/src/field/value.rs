@@ -1,15 +1,16 @@
 use std::borrow::Cow;
 
 use super::xor_ff;
+use crate::Encode;
 use crate::numbers::encode;
 use crate::text_encoding::Encoding;
 
 /// The value of a [`Built`](super::Built) field, kept as its real type
-/// until [`Field::encode`](super::Field::encode).
+/// until [`Field::try_encode`](crate::TryEncode::try_encode).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldValue<'a> {
     /// Text, held as UTF-8, written on the wire as whatever encoding the
-    /// caller passes to [`Field::encode`](super::Field::encode) (see
+    /// caller passes to [`Field::try_encode`](crate::TryEncode::try_encode) (see
     /// [`Field::as_string`](super::Field::as_string)).
     Text(Cow<'a, str>),
     /// XOR-0xFF obfuscated text, used for `LOGIN`/`PASSWORD` on the wire.
@@ -27,9 +28,9 @@ pub enum FieldValue<'a> {
     Bytes(Vec<u8>),
 }
 
-impl FieldValue<'_> {
+impl Encode for FieldValue<'_> {
     /// Append the wire bytes to `out`; text fields are encoded as `encoding`.
-    pub(super) fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
         match self {
             Self::Text(s) => encoding.encode_into(s, out),
             Self::ObfuscatedText(s) => {
@@ -44,13 +45,5 @@ impl FieldValue<'_> {
             Self::U64(v) => out.extend_from_slice(&v.to_be_bytes()),
             Self::Bytes(b) => out.extend_from_slice(b),
         }
-    }
-
-    /// The wire bytes in a new `Vec`, as [`FieldValue::encode_into`] appends them.
-    #[cfg(any(test, feature = "test-util"))]
-    pub(super) fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        let mut out = Vec::new();
-        self.encode_into(encoding, &mut out);
-        out
     }
 }

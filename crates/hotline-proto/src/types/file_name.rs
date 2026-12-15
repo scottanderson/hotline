@@ -1,5 +1,6 @@
 //! [`FileNameWithInfo`]: the packed `myField_FileNameWithInfo` (200) record.
 
+use crate::Encode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::wire::{ArrayReader, SliceReader, VecWriter};
@@ -36,20 +37,6 @@ impl FileNameWithInfo {
     /// The longest name in an entry, in bytes.
     const MAX_NAME_LEN: u16 = 255;
 
-    /// Encode to the packed wire representation. Cuts the name at a whole
-    /// character to 255 bytes.
-    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        VecWriter::with_capacity(self.name.len().saturating_add(Self::LEN))
-            .bytes(&self.file_type)
-            .bytes(&self.creator)
-            .u32(self.size)
-            .u32(0) // reserved
-            .u16(0) // name script
-            .with_encoding(encoding)
-            .wstring(&self.name, Self::MAX_NAME_LEN)
-            .finish()
-    }
-
     /// Decode from a field's raw data.
     pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(buf);
@@ -78,6 +65,26 @@ impl FileNameWithInfo {
     /// `true` if `file_type == "fldr"`.
     pub fn is_folder(&self) -> bool {
         &self.file_type == b"fldr"
+    }
+}
+
+impl Encode for FileNameWithInfo {
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.encode(encoding));
+    }
+
+    /// Encode to the packed wire representation. Cuts the name at a whole
+    /// character to 255 bytes.
+    fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        VecWriter::with_capacity(self.name.len().saturating_add(Self::LEN))
+            .bytes(&self.file_type)
+            .bytes(&self.creator)
+            .u32(self.size)
+            .u32(0) // reserved
+            .u16(0) // name script
+            .with_encoding(encoding)
+            .wstring(&self.name, Self::MAX_NAME_LEN)
+            .finish()
     }
 }
 

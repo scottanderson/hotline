@@ -16,7 +16,7 @@
 //! ```
 //!
 //! `Transaction` holds `opcode`, `id`, `error`, and `fields`; `total_size`/`data_size`
-//! aren't kept since [`Transaction::encode`] recomputes them from `fields`
+//! aren't kept since [`Transaction::try_encode`] recomputes them from `fields`
 //! every time. `count` isn't stored either; it's always `fields.len()`.
 //!
 //! Streaming decode needs `data_size` *before* the fields are readable, so
@@ -40,7 +40,6 @@ mod incoming;
 mod kind;
 mod outgoing;
 mod trans_counter;
-pub use encode::Encode;
 pub use header::TransactionHeader;
 pub use incoming::Incoming;
 use kind::sealed::{WireType, WireU32};
@@ -50,6 +49,7 @@ pub use kind::{
 pub use outgoing::Outgoing;
 pub use trans_counter::TransCounter;
 
+use crate::TryEncode;
 use crate::consts::Access;
 use crate::error::{ProtoError, Result};
 use crate::field::FieldId;
@@ -65,7 +65,7 @@ use crate::wire::Placeholder;
 /// [`TransactionHeader`] for `total_size` and `data_size`.
 ///
 /// A transaction to send has [`Built`] fields, and gets its encoding at
-/// [`Transaction::encode`]. A transaction read off the wire has
+/// [`Transaction::try_encode`]. A transaction read off the wire has
 /// [`Received`] fields, which keep the encoding they were read with.
 ///
 /// `K` is what the transaction is known to be. Only an [`IncomingRequest`]
@@ -123,12 +123,12 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
 }
 
 impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
-    /// The body of [`Encode::encode_into`].
+    /// The body of [`TryEncode::try_encode_into`].
     pub(super) fn write_frame(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
         Fields(&self.fields)
-            .encode_into(encoding, out)
+            .try_encode_into(encoding, out)
             .inspect_err(|_| out.truncate(start))?;
         let len = prefix.body_len(out);
         let len = u32::try_from(len).map_err(|_| {
@@ -150,7 +150,7 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
         Ok(())
     }
 
-    /// This transaction as a peer reads it after [`Encode::encode`]
+    /// This transaction as a peer reads it after [`TryEncode::try_encode`]
     /// with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
     pub fn received(&self, encoding: Encoding) -> Transaction<K::Incoming> {
@@ -513,7 +513,7 @@ mod tests {
         assert_eq!(TransactionHeader::LEN, 20);
         // Full wire output is prefix(20) + count(2) + fields(0 here).
         assert_eq!(
-            tx.encode(encoding).unwrap().len(),
+            tx.try_encode(encoding).unwrap().len(),
             TransactionHeader::LEN + 2
         );
     }
@@ -526,7 +526,7 @@ mod tests {
                 .map(|i| Field::string(FieldId::Data, format!("msg{i}")))
                 .collect::<Vec<_>>();
             let tx = Transaction::request(Opcode::ChatSend, fields).with_id(0);
-            let decoded = decoded(&tx.encode(encoding).unwrap())
+            let decoded = decoded(&tx.try_encode(encoding).unwrap())
                 .into_request()
                 .expect("not a request");
             assert_eq!(decoded.fields.len(), n);
@@ -545,7 +545,7 @@ mod tests {
             ],
         )
         .with_id(0);
-        let bytes = tx.encode(encoding).unwrap();
+        let bytes = tx.try_encode(encoding).unwrap();
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
         let header = TransactionHeader::decode(&prefix);
@@ -576,7 +576,7 @@ mod tests {
             vec![Field::string(FieldId::Data, "hello")],
         )
         .with_id(0);
-        let bytes = tx.encode(encoding).unwrap();
+        let bytes = tx.try_encode(encoding).unwrap();
 
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
@@ -597,7 +597,7 @@ mod tests {
     fn decode_gives_a_request_its_opcode() {
         let bytes = Transaction::request(Opcode::Login, vec![])
             .with_id(42)
-            .encode(text_encoding::DEFAULT)
+            .try_encode(text_encoding::DEFAULT)
             .unwrap();
         let request = decoded(&bytes).into_request().expect("not a request");
         assert_eq!(request.opcode(), Opcode::Login);
@@ -610,7 +610,7 @@ mod tests {
             .with_id(42)
             .received(text_encoding::DEFAULT)
             .reply(vec![])
-            .encode(text_encoding::DEFAULT)
+            .try_encode(text_encoding::DEFAULT)
             .unwrap();
         let reply = decoded(&bytes).into_reply().expect("not a reply");
         assert_eq!(reply.id(), 42);
@@ -644,7 +644,7 @@ mod tests {
         let tx = Transaction::request(Opcode::ChatMsg, vec![Field::string(FieldId::Data, relay)])
             .with_id(0);
         assert!(matches!(
-            tx.encode(encoding),
+            tx.try_encode(encoding),
             Err(ProtoError::TooLong {
                 what: "field data",
                 ..
@@ -663,7 +663,10 @@ mod tests {
         )
         .with_id(0);
         let mut out = vec![1, 2];
-        assert!(tx.encode_into(text_encoding::DEFAULT, &mut out).is_err());
+        assert!(
+            tx.try_encode_into(text_encoding::DEFAULT, &mut out)
+                .is_err()
+        );
         assert_eq!(out, [1, 2]);
     }
 
@@ -672,7 +675,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(Opcode::ChatSend, vec![Field::string(FieldId::Data, "hi")])
             .with_id(0);
-        let bytes = tx.encode(encoding).unwrap();
+        let bytes = tx.try_encode(encoding).unwrap();
         let prefix: [u8; TransactionHeader::LEN] =
             bytes[..TransactionHeader::LEN].try_into().unwrap();
         let header = TransactionHeader::decode(&prefix);

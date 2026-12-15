@@ -204,7 +204,7 @@ impl HotlineClient {
 
 #[cfg(test)]
 mod tests {
-    use hotline_proto::text_encoding;
+    use hotline_proto::{Encode, text_encoding};
 
     use super::*;
 

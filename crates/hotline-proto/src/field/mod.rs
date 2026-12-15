@@ -6,7 +6,7 @@
 //!
 //! A field is in one of two states. A [`Built`] field holds a typed
 //! [`FieldValue`], so `Debug` shows the real value, and its text stays text
-//! until [`Field::encode`]. A [`Received`] field holds the bytes read off the
+//! until [`Field::try_encode`]. A [`Received`] field holds the bytes read off the
 //! wire and the connection's encoding, until a reader such as
 //! [`Field::as_string`] interprets them.
 
@@ -16,6 +16,7 @@ use crate::error::{ProtoError, Result};
 use crate::numbers::decode as decode_number;
 use crate::text_encoding::Encoding;
 use crate::wire::{ArrayReader, ArrayWriter, Placeholder};
+use crate::{Encode, TryEncode};
 
 mod field_list;
 mod id;
@@ -111,7 +112,7 @@ impl<'a> Field<Built<'a>> {
     }
 
     /// Build a string field, written to the wire in the encoding that
-    /// [`Field::encode`] gets. A `&str` is kept without a copy.
+    /// [`Field::try_encode`] gets. A `&str` is kept without a copy.
     pub fn string(id: FieldId, value: impl Into<Cow<'a, str>>) -> Self {
         Self::new(id, FieldValue::Text(value.into()))
     }
@@ -122,12 +123,26 @@ impl<'a> Field<Built<'a>> {
         Self::new(id, FieldValue::ObfuscatedText(value.into()))
     }
 
+    /// This field as a peer reads it after [`Field::try_encode`] with `encoding`.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn received(&self, encoding: Encoding) -> Field<Received> {
+        Field {
+            id: self.id,
+            state: Received {
+                bytes: self.state.0.encode(encoding),
+                encoding,
+            },
+        }
+    }
+}
+
+impl TryEncode for Field<Built<'_>> {
     /// Append `field_id (2) | field_size (2) | data` to `out`.
     ///
     /// Fails if the encoded value is longer than 65535 bytes (the length
     /// prefix is a `u16`), reachable with attacker-controlled input. On
     /// `Err`, `out` keeps its length from before the call.
-    pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
+    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let start = out.len();
         let prefix = Placeholder::new(out);
         self.state.0.encode_into(encoding, out);
@@ -145,25 +160,6 @@ impl<'a> Field<Built<'a>> {
             .finish();
         prefix.fill(out, header);
         Ok(())
-    }
-
-    /// The bytes that [`Field::encode_into`] appends, in a new `Vec`.
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        self.encode_into(encoding, &mut out)?;
-        Ok(out)
-    }
-
-    /// This field as a peer reads it after [`Field::encode`] with `encoding`.
-    #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: Encoding) -> Field<Received> {
-        Field {
-            id: self.id,
-            state: Received {
-                bytes: self.state.0.encode(encoding),
-                encoding,
-            },
-        }
     }
 }
 
@@ -277,7 +273,7 @@ mod tests {
     fn field_round_trips() {
         let encoding = text_encoding::DEFAULT;
         let f = Field::string(FieldId::UserName, "RustHL");
-        let encoded = f.encode(encoding).unwrap();
+        let encoded = f.try_encode(encoding).unwrap();
         let (decoded, consumed) = Field::decode(&encoded, encoding).unwrap();
         assert_eq!(consumed, encoded.len());
         assert_eq!(decoded.as_string(), "RustHL");
@@ -288,7 +284,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         // e-acute exists in Mac OS Roman, so it round-trips exactly.
         let f = Field::string(FieldId::Data, "h\u{e9}llo");
-        let (decoded, _) = Field::decode(&f.encode(encoding).unwrap(), encoding).unwrap();
+        let (decoded, _) = Field::decode(&f.try_encode(encoding).unwrap(), encoding).unwrap();
         assert_eq!(decoded.as_string(), "h\u{e9}llo");
     }
 
@@ -297,7 +293,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         // An emoji has no Mac OS Roman encoding, so it's lossy.
         let f = Field::string(FieldId::Data, "hello \u{1f389}");
-        let (decoded, _) = Field::decode(&f.encode(encoding).unwrap(), encoding).unwrap();
+        let (decoded, _) = Field::decode(&f.try_encode(encoding).unwrap(), encoding).unwrap();
         assert_eq!(decoded.as_string(), "hello ?");
     }
 
@@ -306,16 +302,16 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
         let mut out = vec![1, 2];
-        f.encode_into(encoding, &mut out).unwrap();
+        f.try_encode_into(encoding, &mut out).unwrap();
         assert_eq!(out[..2], [1, 2]);
-        assert_eq!(out[2..], f.encode(encoding).unwrap());
+        assert_eq!(out[2..], f.try_encode(encoding).unwrap());
     }
 
     #[test]
     fn encode_into_keeps_out_on_an_error() {
         let f = Field::bytes(FieldId::Data, vec![0u8; 65536]);
         let mut out = vec![1, 2];
-        assert!(f.encode_into(text_encoding::DEFAULT, &mut out).is_err());
+        assert!(f.try_encode_into(text_encoding::DEFAULT, &mut out).is_err());
         assert_eq!(out, [1, 2]);
     }
 
@@ -324,7 +320,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let f = Field::bytes(FieldId::Data, vec![0u8; 65536]);
         assert!(matches!(
-            f.encode(encoding),
+            f.try_encode(encoding),
             Err(ProtoError::TooLong {
                 what: "field data",
                 len: 65536
@@ -360,11 +356,11 @@ mod tests {
     fn u32_field_picks_smallest_unsigned_width() {
         let encoding = text_encoding::DEFAULT;
         let small = Field::u32(FieldId::ChatID, 7);
-        assert_eq!(small.encode(encoding).unwrap().len(), 4 + 2);
+        assert_eq!(small.try_encode(encoding).unwrap().len(), 4 + 2);
         assert_eq!(small.received(encoding).as_u32(), 7);
 
         let large = Field::u32(FieldId::FileSize, u32::MAX);
-        assert_eq!(large.encode(encoding).unwrap().len(), 4 + 4);
+        assert_eq!(large.try_encode(encoding).unwrap().len(), 4 + 4);
         assert_eq!(large.received(encoding).as_u32(), u32::MAX);
     }
 
@@ -386,7 +382,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
         // On the wire it must NOT be the plaintext bytes.
-        assert_ne!(f.encode(encoding).unwrap()[4..], *b"guest");
+        assert_ne!(f.try_encode(encoding).unwrap()[4..], *b"guest");
         assert_eq!(f.received(encoding).as_deobfuscated_string(), "guest");
     }
 
@@ -394,7 +390,7 @@ mod tests {
     fn decoded_field_debug_shows_raw_bytes_not_a_guess() {
         let encoding = text_encoding::DEFAULT;
         let f = Field::string(FieldId::UserName, "x");
-        let (decoded, _) = Field::decode(&f.encode(encoding).unwrap(), encoding).unwrap();
+        let (decoded, _) = Field::decode(&f.try_encode(encoding).unwrap(), encoding).unwrap();
         let debug = format!("{decoded:?}");
         // Decode can't know this was text: it stays bytes until
         // something calls as_string() on it.
@@ -417,7 +413,7 @@ mod tests {
     fn decoding_an_unrecognized_field_id_preserves_its_wire_value() {
         let f = Field::bytes(FieldId::Unknown(9999), vec![1, 2, 3]);
         let (decoded, _) = Field::decode(
-            &f.encode(text_encoding::DEFAULT).unwrap(),
+            &f.try_encode(text_encoding::DEFAULT).unwrap(),
             text_encoding::DEFAULT,
         )
         .unwrap();

@@ -1,7 +1,7 @@
 //! Account administration requests.
 
 use hotline_proto::consts::Access;
-use hotline_proto::{Built, Field, FieldId, Fields, Opcode, Received};
+use hotline_proto::{Built, Field, FieldId, Fields, Opcode, Received, TryEncode};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
@@ -134,7 +134,7 @@ impl HotlineClient {
         let encoding = self.encoding().get();
         let fields = changes
             .iter()
-            .map(|change| Fields(&change.fields()).encode(encoding))
+            .map(|change| Fields(&change.fields()).try_encode(encoding))
             .map(|record| record.map(|r| Field::bytes(FieldId::Data, r)))
             .collect::<hotline_proto::Result<_>>()?;
         self.request(Opcode::SetUserList, fields).await?;
@@ -192,7 +192,7 @@ mod tests {
             access,
         };
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let record = Fields(&account.fields()).encode(encoding).unwrap();
+        let record = Fields(&account.fields()).try_encode(encoding).unwrap();
         let fields = Fields::decode(&record, encoding).unwrap();
 
         assert_eq!(UserAccount::from_fields(&fields).access, access);

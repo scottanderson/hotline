@@ -11,7 +11,7 @@ use hotline_proto::text_encoding::EncodingHandle;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
     Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, Opcode, OutgoingRequest,
-    ServerHandshake, Transaction,
+    ServerHandshake, Transaction, TryEncode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -677,7 +677,7 @@ impl HotlineClient {
             return Ok(None);
         }
         let encoding = self.encoding.get();
-        Ok(Some(Field::bytes(id, path.encode(encoding)?)))
+        Ok(Some(Field::bytes(id, path.try_encode(encoding)?)))
     }
 }
 

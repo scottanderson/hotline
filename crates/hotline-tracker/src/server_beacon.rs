@@ -1,3 +1,4 @@
+use hotline_proto::Encode;
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::wire::VecWriter;
 
@@ -22,10 +23,14 @@ pub struct ServerBeacon {
     pub password: Box<str>,
 }
 
-impl ServerBeacon {
+impl Encode for ServerBeacon {
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.encode(encoding));
+    }
+
     /// Encode the UDP payload sent to the tracker. Cuts each of
     /// `name`/`description`/`password` to 255 bytes.
-    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
+    fn encode(&self, encoding: Encoding) -> Vec<u8> {
         VecWriter::new()
             .u16(TYPE_ADD)
             .u16(self.port)

@@ -13,7 +13,7 @@ use decode_state::DecodeState;
 pub use error::CodecError;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::{
-    Encode, Incoming, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader,
+    Incoming, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader, TryEncode,
 };
 use partial::Partial;
 pub use request_sink::RequestSink;
@@ -180,9 +180,13 @@ impl<R: Role> Decoder for TransactionCodec<R> {
 
 impl<R: Role> TransactionCodec<R> {
     /// Encode `item` into `dst`, or leave `dst` as it is on an error.
-    fn encode_frame(&mut self, item: &impl Encode, dst: &mut BytesMut) -> Result<(), CodecError> {
+    fn encode_frame(
+        &mut self,
+        item: &impl TryEncode,
+        dst: &mut BytesMut,
+    ) -> Result<(), CodecError> {
         self.scratch.clear();
-        item.encode_into(self.encoding(), &mut self.scratch)?;
+        item.try_encode_into(self.encoding(), &mut self.scratch)?;
         dst.extend_from_slice(&self.scratch);
         self.scratch.shrink_to(SCRATCH_KEEP);
         Ok(())
@@ -356,7 +360,7 @@ mod tests {
     /// "not enough yet" until the full frame is buffered.
     fn feed_byte_by_byte(tx: &Transaction<StampedRequest<'_>>) -> Incoming {
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let encoded = tx.encode(encoding).unwrap();
+        let encoded = tx.try_encode(encoding).unwrap();
         let mut buf = BytesMut::new();
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
 
@@ -433,7 +437,9 @@ mod tests {
         total_size: u32,
         part_body: &[u8],
     ) -> BytesMut {
-        let whole = tx.encode(hotline_proto::text_encoding::DEFAULT).unwrap();
+        let whole = tx
+            .try_encode(hotline_proto::text_encoding::DEFAULT)
+            .unwrap();
         let header = TransactionHeader {
             total_size,
             data_size: u32::try_from(part_body.len()).unwrap(),
@@ -452,7 +458,7 @@ mod tests {
     /// transport splits a transaction across `SetSessionSendSize`.
     fn encode_as_parts(tx: &Transaction<StampedRequest<'_>>, chunk_sizes: &[usize]) -> BytesMut {
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let whole = tx.encode(encoding).unwrap();
+        let whole = tx.try_encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];
         assert_eq!(
             body.len(),
@@ -496,7 +502,7 @@ mod tests {
             ],
         )
         .with_id(0);
-        let whole_body_len = tx.encode(encoding).unwrap().len() - TransactionHeader::LEN;
+        let whole_body_len = tx.try_encode(encoding).unwrap().len() - TransactionHeader::LEN;
         let split_at = whole_body_len / 2;
         let both_parts = encode_as_parts(&tx, &[split_at, whole_body_len - split_at]);
         let first_part_len = TransactionHeader::LEN + split_at;
@@ -534,7 +540,7 @@ mod tests {
             vec![Field::string(FieldId::Data, "split vs whole")],
         )
         .with_next_id(&mut client.next_id);
-        let whole_body_len = tx.encode(encoding).unwrap().len() - TransactionHeader::LEN;
+        let whole_body_len = tx.try_encode(encoding).unwrap().len() - TransactionHeader::LEN;
         let mut server = TransactionCodec::for_server(encoding.into());
 
         let mut whole_buf = BytesMut::new();
@@ -619,7 +625,7 @@ mod tests {
             vec![Field::string(FieldId::Data, "a body long enough to split")],
         )
         .with_id(0);
-        let whole = tx.encode(encoding).unwrap();
+        let whole = tx.try_encode(encoding).unwrap();
         let body = &whole[TransactionHeader::LEN..];
 
         let mut codec = TransactionCodec::for_server(EncodingHandle::default());
@@ -654,7 +660,7 @@ mod tests {
         for id in 0..max as u32 {
             let tx = Transaction::request(Opcode::Login, vec![]).with_id(id);
             let body_len = tx
-                .encode(hotline_proto::text_encoding::DEFAULT)
+                .try_encode(hotline_proto::text_encoding::DEFAULT)
                 .unwrap()
                 .len()
                 - TransactionHeader::LEN;
@@ -670,7 +676,7 @@ mod tests {
         // One more distinct id, past the cap, must be rejected outright.
         let tx = Transaction::request(Opcode::Login, vec![]).with_id(max as u32);
         let body_len = tx
-            .encode(hotline_proto::text_encoding::DEFAULT)
+            .try_encode(hotline_proto::text_encoding::DEFAULT)
             .unwrap()
             .len()
             - TransactionHeader::LEN;

@@ -2,7 +2,9 @@
 
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
-use hotline_proto::{Field, Fields, IncomingRequest, Opcode, Outgoing, Received, Transaction};
+use hotline_proto::{
+    Field, Fields, IncomingRequest, Opcode, Outgoing, Received, Transaction, TryEncode,
+};
 
 use super::connection::{Reply, Session};
 use crate::account::{AccessExtra, Account};
@@ -225,7 +227,7 @@ impl Session {
                     Self::redacted_password_field(&account.password),
                     Field::u64(FieldId::UserAccess, account.access.bits()),
                 ])
-                .encode(encoding)
+                .try_encode(encoding)
                 .ok()
             })
             .map(|record| Field::bytes(FieldId::Data, record))
@@ -1221,7 +1223,7 @@ mod tests {
         }
         fields.push(password);
         fields.push(Field::u64(FieldId::UserAccess, access.bits()));
-        Field::bytes(FieldId::Data, Fields(&fields).encode(encoding).unwrap())
+        Field::bytes(FieldId::Data, Fields(&fields).try_encode(encoding).unwrap())
     }
 
     #[tokio::test]

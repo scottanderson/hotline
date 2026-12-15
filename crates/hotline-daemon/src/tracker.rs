@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use hotline_proto::text_encoding;
+use hotline_proto::{Encode, text_encoding};
 use hotline_server::SharedState;
 use hotline_tracker::{ServerBeacon, UDP_PORT, with_default_port};
 use tokio::net::UdpSocket;

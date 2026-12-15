@@ -88,8 +88,8 @@ where
 mod tests {
     use std::borrow::Cow;
 
-    use hotline_proto::text_encoding;
     use hotline_proto::wire::VecWriter;
+    use hotline_proto::{Encode, text_encoding};
 
     use super::*;
 

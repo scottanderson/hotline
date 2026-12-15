@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use hotline_proto::TryEncode;
 use hotline_proto::htxf::{
     self, FlatFileInfo, FolderAction, FolderItemHeader, ForkHeader, HtxfHeader, ResumedFork,
 };
@@ -442,7 +443,7 @@ async fn send_folder(
                     is_folder: item.is_folder,
                     path: item.path.clone(),
                 };
-                stream.write_all(&header.encode(encoding)?).await?;
+                stream.write_all(&header.try_encode(encoding)?).await?;
                 pending_file = (!item.is_folder).then_some(item);
             }
             FolderAction::SendFile | FolderAction::ResumeFile => {
@@ -671,6 +672,7 @@ async fn read_u16_prefixed(stream: &mut (impl AsyncRead + Unpin)) -> Result<Vec<
 mod tests {
     use std::sync::Arc;
 
+    use hotline_proto::Encode;
     use hotline_proto::consts::Access;
     use hotline_proto::htxf::HtxfType;
     use hotline_proto::text_encoding;
@@ -1545,7 +1547,7 @@ mod tests {
             path: HlPath::new(path.iter().copied()),
         };
         client
-            .write_all(&header.encode(text_encoding::DEFAULT).unwrap())
+            .write_all(&header.try_encode(text_encoding::DEFAULT).unwrap())
             .await
             .unwrap();
     }

@@ -4,6 +4,7 @@
 //! [`myTran_GetUserList`]: crate::Opcode::GetUserList
 //! [`myTran_SetUserList`]: crate::Opcode::SetUserList
 
+use crate::TryEncode;
 use crate::error::{ProtoError, Result};
 use crate::field::id::FieldId;
 use crate::field::{Built, Field, Received};
@@ -35,6 +36,14 @@ impl<'a, S> Fields<'a, S> {
 }
 
 impl Fields<'_> {
+    /// This list as a peer reads it after [`Fields::try_encode`] with `encoding`.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn received(&self, encoding: Encoding) -> Vec<Field<Received>> {
+        self.0.iter().map(|f| f.received(encoding)).collect()
+    }
+}
+
+impl TryEncode for Fields<'_> {
     /// Append these fields to `out` as a `count`-prefixed field list: a
     /// transaction's own body shape, and also the shape of one nested
     /// account record inside [`myTran_GetUserList`] (348) /
@@ -46,7 +55,7 @@ impl Fields<'_> {
     ///
     /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
-    pub fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
+    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
         let count = self.0.len();
         let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
             what: "field count",
@@ -56,26 +65,13 @@ impl Fields<'_> {
         out.extend_from_slice(&count.to_be_bytes());
         self.0
             .iter()
-            .try_for_each(|field| field.encode_into(encoding, out))
+            .try_for_each(|field| field.try_encode_into(encoding, out))
             .inspect_err(|_| out.truncate(start))
-    }
-
-    /// The bytes that [`Fields::encode_into`] appends, in a new `Vec`.
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        self.encode_into(encoding, &mut out)?;
-        Ok(out)
-    }
-
-    /// This list as a peer reads it after [`Fields::encode`] with `encoding`.
-    #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: Encoding) -> Vec<Field<Received>> {
-        self.0.iter().map(|f| f.received(encoding)).collect()
     }
 }
 
 impl Fields<'_, Received> {
-    /// Decode the `count`-prefixed field list [`Fields::encode`] produces.
+    /// Decode the `count`-prefixed field list [`Fields::try_encode`] produces.
     pub fn decode(body: &[u8], encoding: Encoding) -> Result<Vec<Field<Received>>> {
         let prefix: [u8; COUNT_LEN] = body
             .get(..COUNT_LEN)

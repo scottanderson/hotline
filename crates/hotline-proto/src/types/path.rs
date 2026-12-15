@@ -1,5 +1,6 @@
 //! [`HlPath`]: a file/news path field.
 
+use crate::TryEncode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
 use crate::wire::{SliceReader, VecWriter, WithEncoding};
@@ -36,19 +37,6 @@ impl HlPath {
         (self, name)
     }
 
-    /// Encode to bytes suitable for a [`myField_FilePath`] (202) or [`myField_NewsPath`] (325)
-    /// field.
-    ///
-    /// Cuts each component name at a whole character to 255 bytes. Fails
-    /// if the path has more than 65535 components.
-    ///
-    /// [`myField_FilePath`]: crate::FieldId::FilePath
-    /// [`myField_NewsPath`]: crate::FieldId::NewsPath
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let w = VecWriter::new().with_encoding(encoding).path(self)?;
-        Ok(w.finish())
-    }
-
     /// Decode a path from a field's raw data.
     pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut r = SliceReader::new(buf);
@@ -69,8 +57,29 @@ impl HlPath {
     }
 }
 
+impl TryEncode for HlPath {
+    /// Append the bytes of a [`myField_FilePath`] (202) or
+    /// [`myField_NewsPath`] (325) field.
+    ///
+    /// Cuts each component name at a whole character to 255 bytes. Fails
+    /// if the path has more than 65535 components.
+    ///
+    /// [`myField_FilePath`]: crate::FieldId::FilePath
+    /// [`myField_NewsPath`]: crate::FieldId::NewsPath
+    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
+        let bytes = self.try_encode(encoding)?;
+        out.extend_from_slice(&bytes);
+        Ok(())
+    }
+
+    fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
+        let w = VecWriter::new().with_encoding(encoding).path(self)?;
+        Ok(w.finish())
+    }
+}
+
 impl VecWriter<WithEncoding> {
-    /// Write `path` in the [`HlPath::encode`] form.
+    /// Write `path` in the [`HlPath::try_encode`] form.
     pub(crate) fn path(self, path: &HlPath) -> Result<Self> {
         let count = path.components.len();
         let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
@@ -94,7 +103,7 @@ mod tests {
     fn path_round_trips() {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::new(["Games", "Emulators"]);
-        let bytes = path.encode(encoding).unwrap();
+        let bytes = path.try_encode(encoding).unwrap();
         assert_eq!(HlPath::decode(&bytes, encoding).unwrap(), path);
     }
 
@@ -113,7 +122,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::default();
         assert_eq!(
-            HlPath::decode(&path.encode(encoding).unwrap(), encoding).unwrap(),
+            HlPath::decode(&path.try_encode(encoding).unwrap(), encoding).unwrap(),
             path
         );
     }
@@ -122,7 +131,7 @@ mod tests {
     fn path_encode_cuts_a_component_to_255_bytes() {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::new(["x".repeat(256)]);
-        let bytes = path.encode(encoding).unwrap();
+        let bytes = path.try_encode(encoding).unwrap();
         assert_eq!(
             HlPath::decode(&bytes, encoding).unwrap(),
             HlPath::new(["x".repeat(255)])
@@ -146,7 +155,7 @@ mod tests {
     fn path_encode_rejects_more_than_65535_components() {
         let path = HlPath::new(vec![""; 65536]);
         assert!(matches!(
-            path.encode(text_encoding::DEFAULT),
+            path.try_encode(text_encoding::DEFAULT),
             Err(ProtoError::TooLong {
                 what: "path components",
                 len: 65536

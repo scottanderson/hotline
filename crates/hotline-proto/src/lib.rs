@@ -8,6 +8,7 @@
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 pub mod consts;
+mod encode;
 mod error;
 mod field;
 mod handshake;
@@ -21,13 +22,14 @@ mod transaction;
 pub mod types;
 pub mod wire;
 
+pub use encode::{Encode, TryEncode};
 pub use error::{ProtoError, Result};
 pub use field::{Built, Field, FieldId, FieldValue, Fields, Received};
 pub use handshake::{ClientHandshake, SUB_PROTOCOL_HOTLINE, ServerHandshake};
 pub use opcode::Opcode;
 pub use transaction::{
-    Encode, Incoming, IncomingReply, IncomingRequest, Kind, Outgoing, OutgoingReply,
-    OutgoingRequest, StampedRequest, TransCounter, Transaction, TransactionHeader,
+    Incoming, IncomingReply, IncomingRequest, Kind, Outgoing, OutgoingReply, OutgoingRequest,
+    StampedRequest, TransCounter, Transaction, TransactionHeader,
 };
 
 #[cfg(doctest)]

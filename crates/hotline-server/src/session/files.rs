@@ -7,7 +7,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::{self, ForkHeader, ResumedFork};
 use hotline_proto::types::{self, HlPath};
-use hotline_proto::{Field, IncomingRequest, Outgoing, Transaction};
+use hotline_proto::{Encode, Field, IncomingRequest, Outgoing, Transaction};
 
 use super::connection::{Reply, Session};
 use crate::account::AccessExtra;
@@ -691,8 +691,8 @@ fn code_field(id: FieldId, code: [u8; 4], name: fn([u8; 4]) -> Option<&'static s
 
 #[cfg(test)]
 mod tests {
-    use hotline_proto::Opcode;
     use hotline_proto::text_encoding;
+    use hotline_proto::{Opcode, TryEncode};
 
     use super::*;
     use crate::providers::Providers;
@@ -1239,7 +1239,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::FilePath,
-                HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
             )],
         );
         let [reply] = session
@@ -1276,7 +1276,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::FilePath,
-                HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
             )],
         );
         let [reply] = session
@@ -1307,7 +1307,7 @@ mod tests {
                 Field::string(FieldId::FileName, "secret.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1331,7 +1331,7 @@ mod tests {
                 Field::string(FieldId::FileName, "secret.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1367,11 +1367,11 @@ mod tests {
                 Field::string(FieldId::FileName, "secret.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::default().encode(encoding).unwrap(),
+                    HlPath::default().try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1401,11 +1401,11 @@ mod tests {
                 Field::string(FieldId::FileName, "secret.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::default().encode(encoding).unwrap(),
+                    HlPath::default().try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1436,7 +1436,7 @@ mod tests {
                 Field::string(FieldId::FileName, "secret.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1458,7 +1458,7 @@ mod tests {
                 Field::string(FieldId::FileName, "Drop Box"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::default().encode(encoding).unwrap(),
+                    HlPath::default().try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1483,7 +1483,7 @@ mod tests {
                 Field::string(FieldId::FileNewName, "renamed.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1508,7 +1508,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Drop Box"]).encode(encoding).unwrap(),
+                    HlPath::new(["Drop Box"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -1538,7 +1538,9 @@ mod tests {
             Field::string(FieldId::FileName, name.to_owned()),
             Field::bytes(
                 FieldId::FilePath,
-                HlPath::new(dir.iter().copied()).encode(encoding).unwrap(),
+                HlPath::new(dir.iter().copied())
+                    .try_encode(encoding)
+                    .unwrap(),
             ),
         ];
         fields.extend(extra);
@@ -1949,7 +1951,7 @@ mod tests {
                 Field::bytes(
                     FieldId::FilePath,
                     hotline_proto::types::HlPath::new(["Uploads"])
-                        .encode(encoding)
+                        .try_encode(encoding)
                         .unwrap(),
                 ),
             ],
@@ -2302,7 +2304,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Nope"]).encode(encoding).unwrap(),
+                    HlPath::new(["Nope"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -2326,7 +2328,7 @@ mod tests {
                 Field::string(FieldId::FileName, "b.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["a.txt"]).encode(encoding).unwrap(),
+                    HlPath::new(["a.txt"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -2405,7 +2407,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::FilePath,
-                HlPath::new(["Sub", "a.txt"]).encode(encoding).unwrap(),
+                HlPath::new(["Sub", "a.txt"]).try_encode(encoding).unwrap(),
             )],
         );
         let [reply] = session
@@ -2436,7 +2438,7 @@ mod tests {
                 Field::string(FieldId::FileName, "New"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Nope"]).encode(encoding).unwrap(),
+                    HlPath::new(["Nope"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -2478,7 +2480,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Nope"]).encode(encoding).unwrap(),
+                    HlPath::new(["Nope"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -2759,7 +2761,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::FilePath,
-                HlPath::new(["a.txt"]).encode(encoding).unwrap(),
+                HlPath::new(["a.txt"]).try_encode(encoding).unwrap(),
             )],
         );
         let [reply] = session
@@ -2945,7 +2947,7 @@ mod tests {
                 Field::string(FieldId::FileName, partial.clone()),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).encode(encoding).unwrap(),
+                    HlPath::new(["Sub"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -3285,7 +3287,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::FilePath,
-                HlPath::new(["NewFolder"]).encode(encoding).unwrap(),
+                HlPath::new(["NewFolder"]).try_encode(encoding).unwrap(),
             )],
         );
         let [reply] = session
@@ -3318,7 +3320,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).encode(encoding).unwrap(),
+                    HlPath::new(["Sub"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -3357,7 +3359,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FilePath,
-                    HlPath::new(["Sub"]).encode(encoding).unwrap(),
+                    HlPath::new(["Sub"]).try_encode(encoding).unwrap(),
                 ),
                 // No FileNewPath field: the destination is the root directory.
             ],
@@ -3399,7 +3401,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).encode(encoding).unwrap(),
+                    HlPath::new(["Sub"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -3423,7 +3425,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).encode(encoding).unwrap(),
+                    HlPath::new(["Sub"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -3446,7 +3448,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(
                     FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).encode(encoding).unwrap(),
+                    HlPath::new(["Sub"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );

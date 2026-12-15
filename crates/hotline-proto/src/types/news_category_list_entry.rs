@@ -1,5 +1,6 @@
 use num_enum::{FromPrimitive, IntoPrimitive};
 
+use crate::Encode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
 use crate::wire::{SliceReader, VecWriter};
@@ -58,33 +59,6 @@ pub enum NewsCategoryListEntry {
 }
 
 impl NewsCategoryListEntry {
-    /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        match self {
-            Self::Bundle { count, name } => VecWriter::new()
-                .u16(NewsItemType::Bundle.into())
-                .u16(*count)
-                .with_encoding(encoding)
-                .pstring(name)
-                .finish(),
-            Self::Category {
-                count,
-                guid,
-                add_sn,
-                del_sn,
-                name,
-            } => VecWriter::new()
-                .u16(NewsItemType::Category.into())
-                .u16(*count)
-                .bytes(guid)
-                .u32(*add_sn)
-                .u32(*del_sn)
-                .with_encoding(encoding)
-                .pstring(name)
-                .finish(),
-        }
-    }
-
     /// Encode as a [`myField_NewsCatListData`] (320) entry: a type byte,
     /// then the name, cut to 255 bytes.
     ///
@@ -159,6 +133,39 @@ impl NewsCategoryListEntry {
     pub fn name(&self) -> &str {
         match self {
             Self::Bundle { name, .. } | Self::Category { name, .. } => name,
+        }
+    }
+}
+
+impl Encode for NewsCategoryListEntry {
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.encode(encoding));
+    }
+
+    /// Encode to the packed wire representation.
+    fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        match self {
+            Self::Bundle { count, name } => VecWriter::new()
+                .u16(NewsItemType::Bundle.into())
+                .u16(*count)
+                .with_encoding(encoding)
+                .pstring(name)
+                .finish(),
+            Self::Category {
+                count,
+                guid,
+                add_sn,
+                del_sn,
+                name,
+            } => VecWriter::new()
+                .u16(NewsItemType::Category.into())
+                .u16(*count)
+                .bytes(guid)
+                .u32(*add_sn)
+                .u32(*del_sn)
+                .with_encoding(encoding)
+                .pstring(name)
+                .finish(),
         }
     }
 }

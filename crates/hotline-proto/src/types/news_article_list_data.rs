@@ -1,5 +1,6 @@
 //! [`NewsArticleListData`]: the whole `myField_NewsArtListData` (321) field.
 
+use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::NewsArticleSummary;
@@ -16,20 +17,6 @@ pub struct NewsArticleListData {
 }
 
 impl NewsArticleListData {
-    /// Encode to the packed wire representation.
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut w = VecWriter::new()
-            .u32(0) // category ID, unused by the client
-            .u32(self.articles.len() as u32)
-            .with_encoding(encoding)
-            .pstring("") // name, unused by the client
-            .pstring(""); // description, unused by the client
-        for article in &self.articles {
-            w = article.write(w)?;
-        }
-        Ok(w.finish())
-    }
-
     /// Decode from a field's raw data.
     pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut r = SliceReader::new(buf).with_encoding(encoding);
@@ -41,6 +28,28 @@ impl NewsArticleListData {
             .map(|_| NewsArticleSummary::read(&mut r))
             .collect::<Result<_>>()?;
         Ok(Self { articles })
+    }
+}
+
+impl TryEncode for NewsArticleListData {
+    /// Append the packed wire representation.
+    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
+        let bytes = self.try_encode(encoding)?;
+        out.extend_from_slice(&bytes);
+        Ok(())
+    }
+
+    fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
+        let mut w = VecWriter::new()
+            .u32(0) // category ID, unused by the client
+            .u32(self.articles.len() as u32)
+            .with_encoding(encoding)
+            .pstring("") // name, unused by the client
+            .pstring(""); // description, unused by the client
+        for article in &self.articles {
+            w = article.write(w)?;
+        }
+        Ok(w.finish())
     }
 }
 
@@ -72,7 +81,7 @@ mod tests {
         let listing = NewsArticleListData {
             articles: vec![article(1, 0), article(2, 1)],
         };
-        let buf = listing.encode(encoding).unwrap();
+        let buf = listing.try_encode(encoding).unwrap();
         assert_eq!(
             NewsArticleListData::decode(&buf, encoding).unwrap(),
             listing
@@ -82,7 +91,7 @@ mod tests {
     #[test]
     fn a_count_past_the_data_is_an_error() {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = NewsArticleListData::default().encode(encoding).unwrap();
+        let mut buf = NewsArticleListData::default().try_encode(encoding).unwrap();
         buf[7] = 1;
         assert!(NewsArticleListData::decode(&buf, encoding).is_err());
     }

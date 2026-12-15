@@ -1,8 +1,8 @@
 //! Classic (flat) and threaded news handlers.
 
-use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::HlPath;
+use hotline_proto::{Encode, FieldId, TryEncode};
 use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use super::connection::{MAX_FLAT_NEWS_LEN, Reply, Session};
@@ -111,7 +111,7 @@ impl Session {
         let listing = state
             .news_list_articles(&self.login, &path, self.encoding())
             .await?;
-        let bytes = match listing.encode(self.encoding()) {
+        let bytes = match listing.try_encode(self.encoding()) {
             Ok(bytes) => bytes,
             Err(_) => Err("news listing too large to encode")?,
         };
@@ -305,7 +305,6 @@ fn news_path(tx: &Transaction<IncomingRequest>) -> std::result::Result<HlPath, &
 mod tests {
     use std::sync::Arc;
 
-    use hotline_proto::Encode;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -376,7 +375,7 @@ mod tests {
         assert!(data.windows(6).any(|w| w == b"19xxxx"));
         assert!(!data.windows(5).any(|w| w == b"0xxxx"));
         let reply = reply.into_reply().expect("expected a reply");
-        reply.encode(encoding).expect("clamped reply encodes");
+        reply.try_encode(encoding).expect("clamped reply encodes");
     }
 
     #[tokio::test]
@@ -553,7 +552,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["Bundle"]).encode(encoding).unwrap(),
+                HlPath::new(["Bundle"]).try_encode(encoding).unwrap(),
             )],
         );
         assert!(
@@ -593,7 +592,7 @@ mod tests {
         let path_field = || {
             Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["General"]).encode(encoding).unwrap(),
+                HlPath::new(["General"]).try_encode(encoding).unwrap(),
             )
         };
 
@@ -687,7 +686,7 @@ mod tests {
             .await
             .unwrap();
         let path = HlPath::new(["General"]);
-        let path_field = || Field::bytes(FieldId::NewsPath, path.encode(encoding).unwrap());
+        let path_field = || Field::bytes(FieldId::NewsPath, path.try_encode(encoding).unwrap());
 
         let post = request(
             Opcode::PostNewsArt,
@@ -716,7 +715,7 @@ mod tests {
             Opcode::GetNewsArtData,
             2,
             vec![
-                Field::bytes(FieldId::NewsPath, path.encode(utf8).unwrap()),
+                Field::bytes(FieldId::NewsPath, path.try_encode(utf8).unwrap()),
                 Field::u32(FieldId::NewsArtID, 1),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
             ],
@@ -773,7 +772,7 @@ mod tests {
             Opcode::PostNewsArt,
             1,
             vec![
-                Field::bytes(FieldId::NewsPath, path.encode(encoding).unwrap()),
+                Field::bytes(FieldId::NewsPath, path.try_encode(encoding).unwrap()),
                 Field::bytes(FieldId::NewsArtData, b"body".to_vec()),
             ],
         );
@@ -857,7 +856,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["General"]).encode(encoding).unwrap(),
+                HlPath::new(["General"]).try_encode(encoding).unwrap(),
             )],
         );
         let [reply] = session
@@ -888,7 +887,7 @@ mod tests {
                 Field::string(FieldId::NewsCatName, "General"),
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["Nope"]).encode(encoding).unwrap(),
+                    HlPath::new(["Nope"]).try_encode(encoding).unwrap(),
                 ),
             ],
         );
@@ -912,7 +911,7 @@ mod tests {
             1,
             vec![Field::bytes(
                 FieldId::NewsPath,
-                HlPath::new(["General"]).encode(encoding).unwrap(),
+                HlPath::new(["General"]).try_encode(encoding).unwrap(),
             )],
         );
         assert_eq!(
@@ -956,7 +955,7 @@ mod tests {
             vec![
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["General"]).encode(encoding).unwrap(),
+                    HlPath::new(["General"]).try_encode(encoding).unwrap(),
                 ),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, Vec::new()),
@@ -989,7 +988,7 @@ mod tests {
             vec![
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["General"]).encode(encoding).unwrap(),
+                    HlPath::new(["General"]).try_encode(encoding).unwrap(),
                 ),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"hi".to_vec()),
@@ -1035,7 +1034,7 @@ mod tests {
             vec![
                 Field::bytes(
                     FieldId::NewsPath,
-                    HlPath::new(["General"]).encode(encoding).unwrap(),
+                    HlPath::new(["General"]).try_encode(encoding).unwrap(),
                 ),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"x".to_vec()),

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::UserNameWithInfo;
-use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
+use hotline_proto::{Encode, Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use super::connection::{KickBan, MsgOption, Reply, Session};
 use crate::account::AccessExtra;

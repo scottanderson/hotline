@@ -1,5 +1,6 @@
 //! [`UserNameWithInfo`]: the packed `myField_UserNameWithInfo` (300) record.
 
+use crate::Encode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::UserFlags;
@@ -30,18 +31,6 @@ impl UserNameWithInfo {
     /// field: 65535 less [`Self::LEN`].
     const MAX_NAME_LEN: u16 = u16::MAX - Self::LEN as u16;
 
-    /// Encode to the packed wire representation. Cuts the name at a whole
-    /// character so that the record fits in a field.
-    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        VecWriter::with_capacity(self.name.len().saturating_add(Self::LEN))
-            .u16(self.user_id)
-            .u16(self.icon)
-            .u16(self.flags.bits())
-            .with_encoding(encoding)
-            .wstring(&self.name, Self::MAX_NAME_LEN)
-            .finish()
-    }
-
     /// Decode from a field's raw data.
     pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(buf);
@@ -58,6 +47,24 @@ impl UserNameWithInfo {
             flags: UserFlags::from_bits_retain(flags),
             name: name.into(),
         })
+    }
+}
+
+impl Encode for UserNameWithInfo {
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.encode(encoding));
+    }
+
+    /// Encode to the packed wire representation. Cuts the name at a whole
+    /// character so that the record fits in a field.
+    fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        VecWriter::with_capacity(self.name.len().saturating_add(Self::LEN))
+            .u16(self.user_id)
+            .u16(self.icon)
+            .u16(self.flags.bits())
+            .with_encoding(encoding)
+            .wstring(&self.name, Self::MAX_NAME_LEN)
+            .finish()
     }
 }
 

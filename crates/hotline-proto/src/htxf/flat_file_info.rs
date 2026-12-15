@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use crate::Encode;
 use crate::text_encoding::Encoding;
 use crate::types::HlDate;
 use crate::wire::{ArrayReader, VecWriter};
@@ -55,30 +56,6 @@ impl FlatFileInfo<'_> {
     /// The longest comment, in bytes.
     pub const MAX_COMMENT_LEN: u16 = 255;
 
-    /// Encode as `INFO` fork data.
-    pub fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        VecWriter::with_capacity(
-            self.name
-                .len()
-                .min(Self::MAX_NAME_LEN.into())
-                .saturating_add(self.comment.len().min(Self::MAX_COMMENT_LEN.into()))
-                .saturating_add(Self::FIXED_LEN + 2),
-        )
-        .bytes(&self.platform)
-        .bytes(&self.file_type)
-        .bytes(&self.creator)
-        .u32(0) // flags
-        .u32(self.platform_flags)
-        .bytes(&[0; 32]) // reserved
-        .bytes(&self.created.encode())
-        .bytes(&self.modified.encode())
-        .u16(0) // name script
-        .with_encoding(encoding)
-        .wstring(&self.name, Self::MAX_NAME_LEN)
-        .wstring(&self.comment, Self::MAX_COMMENT_LEN)
-        .finish()
-    }
-
     /// Decode `INFO` fork data. Reads at most [`Self::MAX_LEN`] bytes, and
     /// a missing byte reads as zero. The comment needs its size field
     /// before the end of `buf`, and stops at the end of `buf`.
@@ -130,6 +107,36 @@ impl FlatFileInfo<'_> {
             name: Cow::Owned(encoding.decode(name)),
             comment: Cow::Owned(encoding.decode(comment)),
         }
+    }
+}
+
+impl Encode for FlatFileInfo<'_> {
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.encode(encoding));
+    }
+
+    /// Encode as `INFO` fork data.
+    fn encode(&self, encoding: Encoding) -> Vec<u8> {
+        VecWriter::with_capacity(
+            self.name
+                .len()
+                .min(Self::MAX_NAME_LEN.into())
+                .saturating_add(self.comment.len().min(Self::MAX_COMMENT_LEN.into()))
+                .saturating_add(Self::FIXED_LEN + 2),
+        )
+        .bytes(&self.platform)
+        .bytes(&self.file_type)
+        .bytes(&self.creator)
+        .u32(0) // flags
+        .u32(self.platform_flags)
+        .bytes(&[0; 32]) // reserved
+        .bytes(&self.created.encode())
+        .bytes(&self.modified.encode())
+        .u16(0) // name script
+        .with_encoding(encoding)
+        .wstring(&self.name, Self::MAX_NAME_LEN)
+        .wstring(&self.comment, Self::MAX_COMMENT_LEN)
+        .finish()
     }
 }
 

@@ -7,6 +7,7 @@
 
 use num_enum::{FromPrimitive, IntoPrimitive};
 
+use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::HlPath;
@@ -47,18 +48,6 @@ impl FolderItemHeader {
     /// `is_folder(2)`, the fixed prefix of the body before `path`.
     const LEN: usize = 2;
 
-    /// Encode the full wire form: `size(2) | is_folder(2) | path`,
-    /// `size` covering everything after itself. Fails if the path does
-    /// not encode, or if `size` is over 65535.
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let w = VecWriter::new()
-            .with_encoding(encoding)
-            .len_prefixed_block("folder item", |w| {
-                w.u16(self.is_folder.into()).path(&self.path)
-            })?;
-        Ok(w.finish())
-    }
-
     /// Decode `is_folder(2) | path` from `body`, the bytes already read
     /// past the wire form's own leading `size` field.
     pub fn decode_body(body: &[u8], encoding: Encoding) -> Result<Self> {
@@ -68,6 +57,26 @@ impl FolderItemHeader {
         r.finish();
         let path = HlPath::decode(slice.rest(), encoding)?;
         Ok(Self { is_folder, path })
+    }
+}
+
+impl TryEncode for FolderItemHeader {
+    /// Append the full wire form: `size(2) | is_folder(2) | path`,
+    /// `size` covering everything after itself. Fails if the path does
+    /// not encode, or if `size` is over 65535.
+    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
+        let bytes = self.try_encode(encoding)?;
+        out.extend_from_slice(&bytes);
+        Ok(())
+    }
+
+    fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
+        let w = VecWriter::new()
+            .with_encoding(encoding)
+            .len_prefixed_block("folder item", |w| {
+                w.u16(self.is_folder.into()).path(&self.path)
+            })?;
+        Ok(w.finish())
     }
 }
 
@@ -84,7 +93,7 @@ mod tests {
             is_folder: true,
             path: HlPath::new(["Sub", "Deeper"]),
         };
-        let bytes = header.encode(encoding).unwrap();
+        let bytes = header.try_encode(encoding).unwrap();
         // `size` covers everything after itself.
         let size = u16::from_be_bytes([bytes[0], bytes[1]]) as usize;
         assert_eq!(bytes.len(), 2 + size);
@@ -99,7 +108,7 @@ mod tests {
             is_folder: false,
             path: HlPath::new(["a.txt"]),
         };
-        let bytes = header.encode(encoding).unwrap();
+        let bytes = header.try_encode(encoding).unwrap();
         let decoded = FolderItemHeader::decode_body(&bytes[2..], encoding).unwrap();
         assert_eq!(decoded, header);
     }
@@ -109,7 +118,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let body = VecWriter::new()
             .u16(2)
-            .bytes(&HlPath::new(["a.txt"]).encode(encoding).unwrap())
+            .bytes(&HlPath::new(["a.txt"]).try_encode(encoding).unwrap())
             .finish();
         let decoded = FolderItemHeader::decode_body(&body, encoding).unwrap();
         assert!(!decoded.is_folder);
@@ -122,7 +131,7 @@ mod tests {
             path: HlPath::new(vec!["x".repeat(255); 254]),
         };
         assert!(matches!(
-            header.encode(text_encoding::DEFAULT),
+            header.try_encode(text_encoding::DEFAULT),
             Err(ProtoError::TooLong {
                 what: "folder item",
                 len: 65536

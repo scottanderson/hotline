@@ -15,7 +15,7 @@ use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
 use hotline_proto::{
-    ClientHandshake, Field, Incoming, IncomingRequest, Opcode, Outgoing, ServerHandshake,
+    ClientHandshake, Encode, Field, Incoming, IncomingRequest, Opcode, Outgoing, ServerHandshake,
     Transaction,
 };
 use num_enum::{FromPrimitive, IntoPrimitive};
@@ -1075,8 +1075,8 @@ fn prints(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use hotline_codec::{Client, RequestSink};
-    use hotline_proto::Encode;
     use hotline_proto::OutgoingRequest;
+    use hotline_proto::TryEncode;
     use hotline_proto::text_encoding;
 
     use super::*;
@@ -2557,7 +2557,7 @@ mod tests {
         let fields = vec![Field::u16(FieldId::Vers, 190)];
         let login = Transaction::request(Opcode::Login, fields)
             .with_id(0)
-            .encode(text_encoding::DEFAULT)
+            .try_encode(text_encoding::DEFAULT)
             .unwrap();
         for _ in 0..3 {
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -2635,7 +2635,7 @@ mod tests {
         let (_server, mut client) = run_session(Arc::<SharedState>::default()).await;
 
         let reply = request(Opcode::Login, 9, vec![]).reply(vec![]);
-        let bytes = reply.encode(text_encoding::DEFAULT).unwrap();
+        let bytes = reply.try_encode(text_encoding::DEFAULT).unwrap();
         client.get_mut().write_all(&bytes).await.unwrap();
         client.send_request(unknown_login()).await.unwrap();
 

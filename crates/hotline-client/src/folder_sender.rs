@@ -2,6 +2,7 @@
 
 use std::io;
 
+use hotline_proto::TryEncode;
 use hotline_proto::htxf::{FLAT_FILE_HEADER_LEN, FolderAction, FolderItemHeader};
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types::ResumeData;
@@ -50,7 +51,9 @@ impl FolderSender {
                 other => return Err(unexpected(other)),
             }
         }
-        self.stream.write_all(&item.encode(self.encoding)?).await?;
+        self.stream
+            .write_all(&item.try_encode(self.encoding)?)
+            .await?;
         match self.read_action().await? {
             FolderAction::NextFile => {
                 self.action_due = false;

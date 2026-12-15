@@ -17,7 +17,7 @@ use hotline_proto::types::{
     FileNameWithInfo, HlDate, HlPath, NewsArticleListData, NewsArticleSummary,
     NewsCategoryListEntry, NewsFlavor,
 };
-use hotline_proto::{Field, FieldId, Opcode, OutgoingRequest, Transaction};
+use hotline_proto::{Encode, Field, FieldId, Opcode, OutgoingRequest, Transaction};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
 

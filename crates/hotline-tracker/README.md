@@ -12,7 +12,7 @@ This crate is unstable. Each 0.x minor release can break its API.
 ## Example
 
 ```rust
-use hotline_proto::text_encoding;
+use hotline_proto::{text_encoding, Encode};
 use hotline_tracker::{encode_client_request_v1, ServerBeacon};
 
 let encoding = text_encoding::DEFAULT;
