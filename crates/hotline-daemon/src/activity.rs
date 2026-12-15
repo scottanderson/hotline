@@ -180,11 +180,13 @@ impl ActivityLog for FileActivityLog {
 
 #[cfg(test)]
 mod tests {
+    use std::net::IpAddr;
+
     use super::*;
 
     fn entry(activity: Activity) -> ActivityEntry {
         ActivityEntry {
-            address: "10.0.0.1".parse().unwrap(),
+            address: IpAddr::from([10, 0, 0, 1]),
             login: "guest".into(),
             name: "Alice".into(),
             activity,
@@ -201,23 +203,23 @@ mod tests {
     }
 
     /// The header, then each line without its date column, which must parse.
-    fn lines(path: &Path) -> (String, Vec<String>) {
-        let text = std::fs::read_to_string(path).unwrap();
+    fn lines(path: &Path) -> anyhow::Result<(String, Vec<String>)> {
+        let text = std::fs::read_to_string(path)?;
         let mut lines = text.lines();
-        let header = lines.next().unwrap().to_string();
+        let header = lines.next().context("the file is empty")?.to_string();
         let rest = lines
             .map(|line| {
-                let (date, rest) = line.split_once('\t').unwrap();
-                chrono::NaiveDateTime::parse_from_str(date, "%Y-%m-%d %H:%M:%S").unwrap();
-                rest.to_string()
+                let (date, rest) = line.split_once('\t').context("no date column")?;
+                chrono::NaiveDateTime::parse_from_str(date, "%Y-%m-%d %H:%M:%S")?;
+                anyhow::Ok(rest.to_string())
             })
-            .collect();
-        (header, rest)
+            .collect::<anyhow::Result<_>>()?;
+        Ok((header, rest))
     }
 
     #[tokio::test]
-    async fn each_activity_writes_its_header_and_columns() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn each_activity_writes_its_header_and_columns() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = |name: &str| dir.path().join(name);
         let paths = LogPaths {
             downloads: Some(path("downloads.log")),
@@ -276,15 +278,16 @@ mod tests {
             ),
         ];
         for (file, header, rest) in expected {
-            let (actual_header, actual_rest) = lines(&path(file));
+            let (actual_header, actual_rest) = lines(&path(file))?;
             assert_eq!(actual_header, header, "{file}");
             assert_eq!(actual_rest, rest, "{file}");
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn control_characters_cannot_add_columns_or_lines() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn control_characters_cannot_add_columns_or_lines() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("connects.log");
         let paths = LogPaths {
             connects: Some(path.clone()),
@@ -294,13 +297,14 @@ mod tests {
         entry.name = "Al\tice\r\nfake".into();
         record_all(paths, [entry]).await;
 
-        let (_, rest) = lines(&path);
+        let (_, rest) = lines(&path)?;
         assert_eq!(rest, ["10.0.0.1\tguest\tAl ice  fake"]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_unset_path_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn an_unset_path_writes_nothing() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let paths = LogPaths {
             connects: Some(dir.path().join("connects.log")),
             ..LogPaths::default()
@@ -312,14 +316,16 @@ mod tests {
             })],
         )
         .await;
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 0);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn check_path_rejects_a_missing_directory() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn check_path_rejects_a_missing_directory() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("missing").join("connects.log");
         assert!(check_path(&path).await.is_err());
         assert!(check_path(&dir.path().join("connects.log")).await.is_ok());
+        Ok(())
     }
 }

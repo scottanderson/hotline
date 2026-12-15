@@ -78,51 +78,71 @@ impl BanProvider for FileBanProvider {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     fn addr() -> IpAddr {
-        "192.0.2.1".parse().unwrap()
+        IpAddr::from([192, 0, 2, 1])
     }
 
     #[tokio::test]
-    async fn ban_round_trips_and_survives_reopening() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn ban_round_trips_and_survives_reopening() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("bans.json");
         {
-            let provider = FileBanProvider::open(&path).await.unwrap();
+            let provider = FileBanProvider::open(&path).await?;
             assert_eq!(provider.is_banned(addr()).await, None);
-            provider.ban(BanRecord::new(addr(), None)).await.unwrap();
+            provider
+                .ban(BanRecord::new(addr(), None))
+                .await
+                .map_err(anyhow::Error::msg)?;
             assert!(provider.is_banned(addr()).await.is_some());
         }
 
-        let reopened = FileBanProvider::open(&path).await.unwrap();
+        let reopened = FileBanProvider::open(&path).await?;
         assert!(reopened.is_banned(addr()).await.is_some());
 
-        assert!(reopened.unban(addr()).await.unwrap().is_some());
+        assert!(
+            reopened
+                .unban(addr())
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_some()
+        );
         assert_eq!(reopened.is_banned(addr()).await, None);
-        assert_eq!(reopened.unban(addr()).await.unwrap(), None);
+        assert_eq!(
+            reopened.unban(addr()).await.map_err(anyhow::Error::msg)?,
+            None
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_malformed_file_reports_its_path_in_the_error() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn a_malformed_file_reports_its_path_in_the_error() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("bans.json");
-        tokio::fs::write(&path, b"not json").await.unwrap();
+        tokio::fs::write(&path, b"not json").await?;
 
-        let error = FileBanProvider::open(&path).await.err().unwrap();
+        let error = FileBanProvider::open(&path)
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert!(error.to_string().contains(&path.display().to_string()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_failed_write_leaves_the_cache_unchanged() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn a_failed_write_leaves_the_cache_unchanged() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("bans.json");
-        let provider = FileBanProvider::open(&path).await.unwrap();
+        let provider = FileBanProvider::open(&path).await?;
 
         // Put a directory where the ban file should be, so every write fails.
-        tokio::fs::create_dir(&path).await.unwrap();
+        tokio::fs::create_dir(&path).await?;
 
         assert!(provider.ban(BanRecord::new(addr(), None)).await.is_err());
         assert_eq!(provider.is_banned(addr()).await, None);
+        Ok(())
     }
 }

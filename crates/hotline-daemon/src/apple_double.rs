@@ -1515,18 +1515,21 @@ async fn read_at(file: &mut File, offset: u64, len: u64) -> io::Result<Vec<u8>> 
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
-    fn be32(bytes: &[u8], at: usize) -> u32 {
-        u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap())
+    fn be32(bytes: &[u8], at: usize) -> anyhow::Result<u32> {
+        let word = bytes[at..at + 4].try_into()?;
+        Ok(u32::from_be_bytes(word))
     }
 
     /// A directory with the item `a.txt`, and the item's path.
-    fn item() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
+    fn item() -> anyhow::Result<(tempfile::TempDir, PathBuf)> {
+        let dir = tempfile::tempdir()?;
         let item = dir.path().join("a.txt");
-        std::fs::write(&item, b"data").unwrap();
-        (dir, item)
+        std::fs::write(&item, b"data")?;
+        Ok((dir, item))
     }
 
     /// A sidecar as macOS writes it: the Finder info at 50 with `attrs`,
@@ -1581,55 +1584,60 @@ mod tests {
 
     /// The attributes of `file` as xnu reads them: two entries, the Finder
     /// info at 50, and the attribute header at 84.
-    fn xnu_attrs(file: &[u8]) -> Vec<(String, Vec<u8>)> {
+    fn xnu_attrs(file: &[u8]) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
         assert_eq!(u16::from_be_bytes([file[24], file[25]]), 2);
-        assert_eq!(be32(file, 26), FINDER_INFO_ID);
-        assert_eq!(be32(file, 30), 50);
-        assert_eq!(be32(file, 38), RESOURCE_FORK_ID);
-        assert_eq!(be32(file, 84), ATTR_MAGIC);
-        let total_size = be32(file, 92) as usize;
-        let data_start = be32(file, 96) as usize;
-        let data_end = data_start + be32(file, 100) as usize;
-        assert!(total_size <= 50 + be32(file, 34) as usize);
+        assert_eq!(be32(file, 26)?, FINDER_INFO_ID);
+        assert_eq!(be32(file, 30)?, 50);
+        assert_eq!(be32(file, 38)?, RESOURCE_FORK_ID);
+        assert_eq!(be32(file, 84)?, ATTR_MAGIC);
+        let total_size = be32(file, 92)? as usize;
+        let data_start = be32(file, 96)? as usize;
+        let data_end = data_start + be32(file, 100)? as usize;
+        assert!(total_size <= 50 + be32(file, 34)? as usize);
         assert!(data_end <= total_size);
-        assert_eq!(be32(file, 42), total_size as u32);
+        assert_eq!(be32(file, 42)?, total_size as u32);
         let count = u16::from_be_bytes([file[118], file[119]]);
         let mut at = 120;
         let mut attrs = Vec::new();
         for _ in 0..count {
-            let offset = be32(file, at) as usize;
-            let len = be32(file, at + 4) as usize;
+            let offset = be32(file, at)? as usize;
+            let len = be32(file, at + 4)? as usize;
             let name_len = usize::from(file[at + 10]);
             assert!(offset >= data_start && offset + len <= data_end);
-            let name = String::from_utf8(file[at + 11..at + 10 + name_len].to_vec()).unwrap();
+            let name = String::from_utf8(file[at + 11..at + 10 + name_len].to_vec())?;
             attrs.push((name, file[offset..offset + len].to_vec()));
             at += (11 + name_len).next_multiple_of(4);
         }
         assert!(at <= data_start);
-        attrs
+        Ok(attrs)
     }
 
     /// The resource fork of `file` by its entry table.
-    fn fork_bytes(file: &[u8]) -> &[u8] {
-        let offset = be32(file, 42) as usize;
-        &file[offset..offset + be32(file, 46) as usize]
+    fn fork_bytes(file: &[u8]) -> anyhow::Result<&[u8]> {
+        let offset = be32(file, 42)? as usize;
+        let len = be32(file, 46)? as usize;
+        Ok(&file[offset..offset + len])
     }
 
-    async fn fork_of(item: &Path) -> Vec<u8> {
+    async fn fork_of(item: &Path) -> anyhow::Result<Vec<u8>> {
         let mut fork = Vec::new();
-        let mut reader = open_resource_read(item, 0).await.unwrap();
-        reader.read_to_end(&mut fork).await.unwrap();
-        fork
+        let mut reader = open_resource_read(item, 0).await?;
+        reader.read_to_end(&mut fork).await?;
+        Ok(fork)
     }
 
-    fn claim(item: &Path) -> ForkClaim {
-        Arc::new(Sidecars::default()).claim(&path_of(item)).unwrap()
+    fn claim(item: &Path) -> anyhow::Result<ForkClaim> {
+        Arc::new(Sidecars::default())
+            .claim(&path_of(item))
+            .context("the sidecar is claimed")
     }
 
-    async fn write_fork(item: &Path, at: u64, bytes: &[u8]) {
-        let mut writer = open_resource_write(item, at, claim(item)).await.unwrap();
-        writer.write_all(bytes).await.unwrap();
-        writer.shutdown().await.unwrap();
+    async fn write_fork(item: &Path, at: u64, bytes: &[u8]) -> anyhow::Result<()> {
+        let mut writer = open_resource_write(item, at, claim(item)?).await?;
+        writer.write_all(bytes).await?;
+        writer.shutdown().await?;
+
+        Ok(())
     }
 
     fn text_info() -> FinderInfo {
@@ -1641,18 +1649,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_of_a_missing_or_empty_file_is_empty() {
-        let (_dir, item) = item();
-        assert_eq!(read(&item).await.unwrap(), Sidecar::default());
-        std::fs::write(path_of(&item), b"").unwrap();
-        assert_eq!(read(&item).await.unwrap(), Sidecar::default());
+    async fn read_of_a_missing_or_empty_file_is_empty() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        assert_eq!(read(&item).await?, Sidecar::default());
+        std::fs::write(path_of(&item), b"")?;
+        assert_eq!(read(&item).await?, Sidecar::default());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_new_sidecar_has_the_layout_that_xnu_creates() {
-        let (_dir, item) = item();
-        set_finder_info(&item, text_info()).await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+    async fn a_new_sidecar_has_the_layout_that_xnu_creates() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        set_finder_info(&item, text_info()).await?;
+        let file = std::fs::read(path_of(&item))?;
         assert_eq!(file.len(), 4096);
         assert_eq!(&file[8..24], b"Mac OS X        ");
         assert_eq!(
@@ -1663,84 +1672,87 @@ mod tests {
             ]
         );
         assert_eq!(&file[50..60], b"TEXTttxt\x01\x00");
-        assert_eq!(be32(&file, 92), 3810);
-        assert_eq!(be32(&file, 96), 120);
-        assert!(xnu_attrs(&file).is_empty());
+        assert_eq!(be32(&file, 92)?, 3810);
+        assert_eq!(be32(&file, 96)?, 120);
+        assert!(xnu_attrs(&file)?.is_empty());
         assert_eq!(&file[3810 + 16..3810 + 16 + 47], EMPTY_FORK_TAG);
         assert_eq!(&file[4094..], &[0xFF, 0xFF]);
 
-        let sidecar = read(&item).await.unwrap();
+        let sidecar = read(&item).await?;
         assert_eq!(sidecar.finder_info(), text_info());
         assert_eq!(sidecar.resource_fork_len(), 0);
         assert_eq!(sidecar.comment, None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_comment_is_an_attribute_with_a_property_list() {
-        let (_dir, item) = item();
-        set_comment(&item, "a note").await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+    async fn a_comment_is_an_attribute_with_a_property_list() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        set_comment(&item, "a note").await?;
+        let file = std::fs::read(path_of(&item))?;
         assert_eq!(
-            xnu_attrs(&file),
+            xnu_attrs(&file)?,
             [(COMMENT_NAME.to_owned(), bplist::encode_string("a note"))]
         );
-        assert_eq!(
-            read(&item).await.unwrap().comment.as_deref(),
-            Some("a note")
-        );
+        assert_eq!(read(&item).await?.comment.as_deref(), Some("a note"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn removing_the_last_attribute_removes_the_sidecar() {
-        let (_dir, item) = item();
-        set_comment(&item, "a note").await.unwrap();
-        set_finder_info(&item, text_info()).await.unwrap();
-        set_comment(&item, "").await.unwrap();
+    async fn removing_the_last_attribute_removes_the_sidecar() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        set_comment(&item, "a note").await?;
+        set_finder_info(&item, text_info()).await?;
+        set_comment(&item, "").await?;
         assert!(path_of(&item).exists());
-        assert_eq!(read(&item).await.unwrap().comment, None);
-        set_finder_info(&item, FinderInfo::default()).await.unwrap();
+        assert_eq!(read(&item).await?.comment, None);
+        set_finder_info(&item, FinderInfo::default()).await?;
         assert!(!path_of(&item).exists());
-        set_comment(&item, "").await.unwrap();
+        set_comment(&item, "").await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_remove_from_a_sidecar_with_no_attributes_removes_it() {
-        let (_dir, item) = item();
-        std::fs::write(path_of(&item), new_sidecar(0)).unwrap();
+    async fn a_remove_from_a_sidecar_with_no_attributes_removes_it() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        std::fs::write(path_of(&item), new_sidecar(0))?;
         let error = remove_attr(&item, AttrName::Other(COMMENT_NAME))
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert!(!path_of(&item).exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_finder_info_change_keeps_the_attributes_and_the_fork() {
-        let (_dir, item) = item();
+    async fn a_finder_info_change_keeps_the_attributes_and_the_fork() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[("com.apple.quarantine", b"q-data"), ("user.a", b"hello")];
-        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes")).unwrap();
+        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
         let info = FinderInfo {
             file_type: *b"APPL",
             ..text_info()
         };
-        set_finder_info(&item, info).await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+        set_finder_info(&item, info).await?;
+        let file = std::fs::read(path_of(&item))?;
         assert_eq!(&file[50..60], b"APPLttxt\x01\x00");
         let mut expected = macos_sidecar(attrs, b"rsrc-bytes");
         expected[50..60].copy_from_slice(b"APPLttxt\x01\x00");
         assert_eq!(file, expected);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_new_comment_follows_the_other_attributes() {
-        let (_dir, item) = item();
+    async fn a_new_comment_follows_the_other_attributes() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[("com.apple.quarantine", b"q-data"), ("user.a", b"hello")];
-        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes")).unwrap();
-        set_comment(&item, "a note").await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
+        set_comment(&item, "a note").await?;
+        let file = std::fs::read(path_of(&item))?;
         let list = bplist::encode_string("a note");
         assert_eq!(
-            xnu_attrs(&file),
+            xnu_attrs(&file)?,
             [
                 ("com.apple.quarantine".to_owned(), b"q-data".to_vec()),
                 ("user.a".to_owned(), b"hello".to_vec()),
@@ -1757,38 +1769,40 @@ mod tests {
         let pad = 152 + 11 + COMMENT_NAME.len() + 1;
         expected[pad..pad + 2].copy_from_slice(&file[pad..pad + 2]);
         assert_eq!(file, expected);
-        assert_eq!(fork_of(&item).await, b"rsrc-bytes");
+        assert_eq!(fork_of(&item).await?, b"rsrc-bytes");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_comment_of_the_same_length_changes_in_place() {
-        let (_dir, item) = item();
+    async fn a_comment_of_the_same_length_changes_in_place() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[
             (COMMENT_NAME, &bplist::encode_string("one")),
             ("user.a", b"hello"),
         ];
-        std::fs::write(path_of(&item), macos_sidecar(attrs, b"")).unwrap();
-        set_comment(&item, "two").await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+        std::fs::write(path_of(&item), macos_sidecar(attrs, b""))?;
+        set_comment(&item, "two").await?;
+        let file = std::fs::read(path_of(&item))?;
         assert_eq!(
-            xnu_attrs(&file)[0],
+            xnu_attrs(&file)?[0],
             (COMMENT_NAME.to_owned(), bplist::encode_string("two"))
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_comment_of_a_new_length_moves_to_the_end() {
-        let (_dir, item) = item();
+    async fn a_comment_of_a_new_length_moves_to_the_end() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[
             ("com.apple.quarantine", b"q-data"),
             (COMMENT_NAME, &bplist::encode_string("one")),
             ("user.a", b"hello"),
         ];
-        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes")).unwrap();
-        set_comment(&item, "a longer note").await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
+        set_comment(&item, "a longer note").await?;
+        let file = std::fs::read(path_of(&item))?;
         assert_eq!(
-            xnu_attrs(&file),
+            xnu_attrs(&file)?,
             [
                 ("com.apple.quarantine".to_owned(), b"q-data".to_vec()),
                 ("user.a".to_owned(), b"hello".to_vec()),
@@ -1798,75 +1812,77 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(fork_bytes(&file), b"rsrc-bytes");
+        assert_eq!(fork_bytes(&file)?, b"rsrc-bytes");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn removing_a_comment_keeps_the_attributes_around_it() {
-        let (_dir, item) = item();
+    async fn removing_a_comment_keeps_the_attributes_around_it() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[
             ("com.apple.quarantine", b"q-data"),
             (COMMENT_NAME, &bplist::encode_string("one")),
             ("user.a", b"hello"),
         ];
-        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes")).unwrap();
-        set_comment(&item, "").await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
+        set_comment(&item, "").await?;
+        let file = std::fs::read(path_of(&item))?;
         let rest: &[(&str, &[u8])] = &[("com.apple.quarantine", b"q-data"), ("user.a", b"hello")];
         assert_eq!(file, macos_sidecar(rest, b"rsrc-bytes"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_large_comment_grows_the_attributes_and_moves_the_fork() {
-        let (_dir, item) = item();
+    async fn a_large_comment_grows_the_attributes_and_moves_the_fork() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[("user.a", b"hello")];
-        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes")).unwrap();
+        std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
         let comment = "x".repeat(9000);
-        set_comment(&item, &comment).await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
+        set_comment(&item, &comment).await?;
+        let file = std::fs::read(path_of(&item))?;
         // The entry and value need 5,432 bytes more than are free: 8,192.
-        assert_eq!(be32(&file, 42), 3810 + 8192);
-        assert_eq!(be32(&file, 34), 3760 + 8192);
-        assert_eq!(xnu_attrs(&file).len(), 2);
-        assert_eq!(fork_bytes(&file), b"rsrc-bytes");
-        assert_eq!(read(&item).await.unwrap().comment, Some(comment));
+        assert_eq!(be32(&file, 42)?, 3810 + 8192);
+        assert_eq!(be32(&file, 34)?, 3760 + 8192);
+        assert_eq!(xnu_attrs(&file)?.len(), 2);
+        assert_eq!(fork_bytes(&file)?, b"rsrc-bytes");
+        assert_eq!(read(&item).await?.comment, Some(comment));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_written_resource_fork_takes_the_place_of_the_empty_one() {
-        let (_dir, item) = item();
-        set_comment(&item, "a note").await.unwrap();
+    async fn a_written_resource_fork_takes_the_place_of_the_empty_one() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        set_comment(&item, "a note").await?;
         let fork = vec![7u8; 300];
-        write_fork(&item, 0, &fork).await;
-        let file = std::fs::read(path_of(&item)).unwrap();
-        assert_eq!(be32(&file, 42), 3810);
-        assert_eq!(fork_bytes(&file), fork.as_slice());
-        assert_eq!(fork_of(&item).await, fork);
-        assert_eq!(
-            read(&item).await.unwrap().comment.as_deref(),
-            Some("a note")
-        );
+        write_fork(&item, 0, &fork).await?;
+        let file = std::fs::read(path_of(&item))?;
+        assert_eq!(be32(&file, 42)?, 3810);
+        assert_eq!(fork_bytes(&file)?, fork.as_slice());
+        assert_eq!(fork_of(&item).await?, fork);
+        assert_eq!(read(&item).await?.comment.as_deref(), Some("a note"));
 
-        write_fork(&item, 300, b"more").await;
-        assert_eq!(read(&item).await.unwrap().resource_fork_len(), 304);
-        write_fork(&item, 0, &[9; 290]).await;
-        assert_eq!(fork_of(&item).await, [9; 290]);
+        write_fork(&item, 300, b"more").await?;
+        assert_eq!(read(&item).await?.resource_fork_len(), 304);
+        write_fork(&item, 0, &[9; 290]).await?;
+        assert_eq!(fork_of(&item).await?, [9; 290]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_resource_fork_keeps_its_length_until_the_writer_closes() {
-        let (_dir, item) = item();
-        let mut writer = open_resource_write(&item, 0, claim(&item)).await.unwrap();
-        writer.write_all(&[1; 400]).await.unwrap();
-        writer.flush().await.unwrap();
-        assert_eq!(read(&item).await.unwrap().resource_fork_len(), 0);
-        writer.shutdown().await.unwrap();
-        assert_eq!(read(&item).await.unwrap().resource_fork_len(), 400);
+    async fn a_resource_fork_keeps_its_length_until_the_writer_closes() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        let mut writer = open_resource_write(&item, 0, claim(&item)?).await?;
+        writer.write_all(&[1; 400]).await?;
+        writer.flush().await?;
+        assert_eq!(read(&item).await?.resource_fork_len(), 0);
+        writer.shutdown().await?;
+        assert_eq!(read(&item).await?.resource_fork_len(), 400);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_old_layout_gets_room_for_the_attributes() {
-        let (_dir, item) = item();
+    async fn an_old_layout_gets_room_for_the_attributes() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let file = VecWriter::new()
             .u32(0x0005_1607)
             .u32(0x0002_0000)
@@ -1882,72 +1898,85 @@ mod tests {
             .pad_to(82)
             .bytes(&[5; 40])
             .finish();
-        std::fs::write(path_of(&item), &file).unwrap();
+        std::fs::write(path_of(&item), &file)?;
         // The first change sees only the bytes read before the layout grew.
-        let error = set_comment(&item, "a note").await.unwrap_err();
+        let error = set_comment(&item, "a note")
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::StorageFull);
-        set_comment(&item, "a note").await.unwrap();
-        let file = std::fs::read(path_of(&item)).unwrap();
-        assert_eq!(be32(&file, 42), 4096);
-        assert_eq!(fork_bytes(&file), [5; 40]);
+        set_comment(&item, "a note").await?;
+        let file = std::fs::read(path_of(&item))?;
+        assert_eq!(be32(&file, 42)?, 4096);
+        assert_eq!(fork_bytes(&file)?, [5; 40]);
         assert_eq!(&file[50..58], b"TEXTttxt");
-        assert_eq!(xnu_attrs(&file).len(), 1);
-        assert_eq!(
-            read(&item).await.unwrap().comment.as_deref(),
-            Some("a note")
-        );
+        assert_eq!(xnu_attrs(&file)?.len(), 1);
+        assert_eq!(read(&item).await?.comment.as_deref(), Some("a note"));
+        Ok(())
     }
 
     /// Check that `bytes` in a sidecar read as nothing, and that a change
     /// fails and leaves the file as it was.
-    async fn assert_not_valid(bytes: &[u8]) {
-        let (_dir, item) = item();
-        std::fs::write(path_of(&item), bytes).unwrap();
-        assert_eq!(read(&item).await.unwrap(), Sidecar::default());
-        let error = set_comment(&item, "a note").await.unwrap_err();
+    async fn assert_not_valid(bytes: &[u8]) -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        std::fs::write(path_of(&item), bytes)?;
+        assert_eq!(read(&item).await?, Sidecar::default());
+        let error = set_comment(&item, "a note")
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        let error = set_finder_info(&item, text_info()).await.unwrap_err();
+        let error = set_finder_info(&item, text_info())
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert_eq!(std::fs::read(path_of(&item)).unwrap(), bytes);
+        assert_eq!(std::fs::read(path_of(&item))?, bytes);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_file_that_is_not_appledouble_is_not_valid() {
-        assert_not_valid(&[b'x'; 200]).await;
+    async fn a_file_that_is_not_appledouble_is_not_valid() -> anyhow::Result<()> {
+        assert_not_valid(&[b'x'; 200]).await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_file_with_more_than_fifteen_entries_is_not_valid() {
+    async fn a_file_with_more_than_fifteen_entries_is_not_valid() -> anyhow::Result<()> {
         let mut file = macos_sidecar(&[], b"");
         file[24..26].copy_from_slice(&16u16.to_be_bytes());
-        assert_not_valid(&file).await;
+        assert_not_valid(&file).await?;
         file[24..26].copy_from_slice(&0u16.to_be_bytes());
-        assert_not_valid(&file).await;
+        assert_not_valid(&file).await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn entries_that_overlap_are_not_valid() {
+    async fn entries_that_overlap_are_not_valid() -> anyhow::Result<()> {
         let mut file = macos_sidecar(&[], b"0123456789");
         file[42..46].copy_from_slice(&3800u32.to_be_bytes());
-        assert_not_valid(&file).await;
+        assert_not_valid(&file).await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_entry_past_the_end_of_the_file_is_not_valid() {
+    async fn an_entry_past_the_end_of_the_file_is_not_valid() -> anyhow::Result<()> {
         let mut file = macos_sidecar(&[], b"0123456789");
         file[46..50].copy_from_slice(&11u32.to_be_bytes());
-        assert_not_valid(&file).await;
+        assert_not_valid(&file).await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_entry_in_the_table_is_not_valid() {
+    async fn an_entry_in_the_table_is_not_valid() -> anyhow::Result<()> {
         let mut file = macos_sidecar(&[], b"");
         file[30..34].copy_from_slice(&49u32.to_be_bytes());
-        assert_not_valid(&file).await;
+        assert_not_valid(&file).await?;
+        Ok(())
     }
 
     #[tokio::test]
-    async fn attributes_with_the_finder_info_away_from_50_are_not_valid() {
+    async fn attributes_with_the_finder_info_away_from_50_are_not_valid() -> anyhow::Result<()> {
         let file = VecWriter::new()
             .u32(0x0005_1607)
             .u32(0x0002_0000)
@@ -1965,7 +1994,8 @@ mod tests {
             .bytes(b"TEXTttxt")
             .pad_to(99)
             .finish();
-        assert_not_valid(&file).await;
+        assert_not_valid(&file).await?;
+        Ok(())
     }
 
     /// A sidecar in the order of RFC 1740: a comment entry, the Finder info
@@ -1992,23 +2022,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_finder_info_change_past_the_attribute_header_is_written() {
-        let (_dir, item) = item();
-        std::fs::write(path_of(&item), rfc_sidecar()).unwrap();
+    async fn a_finder_info_change_past_the_attribute_header_is_written() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
+        std::fs::write(path_of(&item), rfc_sidecar())?;
         let info = FinderInfo {
             file_type: *b"APPL",
             creator: *b"abcd",
             flags: 0,
         };
-        set_finder_info(&item, info).await.unwrap();
-        assert_eq!(read(&item).await.unwrap().finder_info(), info);
-        let file = std::fs::read(path_of(&item)).unwrap();
+        set_finder_info(&item, info).await?;
+        assert_eq!(read(&item).await?.finder_info(), info);
+        let file = std::fs::read(path_of(&item))?;
         assert_eq!(file[62..122], [b'c'; 60]);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_fork_before_another_entry_is_not_written() {
-        let (_dir, item) = item();
+    async fn a_fork_before_another_entry_is_not_written() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let file = VecWriter::new()
             .u32(0x0005_1607)
             .u32(0x0002_0000)
@@ -2023,20 +2054,21 @@ mod tests {
             .bytes(b"rsrcTEXTttxt")
             .pad_to(86)
             .finish();
-        std::fs::write(path_of(&item), &file).unwrap();
+        std::fs::write(path_of(&item), &file)?;
         for at in [0, 4] {
-            let error = open_resource_write(&item, at, claim(&item))
+            let error = open_resource_write(&item, at, claim(&item)?)
                 .await
                 .err()
-                .unwrap();
+                .context("the call succeeded")?;
             assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         }
-        assert_eq!(std::fs::read(path_of(&item)).unwrap(), file);
+        assert_eq!(std::fs::read(path_of(&item))?, file);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn attributes_do_not_grow_over_another_entry() {
-        let (_dir, item) = item();
+    async fn attributes_do_not_grow_over_another_entry() -> anyhow::Result<()> {
+        let (_dir, item) = item()?;
         let file = VecWriter::new()
             .u32(0x0005_1607)
             .u32(0x0002_0000)
@@ -2057,56 +2089,66 @@ mod tests {
             // A comment entry long enough to hold the new attribute entry.
             .pad_to(184)
             .finish();
-        std::fs::write(path_of(&item), &file).unwrap();
-        let error = set_comment(&item, "a note").await.unwrap_err();
+        std::fs::write(path_of(&item), &file)?;
+        let error = set_comment(&item, "a note")
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(std::fs::read(path_of(&item)).unwrap(), file);
+        assert_eq!(std::fs::read(path_of(&item))?, file);
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_change_sets_the_change_time_and_keeps_the_modify_time() {
+    async fn a_change_sets_the_change_time_and_keeps_the_modify_time() -> anyhow::Result<()> {
         use std::os::unix::fs::MetadataExt;
-        let (_dir, item) = item();
-        let before = std::fs::metadata(&item).unwrap();
+        let (_dir, item) = item()?;
+        let before = std::fs::metadata(&item)?;
         std::thread::sleep(std::time::Duration::from_millis(20));
-        set_comment(&item, "a note").await.unwrap();
-        let after = std::fs::metadata(&item).unwrap();
-        assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+        set_comment(&item, "a note").await?;
+        let after = std::fs::metadata(&item)?;
+        assert_eq!(after.modified()?, before.modified()?);
         assert!((after.ctime(), after.ctime_nsec()) > (before.ctime(), before.ctime_nsec()));
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_new_sidecar_gets_the_mode_and_owner_of_its_item() {
+    async fn a_new_sidecar_gets_the_mode_and_owner_of_its_item() -> anyhow::Result<()> {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let (_dir, item) = item();
-        std::fs::set_permissions(&item, std::fs::Permissions::from_mode(0o640)).unwrap();
-        set_comment(&item, "a note").await.unwrap();
-        let sidecar = std::fs::metadata(path_of(&item)).unwrap();
-        let item = std::fs::metadata(&item).unwrap();
+        let (_dir, item) = item()?;
+        std::fs::set_permissions(&item, std::fs::Permissions::from_mode(0o640))?;
+        set_comment(&item, "a note").await?;
+        let sidecar = std::fs::metadata(path_of(&item))?;
+        let item = std::fs::metadata(&item)?;
         assert_eq!(sidecar.permissions().mode() & 0o777, 0o640);
         assert_eq!((sidecar.uid(), sidecar.gid()), (item.uid(), item.gid()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_hard_linked_empty_sidecar_is_not_used() {
-        let (dir, item) = item();
-        std::fs::write(path_of(&item), b"").unwrap();
-        std::fs::hard_link(path_of(&item), dir.path().join("other")).unwrap();
-        let error = set_comment(&item, "a note").await.unwrap_err();
+    async fn a_hard_linked_empty_sidecar_is_not_used() -> anyhow::Result<()> {
+        let (dir, item) = item()?;
+        std::fs::write(path_of(&item), b"")?;
+        std::fs::hard_link(path_of(&item), dir.path().join("other"))?;
+        let error = set_comment(&item, "a note")
+            .await
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(std::fs::read(path_of(&item)).unwrap(), b"");
+        assert_eq!(std::fs::read(path_of(&item))?, b"");
+        Ok(())
     }
 
     /// `check_attrs` for `file`, a sidecar from [`macos_sidecar`].
-    fn attrs_of(file: &[u8]) -> Option<AttrHeader> {
+    fn attrs_of(file: &[u8]) -> anyhow::Result<Option<AttrHeader>> {
         let entry = Entry {
             id: FINDER_INFO_ID,
             offset: 50,
-            len: be32(file, 34),
+            len: be32(file, 34)?,
         };
-        check_attrs(file, file.len(), &entry)
+        Ok(check_attrs(file, file.len(), &entry))
     }
 
     fn two_attrs() -> Vec<u8> {
@@ -2117,39 +2159,45 @@ mod tests {
     }
 
     #[test]
-    fn attributes_from_macos_are_valid() {
+    fn attributes_from_macos_are_valid() -> anyhow::Result<()> {
         assert_eq!(
-            attrs_of(&two_attrs()).map(|header| header.num_attrs),
+            attrs_of(&two_attrs())?.map(|header| header.num_attrs),
             Some(2)
         );
+        Ok(())
     }
 
     #[test]
-    fn a_name_without_its_nul_is_not_valid() {
+    fn a_name_without_its_nul_is_not_valid() -> anyhow::Result<()> {
         let mut file = two_attrs();
         file[151] = b'x';
-        assert_eq!(attrs_of(&file), None);
+        assert_eq!(attrs_of(&file)?, None);
+        Ok(())
     }
 
     #[test]
-    fn attribute_data_past_the_data_length_is_not_valid() {
+    fn attribute_data_past_the_data_length_is_not_valid() -> anyhow::Result<()> {
         let mut file = two_attrs();
         file[156..160].copy_from_slice(&6u32.to_be_bytes());
-        assert_eq!(attrs_of(&file), None);
+        assert_eq!(attrs_of(&file)?, None);
+        Ok(())
     }
 
     #[test]
-    fn attributes_whose_lengths_do_not_add_to_the_data_length_are_not_valid() {
+    fn attributes_whose_lengths_do_not_add_to_the_data_length_are_not_valid() -> anyhow::Result<()>
+    {
         let mut file = two_attrs();
         file[156..160].copy_from_slice(&4u32.to_be_bytes());
-        assert_eq!(attrs_of(&file), None);
+        assert_eq!(attrs_of(&file)?, None);
+        Ok(())
     }
 
     #[test]
-    fn attribute_data_before_the_data_start_is_not_valid() {
+    fn attribute_data_before_the_data_start_is_not_valid() -> anyhow::Result<()> {
         let mut file = two_attrs();
         file[120..124].copy_from_slice(&171u32.to_be_bytes());
-        assert_eq!(attrs_of(&file), None);
+        assert_eq!(attrs_of(&file)?, None);
+        Ok(())
     }
 
     #[test]

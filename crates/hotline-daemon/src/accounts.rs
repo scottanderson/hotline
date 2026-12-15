@@ -435,6 +435,7 @@ fn is_safe_login(login: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::consts::Access;
     use hotline_proto::types::HlPath;
     use hotline_server::{AccessExtra, FileRequester};
@@ -451,210 +452,336 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn put_then_get_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
+    async fn put_then_get_round_trips() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
 
-        provider.put("alice".into(), alice()).await.unwrap();
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(provider.get("alice").await, Some(alice()));
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_new_directory_and_account_file_are_private() {
+    async fn a_new_directory_and_account_file_are_private() -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let accounts = dir.path().join("accounts");
-        let provider = FileAccountProvider::open(&accounts).await.unwrap();
-        provider.put("alice".into(), alice()).await.unwrap();
+        let provider = FileAccountProvider::open(&accounts).await?;
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
-        let mode = |path: PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(accounts.clone()), 0o700);
-        assert_eq!(mode(accounts.join("alice").join(ACCOUNT_FILE)), 0o600);
+        let mode = |path: PathBuf| -> anyhow::Result<u32> {
+            Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+        };
+        assert_eq!(mode(accounts.clone())?, 0o700);
+        assert_eq!(mode(accounts.join("alice").join(ACCOUNT_FILE))?, 0o600);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn accounts_survive_reopening_the_same_directory() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn accounts_survive_reopening_the_same_directory() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         {
-            let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-            provider.put("alice".into(), alice()).await.unwrap();
+            let provider = FileAccountProvider::open(dir.path()).await?;
+            provider
+                .put("alice".into(), alice())
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
 
-        let reopened = FileAccountProvider::open(dir.path()).await.unwrap();
+        let reopened = FileAccountProvider::open(dir.path()).await?;
 
         assert_eq!(reopened.get("alice").await, Some(alice()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_removes_the_file_and_reports_whether_it_existed() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn delete_removes_the_file_and_reports_whether_it_existed() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let provider = FileAccountProvider::open(dir.path())
-            .await
-            .unwrap()
+            .await?
             .with_deletion(AccountDeletion::Remove);
-        provider.put("alice".into(), alice()).await.unwrap();
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(provider.delete("alice").await, Ok(true));
         assert_eq!(provider.delete("alice").await, Ok(false));
         assert_eq!(provider.get("alice").await, None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn is_empty_until_an_account_is_put() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
+    async fn is_empty_until_an_account_is_put() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
         assert!(provider.is_empty().await);
 
-        provider.put("alice".into(), alice()).await.unwrap();
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert!(!provider.is_empty().await);
+        Ok(())
     }
 
     #[test]
-    fn random_password_is_16_hex_digits() {
-        let password = random_password().unwrap();
+    fn random_password_is_16_hex_digits() -> anyhow::Result<()> {
+        let password = random_password()?;
 
         assert_eq!(password.len(), 16);
         assert!(password.chars().all(|c| c.is_ascii_hexdigit()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_account_has_its_own_files_while_its_files_folder_exists() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        provider.put("alice".into(), alice()).await.unwrap();
-        assert!(provider.files("alice").await.unwrap().is_none());
+    async fn an_account_has_its_own_files_while_its_files_folder_exists() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
 
         let root = dir.path().join("alice").join(FILES_DIR);
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("own.txt"), "x").unwrap();
+        std::fs::create_dir_all(&root)?;
+        std::fs::write(root.join("own.txt"), "x")?;
         let requester = FileRequester { login: "alice" };
-        let files = provider.files("alice").await.unwrap().unwrap();
-        let listed = files.list(requester, &HlPath::default()).await.unwrap();
+        let files = provider
+            .files("alice")
+            .await
+            .map_err(anyhow::Error::msg)?
+            .context("the account does not exist")?;
+        let listed = files
+            .list(requester, &HlPath::default())
+            .await
+            .context("the folder does not exist")?;
         assert_eq!(listed.len(), 1);
         assert_eq!(&*listed[0].name, "own.txt");
 
-        std::fs::remove_dir_all(&root).unwrap();
-        assert!(provider.files("alice").await.unwrap().is_none());
+        std::fs::remove_dir_all(&root)?;
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_account_has_its_own_threaded_news_while_its_news_file_exists() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        assert!(provider.threaded_news("alice").await.unwrap().is_none());
+    async fn an_account_has_its_own_threaded_news_while_its_news_file_exists() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        assert!(
+            provider
+                .threaded_news("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
 
-        std::fs::create_dir(dir.path().join("alice")).unwrap();
-        std::fs::write(dir.path().join("alice").join(NEWS_FILE), "{}").unwrap();
+        std::fs::create_dir(dir.path().join("alice"))?;
+        std::fs::write(dir.path().join("alice").join(NEWS_FILE), "{}")?;
 
-        let news = provider.threaded_news("alice").await.unwrap().unwrap();
-        news.mkcategory(&[], "Own").await.unwrap();
-        let again = provider.threaded_news("alice").await.unwrap().unwrap();
-        assert_eq!(again.list_dir(&[]).await.unwrap().len(), 1);
+        let news = provider
+            .threaded_news("alice")
+            .await
+            .map_err(anyhow::Error::msg)?
+            .context("the account does not exist")?;
+        news.mkcategory(&[], "Own")
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let again = provider
+            .threaded_news("alice")
+            .await
+            .map_err(anyhow::Error::msg)?
+            .context("the account does not exist")?;
+        assert_eq!(
+            again
+                .list_dir(&[])
+                .await
+                .context("the folder does not exist")?
+                .len(),
+            1
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_account_whose_news_file_does_not_parse_gets_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        std::fs::create_dir(dir.path().join("alice")).unwrap();
-        std::fs::write(dir.path().join("alice").join(NEWS_FILE), "not json").unwrap();
+    async fn an_account_whose_news_file_does_not_parse_gets_an_error() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        std::fs::create_dir(dir.path().join("alice"))?;
+        std::fs::write(dir.path().join("alice").join(NEWS_FILE), "not json")?;
 
         assert!(provider.threaded_news("alice").await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_folder_called_news_json_gives_the_shared_news() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        std::fs::create_dir_all(dir.path().join("alice").join(NEWS_FILE)).unwrap();
+    async fn a_folder_called_news_json_gives_the_shared_news() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        std::fs::create_dir_all(dir.path().join("alice").join(NEWS_FILE))?;
 
-        assert!(provider.threaded_news("alice").await.unwrap().is_none());
+        assert!(
+            provider
+                .threaded_news("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_file_called_files_gives_the_shared_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        std::fs::create_dir(dir.path().join("alice")).unwrap();
-        std::fs::write(dir.path().join("alice").join(FILES_DIR), "x").unwrap();
+    async fn a_file_called_files_gives_the_shared_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        std::fs::create_dir(dir.path().join("alice"))?;
+        std::fs::write(dir.path().join("alice").join(FILES_DIR), "x")?;
 
-        assert!(provider.files("alice").await.unwrap().is_none());
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rename_moves_the_account_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        provider.put("alice".into(), alice()).await.unwrap();
-        std::fs::create_dir(dir.path().join("alice").join(FILES_DIR)).unwrap();
-        assert!(provider.files("alice").await.unwrap().is_some());
+    async fn rename_moves_the_account_folder() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
+        std::fs::create_dir(dir.path().join("alice").join(FILES_DIR))?;
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_some()
+        );
 
         provider
             .rename("alice", "bob".into(), alice())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(provider.get("alice").await, None);
         assert_eq!(provider.get("bob").await, Some(alice()));
         assert!(!dir.path().join("alice").exists());
         assert!(dir.path().join("bob").join(ACCOUNT_FILE).is_file());
-        assert!(provider.files("alice").await.unwrap().is_none());
-        assert!(provider.files("bob").await.unwrap().is_some());
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
+        assert!(
+            provider
+                .files("bob")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_some()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rename_moves_an_open_files_store_with_the_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        provider.put("alice".into(), alice()).await.unwrap();
-        std::fs::create_dir(dir.path().join("alice").join(FILES_DIR)).unwrap();
-        let files = provider.files("alice").await.unwrap().unwrap();
+    async fn rename_moves_an_open_files_store_with_the_folder() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
+        std::fs::create_dir(dir.path().join("alice").join(FILES_DIR))?;
+        let files = provider
+            .files("alice")
+            .await
+            .map_err(anyhow::Error::msg)?
+            .context("the account does not exist")?;
         let requester = FileRequester { login: "alice" };
         let root = HlPath::default();
-        let mut writer = files.create_write(requester, &root, "a.txt").await.unwrap();
-        writer.write_all(b"he").await.unwrap();
+        let mut writer = files.create_write(requester, &root, "a.txt").await?;
+        writer.write_all(b"he").await?;
 
         provider
             .rename("alice", "bob".into(), alice())
             .await
-            .unwrap();
+            .map_err(anyhow::Error::msg)?;
 
-        writer.write_all(b"llo").await.unwrap();
-        writer.shutdown().await.unwrap();
-        files
-            .finish_upload(requester, &root, "a.txt")
-            .await
-            .unwrap();
+        writer.write_all(b"llo").await?;
+        writer.shutdown().await?;
+        files.finish_upload(requester, &root, "a.txt").await?;
         let moved = dir.path().join("bob").join(FILES_DIR).join("a.txt");
-        assert_eq!(std::fs::read(moved).unwrap(), b"hello");
-        let bob = provider.files("bob").await.unwrap().unwrap();
+        assert_eq!(std::fs::read(moved)?, b"hello");
+        let bob = provider
+            .files("bob")
+            .await
+            .map_err(anyhow::Error::msg)?
+            .context("the account does not exist")?;
         assert!(Arc::ptr_eq(&files, &bob));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rename_that_changes_only_the_case_keeps_the_account() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        provider.put("bob".into(), alice()).await.unwrap();
+    async fn rename_that_changes_only_the_case_keeps_the_account() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        provider
+            .put("bob".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
-        provider.rename("bob", "Bob".into(), alice()).await.unwrap();
+        provider
+            .rename("bob", "Bob".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
 
         assert_eq!(provider.get("bob").await, None);
         assert_eq!(provider.get("Bob").await, Some(alice()));
-        let reopened = FileAccountProvider::open(dir.path()).await.unwrap();
+        let reopened = FileAccountProvider::open(dir.path()).await?;
         assert_eq!(reopened.get("Bob").await, Some(alice()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rename_onto_a_folder_with_files_fails_and_keeps_the_account() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        provider.put("alice".into(), alice()).await.unwrap();
-        std::fs::create_dir_all(dir.path().join("bob").join(FILES_DIR)).unwrap();
+    async fn rename_onto_a_folder_with_files_fails_and_keeps_the_account() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
+        std::fs::create_dir_all(dir.path().join("bob").join(FILES_DIR))?;
 
         assert!(
             provider
@@ -667,37 +794,56 @@ mod tests {
         assert_eq!(provider.get("bob").await, None);
         assert!(dir.path().join("alice").join(ACCOUNT_FILE).is_file());
         assert!(!dir.path().join("bob").join(ACCOUNT_FILE).exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_removes_the_account_folder() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn delete_removes_the_account_folder() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let provider = FileAccountProvider::open(dir.path())
-            .await
-            .unwrap()
+            .await?
             .with_deletion(AccountDeletion::Remove);
-        provider.put("alice".into(), alice()).await.unwrap();
+        provider
+            .put("alice".into(), alice())
+            .await
+            .map_err(anyhow::Error::msg)?;
         let root = dir.path().join("alice").join(FILES_DIR);
-        std::fs::create_dir(&root).unwrap();
-        std::fs::write(root.join("own.txt"), "x").unwrap();
-        assert!(provider.files("alice").await.unwrap().is_some());
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("own.txt"), "x")?;
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_some()
+        );
 
         assert_eq!(provider.delete("alice").await, Ok(true));
 
         assert!(!dir.path().join("alice").exists());
-        assert!(provider.files("alice").await.unwrap().is_none());
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_none()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_moves_the_account_folder_to_the_trash_under_a_free_name() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn delete_moves_the_account_folder_to_the_trash_under_a_free_name() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
         let trash = dir.path().join("trash");
         let provider = FileAccountProvider::open(dir.path().join("accounts"))
-            .await
-            .unwrap()
+            .await?
             .with_deletion(AccountDeletion::Trash(trash.clone()));
         for _ in 0..3 {
-            provider.put("alice".into(), alice()).await.unwrap();
+            provider
+                .put("alice".into(), alice())
+                .await
+                .map_err(anyhow::Error::msg)?;
             assert_eq!(provider.delete("alice").await, Ok(true));
         }
 
@@ -707,29 +853,36 @@ mod tests {
         for name in ["alice", "alice1", "alice2"] {
             assert!(trash.join(name).join(ACCOUNT_FILE).is_file());
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_that_cannot_remove_the_account_file_keeps_the_folder() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn delete_that_cannot_remove_the_account_file_keeps_the_folder() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let provider = FileAccountProvider::open(dir.path())
-            .await
-            .unwrap()
+            .await?
             .with_deletion(AccountDeletion::Remove);
-        std::fs::create_dir_all(dir.path().join("alice").join(ACCOUNT_FILE)).unwrap();
-        std::fs::create_dir(dir.path().join("alice").join(FILES_DIR)).unwrap();
+        std::fs::create_dir_all(dir.path().join("alice").join(ACCOUNT_FILE))?;
+        std::fs::create_dir(dir.path().join("alice").join(FILES_DIR))?;
 
         assert!(provider.delete("alice").await.is_err());
 
         assert!(dir.path().join("alice").join(FILES_DIR).is_dir());
-        assert!(provider.files("alice").await.unwrap().is_some());
+        assert!(
+            provider
+                .files("alice")
+                .await
+                .map_err(anyhow::Error::msg)?
+                .is_some()
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_new_login_whose_folder_exists_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
-        std::fs::create_dir(dir.path().join("alice")).unwrap();
+    async fn a_new_login_whose_folder_exists_is_refused() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
+        std::fs::create_dir(dir.path().join("alice"))?;
 
         assert_eq!(
             provider.put("alice".into(), alice()).await,
@@ -741,24 +894,27 @@ mod tests {
 
         assert_eq!(provider.get("alice").await, None);
         assert!(!dir.path().join("alice").join(ACCOUNT_FILE).exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_login_with_a_path_separator_is_rejected() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
+    async fn a_login_with_a_path_separator_is_rejected() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = FileAccountProvider::open(dir.path()).await?;
 
         assert!(provider.put("../escape".into(), alice()).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_skips_a_folder_without_an_account_file() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("alice").join(FILES_DIR)).unwrap();
-        std::fs::write(dir.path().join("bob"), "x").unwrap();
+    async fn open_skips_a_folder_without_an_account_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("alice").join(FILES_DIR))?;
+        std::fs::write(dir.path().join("bob"), "x")?;
 
-        let provider = FileAccountProvider::open(dir.path()).await.unwrap();
+        let provider = FileAccountProvider::open(dir.path()).await?;
 
         assert!(provider.is_empty().await);
+        Ok(())
     }
 }

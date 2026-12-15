@@ -155,9 +155,10 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_name_is_refused() {
-        let error = check("").unwrap_err();
+    fn an_empty_name_is_refused() -> anyhow::Result<()> {
+        let error = check("").err().context("the call succeeded")?;
         assert!(error.to_string().contains("non-empty --name"), "{error}");
+        Ok(())
     }
 
     /// A `password@host` target splits at the last `@`, so an `@` inside
@@ -170,36 +171,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_tracker_id_is_created_once_and_then_reused() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn a_tracker_id_is_created_once_and_then_reused() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("tracker-id");
 
-        let first = load_pass_id(&path).await.unwrap();
-        let second = load_pass_id(&path).await.unwrap();
+        let first = load_pass_id(&path).await?;
+        let second = load_pass_id(&path).await?;
 
         assert_ne!(first, 0);
         assert_eq!(first, second);
+        Ok(())
     }
 
     /// A saved `0` gets a random ID.
     #[tokio::test]
-    async fn a_saved_zero_tracker_id_is_replaced() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn a_saved_zero_tracker_id_is_replaced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("tracker-id");
-        tokio::fs::write(&path, "0\n").await.unwrap();
+        tokio::fs::write(&path, "0\n").await?;
 
-        let pass_id = load_pass_id(&path).await.unwrap();
+        let pass_id = load_pass_id(&path).await?;
 
         assert_ne!(pass_id, 0);
-        assert_eq!(load_pass_id(&path).await.unwrap(), pass_id);
+        assert_eq!(load_pass_id(&path).await?, pass_id);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_unreadable_tracker_id_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn an_unreadable_tracker_id_is_an_error() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("tracker-id");
-        tokio::fs::write(&path, "not a number").await.unwrap();
+        tokio::fs::write(&path, "not a number").await?;
 
         assert!(load_pass_id(&path).await.is_err());
+        Ok(())
     }
 }

@@ -264,6 +264,7 @@ fn read_hlnz(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::text_encoding;
     use hotline_proto::wire::{VecWriter, Writer};
 
@@ -281,21 +282,21 @@ mod tests {
     }
 
     #[test]
-    fn import_openline_news_maps_folders_and_hlnz_files() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("Bundle")).unwrap();
-        std::fs::write(dir.path().join("Bundle/General"), empty_category()).unwrap();
-        std::fs::write(dir.path().join("Top"), empty_category()).unwrap();
-        std::fs::write(dir.path().join(".hidden"), empty_category()).unwrap();
-        std::fs::write(dir.path().join("notes.txt"), "text").unwrap();
-        std::fs::write(dir.path().join("Broken"), HLNZ_MAGIC).unwrap();
-        std::fs::write(dir.path().join("x"), "").unwrap();
+    fn import_openline_news_maps_folders_and_hlnz_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir(dir.path().join("Bundle"))?;
+        std::fs::write(dir.path().join("Bundle/General"), empty_category())?;
+        std::fs::write(dir.path().join("Top"), empty_category())?;
+        std::fs::write(dir.path().join(".hidden"), empty_category())?;
+        std::fs::write(dir.path().join("notes.txt"), "text")?;
+        std::fs::write(dir.path().join("Broken"), HLNZ_MAGIC)?;
+        std::fs::write(dir.path().join("x"), "")?;
         #[cfg(unix)]
-        std::os::unix::fs::symlink("missing", dir.path().join("Dangling")).unwrap();
+        std::os::unix::fs::symlink("missing", dir.path().join("Dangling"))?;
 
-        let tree = import_openline_news(dir.path(), text_encoding::DEFAULT).unwrap();
+        let tree = import_openline_news(dir.path(), text_encoding::DEFAULT)?;
 
-        let mut top = tree.list_dir(&[]).unwrap();
+        let mut top = tree.list_dir(&[]).context("the folder does not exist")?;
         top.sort_by(|a, b| a.0.cmp(&b.0));
         let names: Vec<_> = top.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["Bundle", "Top"]);
@@ -303,70 +304,83 @@ mod tests {
             tree.item_kind(&["Bundle".into(), "General".into()]),
             Some(NewsItemKind::Category)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn flat_news_persists_as_plain_text() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn flat_news_persists_as_plain_text() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let flat_path = dir.path().join("news.txt");
-        let provider = FileFlatNewsProvider::open(&flat_path).await.unwrap();
+        let provider = FileFlatNewsProvider::open(&flat_path).await?;
 
         provider.post("hello world").await;
 
-        assert_eq!(
-            tokio::fs::read_to_string(&flat_path).await.unwrap(),
-            "hello world"
-        );
+        assert_eq!(tokio::fs::read_to_string(&flat_path).await?, "hello world");
         assert_eq!(provider.load().await.as_ref(), "hello world");
+        Ok(())
     }
 
     /// A `\n` in a post body survives a restart.
     #[tokio::test]
-    async fn flat_news_round_trips_byte_for_byte() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn flat_news_round_trips_byte_for_byte() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let flat_path = dir.path().join("news.txt");
-        let provider = FileFlatNewsProvider::open(&flat_path).await.unwrap();
+        let provider = FileFlatNewsProvider::open(&flat_path).await?;
 
         let entry = "From Alice\r\rline one\nline two\r\r";
         provider.post(entry).await;
 
-        let on_disk = tokio::fs::read(&flat_path).await.unwrap();
+        let on_disk = tokio::fs::read(&flat_path).await?;
         assert_eq!(on_disk, entry.as_bytes());
 
-        let reopened = FileFlatNewsProvider::open(&flat_path).await.unwrap();
+        let reopened = FileFlatNewsProvider::open(&flat_path).await?;
         assert_eq!(reopened.load().await.as_ref(), entry);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn flat_and_tree_news_survive_reopening_the_same_files() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn flat_and_tree_news_survive_reopening_the_same_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let flat_path = dir.path().join("news.txt");
         let tree_path = dir.path().join("news.json");
         {
-            let flat = FileFlatNewsProvider::open(&flat_path).await.unwrap();
+            let flat = FileFlatNewsProvider::open(&flat_path).await?;
             flat.post("hello").await;
-            let tree = FileThreadedNewsProvider::open(&tree_path).await.unwrap();
-            tree.mkdir(&[], "General").await.unwrap();
+            let tree = FileThreadedNewsProvider::open(&tree_path).await?;
+            tree.mkdir(&[], "General")
+                .await
+                .map_err(anyhow::Error::msg)?;
         }
 
-        let reopened_flat = FileFlatNewsProvider::open(&flat_path).await.unwrap();
-        let reopened_tree = FileThreadedNewsProvider::open(&tree_path).await.unwrap();
+        let reopened_flat = FileFlatNewsProvider::open(&flat_path).await?;
+        let reopened_tree = FileThreadedNewsProvider::open(&tree_path).await?;
 
         assert_eq!(reopened_flat.load().await.as_ref(), "hello");
-        assert_eq!(reopened_tree.list_dir(&[]).await.unwrap().len(), 1);
+        assert_eq!(
+            reopened_tree
+                .list_dir(&[])
+                .await
+                .context("the folder does not exist")?
+                .len(),
+            1
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn opening_missing_files_starts_empty() {
-        let dir = tempfile::tempdir().unwrap();
-        let flat = FileFlatNewsProvider::open(dir.path().join("missing.txt"))
-            .await
-            .unwrap();
-        let tree = FileThreadedNewsProvider::open(dir.path().join("missing.json"))
-            .await
-            .unwrap();
+    async fn opening_missing_files_starts_empty() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let flat = FileFlatNewsProvider::open(dir.path().join("missing.txt")).await?;
+        let tree = FileThreadedNewsProvider::open(dir.path().join("missing.json")).await?;
 
         assert_eq!(flat.load().await.as_ref(), "");
-        assert_eq!(tree.list_dir(&[]).await.unwrap().len(), 0);
+        assert_eq!(
+            tree.list_dir(&[])
+                .await
+                .context("the folder does not exist")?
+                .len(),
+            0
+        );
+        Ok(())
     }
 }

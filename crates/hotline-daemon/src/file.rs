@@ -492,6 +492,8 @@ impl FileProvider for DiskFileProvider {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     fn requester() -> FileRequester<'static> {
@@ -500,9 +502,9 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn free_space_reads_the_disk_and_is_none_for_a_bad_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn free_space_reads_the_disk_and_is_none_for_a_bad_path() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         assert!(
             provider
@@ -516,24 +518,20 @@ mod tests {
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn times_reads_the_modify_time() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn times_reads_the_modify_time() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         let times = provider
             .times(requester(), &HlPath::default(), "a.txt")
             .await;
 
-        let modified = std::fs::metadata(dir.path().join("a.txt"))
-            .unwrap()
-            .modified()
-            .unwrap();
+        let modified = std::fs::metadata(dir.path().join("a.txt"))?.modified()?;
         assert_eq!(times.modified, Some(modified));
         assert_eq!(
             provider
@@ -541,27 +539,22 @@ mod tests {
                 .await,
             ItemTimes::default()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn lists_files_and_folders_in_the_root() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
-        tokio::fs::create_dir(dir.path().join("sub")).await.unwrap();
-        tokio::fs::create_dir(dir.path().join("sub").join("inner"))
-            .await
-            .unwrap();
-        tokio::fs::write(dir.path().join("sub").join("b.txt"), b"")
-            .await
-            .unwrap();
+    async fn lists_files_and_folders_in_the_root() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
+        tokio::fs::create_dir(dir.path().join("sub")).await?;
+        tokio::fs::create_dir(dir.path().join("sub").join("inner")).await?;
+        tokio::fs::write(dir.path().join("sub").join("b.txt"), b"").await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let mut entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         entries.sort_by(|a, b| a.name.cmp(&b.name));
 
         assert_eq!(entries.len(), 2);
@@ -570,21 +563,21 @@ mod tests {
         assert_eq!(&*entries[1].name, "sub");
         assert_eq!(&entries[1].file_type, b"fldr");
         assert_eq!(entries[1].size, 2);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn sidecars_are_hidden_and_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
-        tokio::fs::write(dir.path().join("._a.txt"), b"sidecar")
-            .await
-            .unwrap();
+    async fn sidecars_are_hidden_and_refused() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
+        tokio::fs::write(dir.path().join("._a.txt"), b"sidecar").await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let root = HlPath::default();
-        let entries = provider.list(requester(), &root).await.unwrap();
+        let entries = provider
+            .list(requester(), &root)
+            .await
+            .context("the folder does not exist")?;
         let names: Vec<_> = entries.iter().map(|e| &*e.name).collect();
         assert_eq!(names, ["a.txt"]);
         assert!(!provider.exists(requester(), &root, "._a.txt").await);
@@ -606,34 +599,52 @@ mod tests {
                 .await
                 .is_none()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn stored_name_maps_a_sidecar_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        assert_eq!(provider.stored_name("._a.txt").unwrap(), "-_a.txt");
-        assert_eq!(provider.stored_name("._").unwrap(), "-_");
-        assert_eq!(provider.stored_name("a._b").unwrap(), "a._b");
+    async fn stored_name_maps_a_sidecar_name() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        assert_eq!(
+            provider
+                .stored_name("._a.txt")
+                .map_err(anyhow::Error::msg)?,
+            "-_a.txt"
+        );
+        assert_eq!(
+            provider.stored_name("._").map_err(anyhow::Error::msg)?,
+            "-_"
+        );
+        assert_eq!(
+            provider.stored_name("a._b").map_err(anyhow::Error::msg)?,
+            "a._b"
+        );
         let provider = provider.with_fork_store(ForkStoreKind::NoStore.store());
-        let validated = validate_file_name("._a.txt").unwrap();
-        assert_eq!(provider.stored_name("._a.txt").unwrap(), validated);
+        let validated = validate_file_name("._a.txt").map_err(anyhow::Error::msg)?;
+        assert_eq!(
+            provider
+                .stored_name("._a.txt")
+                .map_err(anyhow::Error::msg)?,
+            validated
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn without_a_fork_store_a_sidecar_name_is_a_file() {
+    async fn without_a_fork_store_a_sidecar_name_is_a_file() -> anyhow::Result<()> {
         use tokio::io::AsyncWriteExt;
 
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("._a.txt"), b"x")
-            .await
-            .unwrap();
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("._a.txt"), b"x").await?;
         let provider = DiskFileProvider::open(dir.path())
-            .await
-            .unwrap()
+            .await?
             .with_fork_store(ForkStoreKind::NoStore.store());
         let root = HlPath::default();
-        let entries = provider.list(requester(), &root).await.unwrap();
+        let entries = provider
+            .list(requester(), &root)
+            .await
+            .context("the folder does not exist")?;
         let names: Vec<_> = entries.iter().map(|e| &*e.name).collect();
         assert_eq!(names, ["._a.txt"]);
         assert!(
@@ -643,38 +654,33 @@ mod tests {
                 .is_err()
         );
 
-        provider
-            .create_write(requester(), &root, "b.txt")
-            .await
-            .unwrap();
+        provider.create_write(requester(), &root, "b.txt").await?;
         let mut writer = provider
             .open_resource_write(requester(), &root, "b.txt", 0)
-            .await
-            .unwrap();
-        writer.write_all(b"rsrc").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"rsrc").await?;
+        writer.shutdown().await?;
         let partial = partial_upload_name("b.txt");
         let size = provider
             .resource_fork_size(requester(), &root, &partial)
             .await;
         assert_eq!(size, 0);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn walk_lists_a_nested_folder_before_its_contents() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn walk_lists_a_nested_folder_before_its_contents() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let top = dir.path().join("Top");
-        tokio::fs::create_dir_all(top.join("A")).await.unwrap();
-        tokio::fs::write(top.join("A").join("inner.txt"), b"x")
-            .await
-            .unwrap();
-        tokio::fs::write(top.join("b.txt"), b"bb").await.unwrap();
+        tokio::fs::create_dir_all(top.join("A")).await?;
+        tokio::fs::write(top.join("A").join("inner.txt"), b"x").await?;
+        tokio::fs::write(top.join("b.txt"), b"bb").await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         let summary: Vec<_> = items
             .iter()
             .map(|i| (i.path.components.join("/"), i.is_folder, i.size))
@@ -687,42 +693,42 @@ mod tests {
                 ("b.txt".to_string(), false, 2),
             ]
         );
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn walk_skips_an_alias_of_an_ancestor() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn walk_skips_an_alias_of_an_ancestor() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let top = dir.path().join("Top");
-        tokio::fs::create_dir(&top).await.unwrap();
-        tokio::fs::symlink(&top, top.join("loop")).await.unwrap();
+        tokio::fs::create_dir(&top).await?;
+        tokio::fs::symlink(&top, top.join("loop")).await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert!(items.is_empty());
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn walk_enters_a_symlinked_folder_outside_the_walk() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn walk_enters_a_symlinked_folder_outside_the_walk() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let top = dir.path().join("Top");
         let other = dir.path().join("Other");
-        tokio::fs::create_dir(&top).await.unwrap();
-        tokio::fs::create_dir(&other).await.unwrap();
-        tokio::fs::write(other.join("inner.txt"), b"x")
-            .await
-            .unwrap();
-        tokio::fs::symlink(&other, top.join("alias")).await.unwrap();
+        tokio::fs::create_dir(&top).await?;
+        tokio::fs::create_dir(&other).await?;
+        tokio::fs::write(other.join("inner.txt"), b"x").await?;
+        tokio::fs::symlink(&other, top.join("alias")).await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         let summary: Vec<_> = items
             .iter()
             .map(|i| (i.path.components.join("/"), i.is_folder))
@@ -734,121 +740,113 @@ mod tests {
                 ("alias/inner.txt".to_string(), false),
             ]
         );
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn walk_skips_an_alias_of_a_file_it_already_has() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn walk_skips_an_alias_of_a_file_it_already_has() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let top = dir.path().join("Top");
-        tokio::fs::create_dir(&top).await.unwrap();
-        tokio::fs::write(top.join("a.txt"), b"x").await.unwrap();
-        tokio::fs::symlink(top.join("a.txt"), top.join("b.txt"))
-            .await
-            .unwrap();
+        tokio::fs::create_dir(&top).await?;
+        tokio::fs::write(top.join("a.txt"), b"x").await?;
+        tokio::fs::symlink(top.join("a.txt"), top.join("b.txt")).await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         let names: Vec<_> = items.iter().map(|i| i.path.components.join("/")).collect();
         assert_eq!(names, ["a.txt"]);
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn list_counts_only_the_entries_it_would_show_in_a_folder() {
+    async fn list_counts_only_the_entries_it_would_show_in_a_folder() -> anyhow::Result<()> {
         use std::os::unix::ffi::OsStrExt;
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let folder = dir.path().join("Top");
-        tokio::fs::create_dir(&folder).await.unwrap();
-        tokio::fs::write(folder.join("a.txt"), b"x").await.unwrap();
+        tokio::fs::create_dir(&folder).await?;
+        tokio::fs::write(folder.join("a.txt"), b"x").await?;
         let raw = std::ffi::OsStr::from_bytes(b"\xff.txt");
-        tokio::fs::write(folder.join(raw), b"x").await.unwrap();
-        tokio::fs::write(folder.join("._a.txt"), b"x")
-            .await
-            .unwrap();
+        tokio::fs::write(folder.join(raw), b"x").await?;
+        tokio::fs::write(folder.join("._a.txt"), b"x").await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
-        let top = entries.iter().find(|e| &*e.name == "Top").unwrap();
+            .context("the folder does not exist")?;
+        let top = entries
+            .iter()
+            .find(|e| &*e.name == "Top")
+            .context("no Top entry")?;
         assert_eq!(top.size, 1);
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn list_shows_a_symlinked_folder_as_a_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::create_dir(dir.path().join("real"))
-            .await
-            .unwrap();
-        tokio::fs::symlink(dir.path().join("real"), dir.path().join("alias"))
-            .await
-            .unwrap();
-        tokio::fs::symlink(dir.path().join("gone"), dir.path().join("broken"))
-            .await
-            .unwrap();
+    async fn list_shows_a_symlinked_folder_as_a_folder() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::create_dir(dir.path().join("real")).await?;
+        tokio::fs::symlink(dir.path().join("real"), dir.path().join("alias")).await?;
+        tokio::fs::symlink(dir.path().join("gone"), dir.path().join("broken")).await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         let kinds: Vec<_> = entries.iter().map(|e| (&*e.name, e.is_folder())).collect();
         assert_eq!(kinds, [("alias", true), ("broken", false), ("real", true)]);
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn delete_of_a_symlinked_folder_keeps_its_target() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::create_dir(dir.path().join("real"))
-            .await
-            .unwrap();
-        tokio::fs::write(dir.path().join("real").join("keep.txt"), b"x")
-            .await
-            .unwrap();
-        tokio::fs::symlink(dir.path().join("real"), dir.path().join("alias"))
-            .await
-            .unwrap();
+    async fn delete_of_a_symlinked_folder_keeps_its_target() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::create_dir(dir.path().join("real")).await?;
+        tokio::fs::write(dir.path().join("real").join("keep.txt"), b"x").await?;
+        tokio::fs::symlink(dir.path().join("real"), dir.path().join("alias")).await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         provider
             .delete(requester(), &HlPath::default(), "alias", true)
-            .await
-            .unwrap();
+            .await?;
         assert!(!dir.path().join("alias").exists());
         assert!(dir.path().join("real").join("keep.txt").exists());
+        Ok(())
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn walk_reports_a_symlinked_files_target_size() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn walk_reports_a_symlinked_files_target_size() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let top = dir.path().join("Top");
-        tokio::fs::create_dir(&top).await.unwrap();
+        tokio::fs::create_dir(&top).await?;
         let target = dir.path().join("a-file-with-a-long-name.txt");
-        tokio::fs::write(&target, b"hi").await.unwrap();
-        tokio::fs::symlink(&target, top.join("link")).await.unwrap();
+        tokio::fs::write(&target, b"hi").await?;
+        tokio::fs::symlink(&target, top.join("link")).await?;
 
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let items = provider
             .walk(requester(), &HlPath::default(), "Top")
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].size, 2);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn rejects_traversal_out_of_the_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn rejects_traversal_out_of_the_root() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         assert!(provider.resolve_file(&HlPath::new([".."]), "etc").is_none());
         assert!(provider.resolve_file(&HlPath::default(), "..").is_none());
@@ -858,25 +856,24 @@ mod tests {
                 .resolve_file(&HlPath::default(), "ok.txt")
                 .is_some()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn download_and_upload_round_trip() {
+    async fn download_and_upload_round_trip() -> anyhow::Result<()> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         let mut writer = provider
             .create_write(requester(), &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
-        writer.write_all(b"hello").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"hello").await?;
+        writer.shutdown().await?;
         provider
             .finish_upload(requester(), &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
+            .await?;
 
         assert!(
             provider
@@ -892,32 +889,28 @@ mod tests {
 
         let mut reader = provider
             .open_read(requester(), &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
+            .await?;
         let mut buf = Vec::new();
-        reader.read_to_end(&mut buf).await.unwrap();
+        reader.read_to_end(&mut buf).await?;
         assert_eq!(buf, b"hello");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn an_uploaded_resource_fork_follows_the_file() {
+    async fn an_uploaded_resource_fork_follows_the_file() -> anyhow::Result<()> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let root = HlPath::default();
-        let mut writer = provider
-            .create_write(requester(), &root, "a.txt")
-            .await
-            .unwrap();
-        writer.write_all(b"hello").await.unwrap();
-        writer.shutdown().await.unwrap();
+        let mut writer = provider.create_write(requester(), &root, "a.txt").await?;
+        writer.write_all(b"hello").await?;
+        writer.shutdown().await?;
         let mut writer = provider
             .open_resource_write(requester(), &root, "a.txt", 0)
-            .await
-            .unwrap();
-        writer.write_all(b"rsrc").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"rsrc").await?;
+        writer.shutdown().await?;
         let partial = partial_upload_name("a.txt");
         assert_eq!(
             provider
@@ -925,10 +918,7 @@ mod tests {
                 .await,
             4
         );
-        provider
-            .finish_upload(requester(), &root, "a.txt")
-            .await
-            .unwrap();
+        provider.finish_upload(requester(), &root, "a.txt").await?;
 
         assert_eq!(
             provider
@@ -938,101 +928,98 @@ mod tests {
         );
         let mut reader = provider
             .open_resource_read(requester(), &root, "a.txt", 0)
-            .await
-            .unwrap();
+            .await?;
         let mut fork = Vec::new();
-        reader.read_to_end(&mut fork).await.unwrap();
+        reader.read_to_end(&mut fork).await?;
         assert_eq!(fork, b"rsrc");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn list_and_info_count_the_resource_fork_in_the_size() {
+    async fn list_and_info_count_the_resource_fork_in_the_size() -> anyhow::Result<()> {
         use tokio::io::AsyncWriteExt;
 
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hello")
-            .await
-            .unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hello").await?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let root = HlPath::default();
         let mut writer = provider
             .fork_store
             .open_resource_write(&dir.path().join("a.txt"), 0)
-            .await
-            .unwrap();
-        writer.write_all(b"rsrc").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"rsrc").await?;
+        writer.shutdown().await?;
 
-        let entries = provider.list(requester(), &root).await.unwrap();
+        let entries = provider
+            .list(requester(), &root)
+            .await
+            .context("the folder does not exist")?;
         assert_eq!(entries[0].size, 9);
-        let info = provider.info(requester(), &root, "a.txt").await.unwrap();
+        let info = provider
+            .info(requester(), &root, "a.txt")
+            .await
+            .context("the file does not exist")?;
         assert_eq!(info.size, 9);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_sidecar_change_waits_for_the_resource_fork_writer() {
+    async fn a_sidecar_change_waits_for_the_resource_fork_writer() -> anyhow::Result<()> {
         use tokio::io::AsyncWriteExt;
 
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let root = HlPath::default();
-        provider
-            .create_write(requester(), &root, "a.txt")
-            .await
-            .unwrap();
+        provider.create_write(requester(), &root, "a.txt").await?;
         let partial = partial_upload_name("a.txt");
         let mut writer = provider
             .open_resource_write(requester(), &root, "a.txt", 0)
-            .await
-            .unwrap();
-        writer.write_all(b"rsrc").await.unwrap();
+            .await?;
+        writer.write_all(b"rsrc").await?;
 
         let busy = provider
             .set_comment(requester(), &root, &partial, "a note")
             .await
-            .unwrap_err();
+            .err()
+            .context("the call succeeded")?;
         assert_eq!(busy.kind(), io::ErrorKind::ResourceBusy);
         let second = provider
             .open_resource_write(requester(), &root, "a.txt", 0)
             .await;
-        assert_eq!(second.err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(
+            second.err().context("the call succeeded")?.kind(),
+            io::ErrorKind::ResourceBusy
+        );
 
-        writer.shutdown().await.unwrap();
+        writer.shutdown().await?;
         drop(writer);
         provider
             .set_comment(requester(), &root, &partial, "a note")
-            .await
-            .unwrap();
+            .await?;
         assert_eq!(
             provider
                 .resource_fork_size(requester(), &root, &partial)
                 .await,
             4
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn create_write_drops_a_stale_resource_fork() {
+    async fn create_write_drops_a_stale_resource_fork() -> anyhow::Result<()> {
         use tokio::io::AsyncWriteExt;
 
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let root = HlPath::default();
-        provider
-            .create_write(requester(), &root, "a.txt")
-            .await
-            .unwrap();
+        provider.create_write(requester(), &root, "a.txt").await?;
         let mut writer = provider
             .open_resource_write(requester(), &root, "a.txt", 0)
-            .await
-            .unwrap();
-        writer.write_all(b"rsrc").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"rsrc").await?;
+        writer.shutdown().await?;
 
-        provider
-            .create_write(requester(), &root, "a.txt")
-            .await
-            .unwrap();
+        provider.create_write(requester(), &root, "a.txt").await?;
         let partial = partial_upload_name("a.txt");
         assert_eq!(
             provider
@@ -1040,28 +1027,27 @@ mod tests {
                 .await,
             0
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_write_resume_appends_to_an_existing_file() {
+    async fn open_write_resume_appends_to_an_existing_file() -> anyhow::Result<()> {
         use tokio::io::AsyncWriteExt;
 
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         let mut writer = provider
             .create_write(requester(), &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
-        writer.write_all(b"hello ").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"hello ").await?;
+        writer.shutdown().await?;
 
         let mut resumed = provider
             .open_write_resume(requester(), &HlPath::default(), "a.txt", 6)
-            .await
-            .unwrap();
-        resumed.write_all(b"world").await.unwrap();
-        resumed.shutdown().await.unwrap();
+            .await?;
+        resumed.write_all(b"world").await?;
+        resumed.shutdown().await?;
 
         assert_eq!(
             provider
@@ -1069,28 +1055,28 @@ mod tests {
                 .await,
             Some(11)
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_write_resume_truncates_bytes_written_past_the_resume_offset() {
+    async fn open_write_resume_truncates_bytes_written_past_the_resume_offset() -> anyhow::Result<()>
+    {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         let mut writer = provider
             .create_write(requester(), &HlPath::default(), "a.txt")
-            .await
-            .unwrap();
-        writer.write_all(b"hello world").await.unwrap();
-        writer.shutdown().await.unwrap();
+            .await?;
+        writer.write_all(b"hello world").await?;
+        writer.shutdown().await?;
 
         let mut resumed = provider
             .open_write_resume(requester(), &HlPath::default(), "a.txt", 6)
-            .await
-            .unwrap();
-        resumed.write_all(b"there").await.unwrap();
-        resumed.shutdown().await.unwrap();
+            .await?;
+        resumed.write_all(b"there").await?;
+        resumed.shutdown().await?;
 
         assert_eq!(
             provider
@@ -1100,17 +1086,17 @@ mod tests {
         );
         let mut reader = provider
             .open_read(requester(), &HlPath::default(), "a.txt.hpf")
-            .await
-            .unwrap();
+            .await?;
         let mut buf = Vec::new();
-        reader.read_to_end(&mut buf).await.unwrap();
+        reader.read_to_end(&mut buf).await?;
         assert_eq!(buf, b"hello there");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_write_resume_errors_when_the_file_does_not_exist() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn open_write_resume_errors_when_the_file_does_not_exist() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         assert!(
             provider
@@ -1118,16 +1104,15 @@ mod tests {
                 .await
                 .is_err()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_comment_round_trips_and_survives_reopening() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
+    async fn set_comment_round_trips_and_survives_reopening() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
         {
-            let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+            let provider = DiskFileProvider::open(dir.path()).await?;
             assert_eq!(
                 provider
                     .comment(requester(), &HlPath::default(), "a.txt")
@@ -1136,8 +1121,7 @@ mod tests {
             );
             provider
                 .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-                .await
-                .unwrap();
+                .await?;
             assert_eq!(
                 provider
                     .comment(requester(), &HlPath::default(), "a.txt")
@@ -1146,7 +1130,7 @@ mod tests {
             );
         }
 
-        let reopened = DiskFileProvider::open(dir.path()).await.unwrap();
+        let reopened = DiskFileProvider::open(dir.path()).await?;
         assert_eq!(
             reopened
                 .comment(requester(), &HlPath::default(), "a.txt")
@@ -1156,32 +1140,28 @@ mod tests {
 
         reopened
             .set_comment(requester(), &HlPath::default(), "a.txt", "")
-            .await
-            .unwrap();
+            .await?;
         assert_eq!(
             reopened
                 .comment(requester(), &HlPath::default(), "a.txt")
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn renaming_a_file_carries_its_comment_to_the_new_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
+    async fn renaming_a_file_carries_its_comment_to_the_new_name() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .rename(requester(), &HlPath::default(), "a.txt", "b.txt")
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -1195,22 +1175,18 @@ mod tests {
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn moving_a_file_carries_its_comment_to_the_new_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::create_dir(dir.path().join("Dest"))
-            .await
-            .unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
+    async fn moving_a_file_carries_its_comment_to_the_new_directory() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::create_dir(dir.path().join("Dest")).await?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .r#move(
@@ -1219,8 +1195,7 @@ mod tests {
                 "a.txt",
                 &HlPath::new(["Dest"]),
             )
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -1228,22 +1203,18 @@ mod tests {
                 .await,
             Some("a note".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn renaming_a_folder_carries_its_own_and_its_contents_comments() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::create_dir(dir.path().join("Vacation"))
-            .await
-            .unwrap();
-        tokio::fs::write(dir.path().join("Vacation/photo.png"), b"img")
-            .await
-            .unwrap();
+    async fn renaming_a_folder_carries_its_own_and_its_contents_comments() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::create_dir(dir.path().join("Vacation")).await?;
+        tokio::fs::write(dir.path().join("Vacation/photo.png"), b"img").await?;
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
-            .await
-            .unwrap();
+            .await?;
         provider
             .set_comment(
                 requester(),
@@ -1251,13 +1222,11 @@ mod tests {
                 "photo.png",
                 "a photo note",
             )
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .rename(requester(), &HlPath::default(), "Vacation", "Trip")
-            .await
-            .unwrap();
+            .await?;
 
         assert_eq!(
             provider
@@ -1271,22 +1240,18 @@ mod tests {
                 .await,
             Some("a photo note".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn deleting_a_folder_drops_its_own_and_its_contents_comments() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::create_dir(dir.path().join("Vacation"))
-            .await
-            .unwrap();
-        tokio::fs::write(dir.path().join("Vacation/photo.png"), b"img")
-            .await
-            .unwrap();
+    async fn deleting_a_folder_drops_its_own_and_its_contents_comments() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::create_dir(dir.path().join("Vacation")).await?;
+        tokio::fs::write(dir.path().join("Vacation/photo.png"), b"img").await?;
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
-            .await
-            .unwrap();
+            .await?;
         provider
             .set_comment(
                 requester(),
@@ -1294,19 +1259,16 @@ mod tests {
                 "photo.png",
                 "a photo note",
             )
-            .await
-            .unwrap();
+            .await?;
 
         provider
             .delete(requester(), &HlPath::default(), "Vacation", true)
-            .await
-            .unwrap();
+            .await?;
         provider
             .mkdir(requester(), &HlPath::default(), "Vacation")
-            .await
-            .unwrap();
+            .await?;
 
-        let reopened = DiskFileProvider::open(dir.path()).await.unwrap();
+        let reopened = DiskFileProvider::open(dir.path()).await?;
         assert_eq!(
             reopened
                 .comment(requester(), &HlPath::default(), "Vacation")
@@ -1319,19 +1281,17 @@ mod tests {
                 .await,
             None
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_failed_delete_keeps_the_comment() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::create_dir(dir.path().join("Vacation"))
-            .await
-            .unwrap();
+    async fn a_failed_delete_keeps_the_comment() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::create_dir(dir.path().join("Vacation")).await?;
         provider
             .set_comment(requester(), &HlPath::default(), "Vacation", "a folder note")
-            .await
-            .unwrap();
+            .await?;
 
         assert!(
             provider
@@ -1346,15 +1306,14 @@ mod tests {
                 .await,
             Some("a folder note".to_string())
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_finder_info_sets_the_listed_type() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
+    async fn set_finder_info_sets_the_listed_type() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
         let root = HlPath::default();
         let info = FinderInfo {
             file_type: *b"APPL",
@@ -1363,10 +1322,12 @@ mod tests {
         };
         provider
             .set_finder_info(requester(), &root, "a.txt", info)
-            .await
-            .unwrap();
+            .await?;
 
-        let entries = provider.list(requester(), &root).await.unwrap();
+        let entries = provider
+            .list(requester(), &root)
+            .await
+            .context("the folder does not exist")?;
         assert_eq!(&entries[0].file_type, b"APPL");
         assert_eq!(&entries[0].creator, b"aust");
         let stored = provider.finder_info(requester(), &root, "a.txt").await;
@@ -1378,77 +1339,80 @@ mod tests {
         };
         provider
             .set_finder_info(requester(), &root, "a.txt", zero_type)
+            .await?;
+        let info = provider
+            .info(requester(), &root, "a.txt")
             .await
-            .unwrap();
-        let info = provider.info(requester(), &root, "a.txt").await.unwrap();
+            .context("the file does not exist")?;
         assert_eq!(&info.file_type, b"TEXT");
         assert_eq!(&info.creator, b"ttxt");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn clearing_the_only_comment_removes_the_sidecar() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
+    async fn clearing_the_only_comment_removes_the_sidecar() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
         let root = HlPath::default();
         provider
             .set_comment(requester(), &root, "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
         assert!(dir.path().join("._a.txt").is_file());
 
         provider
             .set_comment(requester(), &root, "a.txt", "")
-            .await
-            .unwrap();
+            .await?;
         assert!(!dir.path().join("._a.txt").exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn set_comment_on_a_missing_item_is_not_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn set_comment_on_a_missing_item_is_not_found() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
         let result = provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
             .await;
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            result.err().context("the call succeeded")?.kind(),
+            io::ErrorKind::NotFound
+        );
         assert!(!dir.path().join("._a.txt").exists());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_comment_sidecar_never_appears_in_a_directory_listing() {
-        let dir = tempfile::tempdir().unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
-        tokio::fs::write(dir.path().join("a.txt"), b"hi")
-            .await
-            .unwrap();
+    async fn a_comment_sidecar_never_appears_in_a_directory_listing() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
         provider
             .set_comment(requester(), &HlPath::default(), "a.txt", "a note")
-            .await
-            .unwrap();
+            .await?;
 
         let entries = provider
             .list(requester(), &HlPath::default())
             .await
-            .unwrap();
+            .context("the folder does not exist")?;
         assert_eq!(entries.len(), 1);
         assert_eq!(&*entries[0].name, "a.txt");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_dot_name_resolves_to_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::write(dir.path().join("keep.txt"), b"hi")
-            .await
-            .unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn a_dot_name_resolves_to_nothing() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("keep.txt"), b"hi").await?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         let result = provider
             .delete(requester(), &HlPath::default(), ".", true)
             .await;
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            result.err().context("the call succeeded")?.kind(),
+            io::ErrorKind::InvalidInput
+        );
         assert!(dir.path().join("keep.txt").is_file());
         assert!(
             provider
@@ -1456,15 +1420,14 @@ mod tests {
                 .await
                 .is_none()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn delete_trusts_the_passed_is_dir_instead_of_restatting() {
-        let dir = tempfile::tempdir().unwrap();
-        tokio::fs::create_dir(dir.path().join("actually_a_folder"))
-            .await
-            .unwrap();
-        let provider = DiskFileProvider::open(dir.path()).await.unwrap();
+    async fn delete_trusts_the_passed_is_dir_instead_of_restatting() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        tokio::fs::create_dir(dir.path().join("actually_a_folder")).await?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
 
         // Authorized as a file (is_dir = false); must not fall back to
         // deleting the real directory on disk.
@@ -1473,5 +1436,6 @@ mod tests {
             .await;
         assert!(result.is_err());
         assert!(dir.path().join("actually_a_folder").is_dir());
+        Ok(())
     }
 }

@@ -69,49 +69,51 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn reports_the_image_format_from_its_extension() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn reports_the_image_format_from_its_extension() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("banner.gif");
-        tokio::fs::write(&path, b"GIF89a...").await.unwrap();
+        tokio::fs::write(&path, b"GIF89a...").await?;
 
-        let provider = FileBannerProvider::open(&path).await.unwrap();
+        let provider = FileBannerProvider::open(&path).await?;
         assert_eq!(
             provider.kind().await,
             Some(BannerKind::Image { format: *b"GIFf" })
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn serves_the_files_bytes_and_size() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn serves_the_files_bytes_and_size() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("banner.jpg");
-        tokio::fs::write(&path, b"hello banner").await.unwrap();
+        tokio::fs::write(&path, b"hello banner").await?;
 
-        let provider = FileBannerProvider::open(&path).await.unwrap();
-        assert_eq!(provider.size().await.unwrap(), 12);
+        let provider = FileBannerProvider::open(&path).await?;
+        assert_eq!(provider.size().await?, 12);
 
-        let mut reader = provider.open_read().await.unwrap();
+        let mut reader = provider.open_read().await?;
         let mut bytes = Vec::new();
-        tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut bytes)
-            .await
-            .unwrap();
+        tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut bytes).await?;
         assert_eq!(bytes, b"hello banner");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_fails_for_a_missing_file() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn open_fails_for_a_missing_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("missing.jpg");
 
         assert!(FileBannerProvider::open(&path).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn open_fails_for_an_unrecognized_extension() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn open_fails_for_an_unrecognized_extension() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("banner.webp");
-        tokio::fs::write(&path, b"...").await.unwrap();
+        tokio::fs::write(&path, b"...").await?;
 
         assert!(FileBannerProvider::open(&path).await.is_err());
+        Ok(())
     }
 }

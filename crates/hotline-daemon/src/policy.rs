@@ -91,6 +91,7 @@ const fn or_default<'a>(text: &'a str, default: &'a str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use std::io;
+    use std::net::SocketAddr;
     use std::time::Instant;
 
     use hotline_server::AccessExtra;
@@ -107,7 +108,7 @@ mod tests {
             client_version,
             access: Access::empty(),
             access_extra: AccessExtra::default(),
-            remote_addr: "192.0.2.1:5500".parse().unwrap(),
+            remote_addr: SocketAddr::from(([192, 0, 2, 1], 5500)),
             connected_at: Instant::now(),
             last_active: Instant::now(),
             refuses_pm: false,
