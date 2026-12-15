@@ -94,11 +94,12 @@ mod tests {
     use crate::wire::VecWriter;
 
     #[test]
-    fn path_round_trips() {
+    fn path_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::new(["Games", "Emulators"]);
-        let bytes = path.try_encode(encoding).unwrap();
-        assert_eq!(HlPath::decode(&bytes, encoding).unwrap(), path);
+        let bytes = path.try_encode(encoding)?;
+        assert_eq!(HlPath::decode(&bytes, encoding)?, path);
+        Ok(())
     }
 
     #[test]
@@ -112,24 +113,23 @@ mod tests {
     }
 
     #[test]
-    fn empty_path_round_trips() {
+    fn empty_path_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::default();
-        assert_eq!(
-            HlPath::decode(&path.try_encode(encoding).unwrap(), encoding).unwrap(),
-            path
-        );
+        assert_eq!(HlPath::decode(&path.try_encode(encoding)?, encoding)?, path);
+        Ok(())
     }
 
     #[test]
-    fn path_encode_cuts_a_component_to_255_bytes() {
+    fn path_encode_cuts_a_component_to_255_bytes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let path = HlPath::new(["x".repeat(256)]);
-        let bytes = path.try_encode(encoding).unwrap();
+        let bytes = path.try_encode(encoding)?;
         assert_eq!(
-            HlPath::decode(&bytes, encoding).unwrap(),
+            HlPath::decode(&bytes, encoding)?,
             HlPath::new(["x".repeat(255)])
         );
+        Ok(())
     }
 
     #[test]

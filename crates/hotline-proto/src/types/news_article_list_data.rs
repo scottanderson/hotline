@@ -53,7 +53,7 @@ mod tests {
     use crate::types::{HlDate, NewsFlavor};
 
     #[test]
-    fn a_listing_round_trips() {
+    fn a_listing_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let article = |id, parent_id| NewsArticleSummary {
             id,
@@ -74,18 +74,17 @@ mod tests {
         let listing = NewsArticleListData {
             articles: vec![article(1, 0), article(2, 1)],
         };
-        let buf = listing.try_encode(encoding).unwrap();
-        assert_eq!(
-            NewsArticleListData::decode(&buf, encoding).unwrap(),
-            listing
-        );
+        let buf = listing.try_encode(encoding)?;
+        assert_eq!(NewsArticleListData::decode(&buf, encoding)?, listing);
+        Ok(())
     }
 
     #[test]
-    fn a_count_past_the_data_is_an_error() {
+    fn a_count_past_the_data_is_an_error() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
-        let mut buf = NewsArticleListData::default().try_encode(encoding).unwrap();
+        let mut buf = NewsArticleListData::default().try_encode(encoding)?;
         buf[7] = 1;
         assert!(NewsArticleListData::decode(&buf, encoding).is_err());
+        Ok(())
     }
 }

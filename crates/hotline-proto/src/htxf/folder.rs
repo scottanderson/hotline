@@ -81,41 +81,44 @@ mod tests {
     use crate::wire::VecWriter;
 
     #[test]
-    fn folder_item_header_round_trips() {
+    fn folder_item_header_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let header = FolderItemHeader {
             is_folder: true,
             path: HlPath::new(["Sub", "Deeper"]),
         };
-        let bytes = header.try_encode(encoding).unwrap();
+        let bytes = header.try_encode(encoding)?;
         // `size` covers everything after itself.
         let size = u16::from_be_bytes([bytes[0], bytes[1]]) as usize;
         assert_eq!(bytes.len(), 2 + size);
-        let decoded = FolderItemHeader::decode_body(&bytes[2..], encoding).unwrap();
+        let decoded = FolderItemHeader::decode_body(&bytes[2..], encoding)?;
         assert_eq!(decoded, header);
+        Ok(())
     }
 
     #[test]
-    fn folder_item_header_round_trips_a_file() {
+    fn folder_item_header_round_trips_a_file() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let header = FolderItemHeader {
             is_folder: false,
             path: HlPath::new(["a.txt"]),
         };
-        let bytes = header.try_encode(encoding).unwrap();
-        let decoded = FolderItemHeader::decode_body(&bytes[2..], encoding).unwrap();
+        let bytes = header.try_encode(encoding)?;
+        let decoded = FolderItemHeader::decode_body(&bytes[2..], encoding)?;
         assert_eq!(decoded, header);
+        Ok(())
     }
 
     #[test]
-    fn folder_item_header_treats_an_even_flag_as_a_file() {
+    fn folder_item_header_treats_an_even_flag_as_a_file() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let body = VecWriter::new()
             .u16(2)
-            .bytes(&HlPath::new(["a.txt"]).try_encode(encoding).unwrap())
+            .bytes(&HlPath::new(["a.txt"]).try_encode(encoding)?)
             .finish();
-        let decoded = FolderItemHeader::decode_body(&body, encoding).unwrap();
+        let decoded = FolderItemHeader::decode_body(&body, encoding)?;
         assert!(!decoded.is_folder);
+        Ok(())
     }
 
     #[test]

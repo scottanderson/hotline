@@ -51,15 +51,16 @@ mod tests {
     use crate::htxf::{FLAT_FILE_PREFIX_LEN, INFO_DATA_LEN, empty_info, flat_file_header};
 
     #[test]
-    fn fork_header_round_trips_through_flat_file_header() {
+    fn fork_header_round_trips_through_flat_file_header() -> anyhow::Result<()> {
         let header = flat_file_header(&empty_info(), 42);
-        let info = ForkHeader::decode(&header[FLAT_FILE_PREFIX_LEN..]).unwrap();
+        let info = ForkHeader::decode(&header[FLAT_FILE_PREFIX_LEN..])?;
         assert_eq!(&info.fork_type, b"INFO");
         assert_eq!(info.data_size, INFO_DATA_LEN as u32);
 
         let data_fork_offset = FLAT_FILE_PREFIX_LEN + ForkHeader::LEN + INFO_DATA_LEN;
-        let data = ForkHeader::decode(&header[data_fork_offset..]).unwrap();
+        let data = ForkHeader::decode(&header[data_fork_offset..])?;
         assert_eq!(&data.fork_type, b"DATA");
         assert_eq!(data.data_size, 42);
+        Ok(())
     }
 }

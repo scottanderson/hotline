@@ -82,9 +82,10 @@ mod tests {
     }
 
     #[test]
-    fn client_handshake_round_trips() {
+    fn client_handshake_round_trips() -> anyhow::Result<()> {
         let handshake = ClientHandshake::default();
         let bytes = handshake.encode();
-        assert_eq!(ClientHandshake::decode(&bytes).unwrap(), handshake);
+        assert_eq!(ClientHandshake::decode(&bytes)?, handshake);
+        Ok(())
     }
 }

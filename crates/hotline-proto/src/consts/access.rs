@@ -182,19 +182,22 @@ impl Default for Access {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     /// Whatever `/access` displays, it must also accept back.
     #[test]
-    fn every_flag_but_broadcast_round_trips_through_its_console_name() {
+    fn every_flag_but_broadcast_round_trips_through_its_console_name() -> anyhow::Result<()> {
         for (_, flag) in Access::all().iter_names() {
             if flag == Access::BROADCAST {
                 assert_eq!(flag.console_name(), None);
                 continue;
             }
-            let key = flag.console_name().expect("every other flag has a key");
+            let key = flag.console_name().context("every other flag has a key")?;
             assert_eq!(Access::from_console_name(key), Some(flag));
         }
+        Ok(())
     }
 
     #[test]

@@ -263,41 +263,45 @@ mod tests {
     use crate::text_encoding;
 
     #[test]
-    fn field_round_trips() {
+    fn field_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let f = Field::string(FieldId::UserName, "RustHL");
-        let encoded = f.try_encode(encoding).unwrap();
-        let (decoded, consumed) = Field::decode(&encoded, encoding).unwrap();
+        let encoded = f.try_encode(encoding)?;
+        let (decoded, consumed) = Field::decode(&encoded, encoding)?;
         assert_eq!(consumed, encoded.len());
         assert_eq!(decoded.as_string(), "RustHL");
+        Ok(())
     }
 
     #[test]
-    fn mac_roman_mappable_text_round_trips() {
+    fn mac_roman_mappable_text_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         // e-acute exists in Mac OS Roman, so it round-trips exactly.
         let f = Field::string(FieldId::Data, "h\u{e9}llo");
-        let (decoded, _) = Field::decode(&f.try_encode(encoding).unwrap(), encoding).unwrap();
+        let (decoded, _) = Field::decode(&f.try_encode(encoding)?, encoding)?;
         assert_eq!(decoded.as_string(), "h\u{e9}llo");
+        Ok(())
     }
 
     #[test]
-    fn text_outside_mac_roman_falls_back_to_question_mark() {
+    fn text_outside_mac_roman_falls_back_to_question_mark() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         // An emoji has no Mac OS Roman encoding, so it's lossy.
         let f = Field::string(FieldId::Data, "hello \u{1f389}");
-        let (decoded, _) = Field::decode(&f.try_encode(encoding).unwrap(), encoding).unwrap();
+        let (decoded, _) = Field::decode(&f.try_encode(encoding)?, encoding)?;
         assert_eq!(decoded.as_string(), "hello ?");
+        Ok(())
     }
 
     #[test]
-    fn encode_into_appends_after_the_bytes_in_out() {
+    fn encode_into_appends_after_the_bytes_in_out() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
         let mut out = vec![1, 2];
-        f.try_encode_into(encoding, &mut out).unwrap();
+        f.try_encode_into(encoding, &mut out)?;
         assert_eq!(out[..2], [1, 2]);
-        assert_eq!(out[2..], f.try_encode(encoding).unwrap());
+        assert_eq!(out[2..], f.try_encode(encoding)?);
+        Ok(())
     }
 
     #[test]
@@ -338,15 +342,16 @@ mod tests {
     }
 
     #[test]
-    fn u32_field_picks_smallest_unsigned_width() {
+    fn u32_field_picks_smallest_unsigned_width() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let small = Field::u32(FieldId::ChatID, 7);
-        assert_eq!(small.try_encode(encoding).unwrap().len(), 4 + 2);
+        assert_eq!(small.try_encode(encoding)?.len(), 4 + 2);
         assert_eq!(small.received(encoding).as_u32(), 7);
 
         let large = Field::u32(FieldId::FileSize, u32::MAX);
-        assert_eq!(large.try_encode(encoding).unwrap().len(), 4 + 4);
+        assert_eq!(large.try_encode(encoding)?.len(), 4 + 4);
         assert_eq!(large.received(encoding).as_u32(), u32::MAX);
+        Ok(())
     }
 
     #[test]
@@ -363,23 +368,25 @@ mod tests {
     }
 
     #[test]
-    fn obfuscated_string_round_trips() {
+    fn obfuscated_string_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
         // On the wire it must NOT be the plaintext bytes.
-        assert_ne!(f.try_encode(encoding).unwrap()[4..], *b"guest");
+        assert_ne!(f.try_encode(encoding)?[4..], *b"guest");
         assert_eq!(f.received(encoding).as_deobfuscated_string(), "guest");
+        Ok(())
     }
 
     #[test]
-    fn decoded_field_debug_shows_raw_bytes_not_a_guess() {
+    fn decoded_field_debug_shows_raw_bytes_not_a_guess() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let f = Field::string(FieldId::UserName, "x");
-        let (decoded, _) = Field::decode(&f.try_encode(encoding).unwrap(), encoding).unwrap();
+        let (decoded, _) = Field::decode(&f.try_encode(encoding)?, encoding)?;
         let debug = format!("{decoded:?}");
         // Decode can't know this was text: it stays bytes until
         // something calls as_string() on it.
         assert!(debug.contains("Received([120])"));
+        Ok(())
     }
 
     #[test]
@@ -395,13 +402,13 @@ mod tests {
     }
 
     #[test]
-    fn decoding_an_unrecognized_field_id_preserves_its_wire_value() {
+    fn decoding_an_unrecognized_field_id_preserves_its_wire_value() -> anyhow::Result<()> {
         let f = Field::bytes(FieldId::Unknown(9999), vec![1, 2, 3]);
         let (decoded, _) = Field::decode(
-            &f.try_encode(text_encoding::DEFAULT).unwrap(),
+            &f.try_encode(text_encoding::DEFAULT)?,
             text_encoding::DEFAULT,
-        )
-        .unwrap();
+        )?;
         assert_eq!(decoded.id, FieldId::Unknown(9999));
+        Ok(())
     }
 }

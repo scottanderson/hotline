@@ -195,6 +195,8 @@ impl fmt::Display for HlDate {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     const LEAP_DAY: HlDate = HlDate {
@@ -219,26 +221,29 @@ mod tests {
 
     #[cfg(feature = "chrono")]
     #[test]
-    fn try_from_naive_date_time_cuts_the_milliseconds_of_a_leap_second_at_999() {
+    fn try_from_naive_date_time_cuts_the_milliseconds_of_a_leap_second_at_999() -> anyhow::Result<()>
+    {
         let local = chrono::NaiveDate::from_ymd_opt(2016, 12, 31)
             .and_then(|day| day.and_hms_milli_opt(23, 59, 59, 1500))
-            .unwrap();
+            .context("the date or the time is not valid")?;
         assert_eq!(
             HlDate::try_from(local).map(|date| date.milliseconds),
             Ok(999)
         );
+        Ok(())
     }
 
     #[cfg(feature = "chrono")]
     #[test]
-    fn try_from_naive_date_time_refuses_a_year_outside_1_to_65535() {
+    fn try_from_naive_date_time_refuses_a_year_outside_1_to_65535() -> anyhow::Result<()> {
         for year in [0, -1, 65536] {
             let local = chrono::NaiveDate::from_ymd_opt(year, 1, 1)
                 .and_then(|day| day.and_hms_opt(0, 0, 0))
-                .unwrap();
+                .context("the date or the time is not valid")?;
             assert!(HlDate::try_from(local).is_err(), "{year}");
         }
         assert!(HlDate::try_from(NaiveDateTime::MIN).is_err());
+        Ok(())
     }
 
     #[cfg(feature = "chrono")]
@@ -258,14 +263,16 @@ mod tests {
 
     #[cfg(feature = "chrono")]
     #[test]
-    fn to_utc_takes_the_offset_off_the_wall_clock() {
-        let east = chrono::FixedOffset::east_opt(5 * 3600 + 1800).unwrap();
+    fn to_utc_takes_the_offset_off_the_wall_clock() -> anyhow::Result<()> {
+        let east =
+            chrono::FixedOffset::east_opt(5 * 3600 + 1800).context("the offset is not valid")?;
         let at = LEAP_DAY.to_utc(&east);
         assert_eq!(at.to_rfc3339(), "2024-02-29T07:35:07+00:00");
         assert_eq!(
             HlDate::try_from(at.with_timezone(&east).naive_local()),
             Ok(LEAP_DAY)
         );
+        Ok(())
     }
 
     /// UTC+1 until 2024-03-31 01:00 UTC, then UTC+2. The wall clock
@@ -327,14 +334,15 @@ mod tests {
 
     #[cfg(feature = "chrono")]
     #[test]
-    fn to_utc_moves_a_skipped_time_later_by_the_gap() {
-        let skipped = HlDate::try_from(SpringForward::at(2, 30)).unwrap();
+    fn to_utc_moves_a_skipped_time_later_by_the_gap() -> anyhow::Result<()> {
+        let skipped = HlDate::try_from(SpringForward::at(2, 30))?;
         let at = skipped.to_utc(&SpringForward);
         assert_eq!(at.to_rfc3339(), "2024-03-31T01:30:00+00:00");
         assert_eq!(
             at.with_timezone(&SpringForward).naive_local(),
             SpringForward::at(3, 30)
         );
+        Ok(())
     }
 
     #[cfg(feature = "locale")]

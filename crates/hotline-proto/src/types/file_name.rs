@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn file_name_with_info_round_trips() {
+    fn file_name_with_info_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let file = FileNameWithInfo {
             file_type: *b"fldr",
@@ -112,13 +112,14 @@ mod tests {
             name: "Uploads".into(),
         };
         let bytes = file.encode(encoding);
-        let decoded = FileNameWithInfo::decode(&bytes, encoding).unwrap();
+        let decoded = FileNameWithInfo::decode(&bytes, encoding)?;
         assert_eq!(decoded, file);
         assert!(decoded.is_folder());
+        Ok(())
     }
 
     #[test]
-    fn file_name_with_info_cuts_a_name_to_255_bytes() {
+    fn file_name_with_info_cuts_a_name_to_255_bytes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let file = FileNameWithInfo {
             file_type: *b"TEXT",
@@ -126,7 +127,8 @@ mod tests {
             size: 0,
             name: "x".repeat(256).into(),
         };
-        let decoded = FileNameWithInfo::decode(&file.encode(encoding), encoding).unwrap();
+        let decoded = FileNameWithInfo::decode(&file.encode(encoding), encoding)?;
         assert_eq!(decoded.name.len(), 255);
+        Ok(())
     }
 }

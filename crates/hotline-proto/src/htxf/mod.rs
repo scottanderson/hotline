@@ -143,23 +143,25 @@ mod tests {
     use crate::error::ProtoError;
 
     #[test]
-    fn flat_file_header_has_filp_magic_and_two_forks() {
+    fn flat_file_header_has_filp_magic_and_two_forks() -> anyhow::Result<()> {
         let header = flat_file_header(&empty_info(), 5);
         assert_eq!(header.len(), FLAT_FILE_HEADER_LEN);
         assert_eq!(&header[0..4], b"FILP");
         assert_eq!(u16::from_be_bytes([header[22], header[23]]), 2);
         assert_eq!(&header[24..28], b"INFO");
         assert_eq!(&header[114..118], b"DATA");
-        assert_eq!(u32::from_be_bytes(header[126..130].try_into().unwrap()), 5);
+        assert_eq!(u32::from_be_bytes(header[126..130].try_into()?), 5);
+        Ok(())
     }
 
     #[test]
-    fn flat_file_header_carries_the_info_data() {
+    fn flat_file_header_carries_the_info_data() -> anyhow::Result<()> {
         let header = flat_file_header(b"info", 5);
         assert_eq!(header.len(), flat_file_header_len(4));
-        assert_eq!(u32::from_be_bytes(header[36..40].try_into().unwrap()), 4);
+        assert_eq!(u32::from_be_bytes(header[36..40].try_into()?), 4);
         assert_eq!(&header[40..44], b"info");
         assert_eq!(&header[44..48], b"DATA");
+        Ok(())
     }
 
     #[test]
@@ -178,9 +180,10 @@ mod tests {
     }
 
     #[test]
-    fn decode_flat_file_prefix_reads_back_fork_count() {
+    fn decode_flat_file_prefix_reads_back_fork_count() -> anyhow::Result<()> {
         let header = flat_file_header(&empty_info(), 5);
-        assert_eq!(decode_flat_file_prefix(&header).unwrap(), 2);
+        assert_eq!(decode_flat_file_prefix(&header)?, 2);
+        Ok(())
     }
 
     #[test]

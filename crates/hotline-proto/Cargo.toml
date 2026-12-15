@@ -26,5 +26,8 @@ locale = ["chrono", "chrono/unstable-locales"]
 ## `Transaction::with_id`, for tests in other crates.
 test-util = []
 
+[dev-dependencies]
+anyhow = { workspace = true }
+
 [lints]
 workspace = true

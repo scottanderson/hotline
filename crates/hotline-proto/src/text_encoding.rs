@@ -221,6 +221,8 @@ pub fn from_wire_lines(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
 
     #[test]
@@ -331,28 +333,33 @@ mod tests {
     }
 
     #[test]
-    fn for_label_accepts_the_other_three_requested_labels() {
+    fn for_label_accepts_the_other_three_requested_labels() -> anyhow::Result<()> {
         assert_eq!(
-            encoding_rs::Encoding::for_label(b"utf-8").unwrap().name(),
+            encoding_rs::Encoding::for_label(b"utf-8")
+                .context("no encoding has this label")?
+                .name(),
             "UTF-8"
         );
         assert_eq!(
             encoding_rs::Encoding::for_label(b"shift-jis")
-                .unwrap()
+                .context("no encoding has this label")?
                 .name(),
             "Shift_JIS"
         );
         // WHATWG maps both labels to windows-1252, not strict ISO 8859-1.
         assert_eq!(
             encoding_rs::Encoding::for_label(b"iso-8859-1")
-                .unwrap()
+                .context("no encoding has this label")?
                 .name(),
             "windows-1252"
         );
         assert_eq!(
-            encoding_rs::Encoding::for_label(b"latin1").unwrap().name(),
+            encoding_rs::Encoding::for_label(b"latin1")
+                .context("no encoding has this label")?
+                .name(),
             "windows-1252"
         );
+        Ok(())
     }
 
     #[test]
@@ -376,48 +383,53 @@ mod tests {
     }
 
     #[test]
-    fn shift_jis_round_trips_japanese_text() {
-        let sjis = Encoding::from_label("shift-jis").unwrap();
+    fn shift_jis_round_trips_japanese_text() -> anyhow::Result<()> {
+        let sjis = Encoding::from_label("shift-jis").map_err(anyhow::Error::msg)?;
         let bytes = sjis.encode("\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"); // "こんにちは"
         assert_eq!(
             sjis.decode(&bytes),
             "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"
         );
+        Ok(())
     }
 
     #[test]
-    fn shift_jis_falls_back_to_question_mark_for_an_unmappable_codepoint() {
-        let sjis = Encoding::from_label("shift-jis").unwrap();
+    fn shift_jis_falls_back_to_question_mark_for_an_unmappable_codepoint() -> anyhow::Result<()> {
+        let sjis = Encoding::from_label("shift-jis").map_err(anyhow::Error::msg)?;
         assert_eq!(sjis.encode("hi \u{1f389}"), b"hi ?");
+        Ok(())
     }
 
     #[test]
-    fn latin1_round_trips_its_accented_range() {
-        let latin1 = Encoding::from_label("latin1").unwrap();
+    fn latin1_round_trips_its_accented_range() -> anyhow::Result<()> {
+        let latin1 = Encoding::from_label("latin1").map_err(anyhow::Error::msg)?;
         let bytes = latin1.encode("caf\u{e9}");
         assert_eq!(latin1.decode(&bytes), "caf\u{e9}");
+        Ok(())
     }
 
     #[test]
-    fn an_escape_based_encoding_round_trips_without_hanging() {
+    fn an_escape_based_encoding_round_trips_without_hanging() -> anyhow::Result<()> {
         // ISO-2022-JP's escapes can make output longer than the input byte count.
-        let jp = Encoding::from_label("iso-2022-jp").unwrap();
+        let jp = Encoding::from_label("iso-2022-jp").map_err(anyhow::Error::msg)?;
         let s = "hi \u{3053}\u{3093}\u{306b}\u{3061}\u{306f} bye";
         let bytes = jp.encode(s);
         assert_eq!(jp.decode(&bytes), s);
+        Ok(())
     }
 
     #[test]
-    fn utf8_round_trips_anything_including_emoji() {
-        let utf8 = Encoding::from_label("utf-8").unwrap();
+    fn utf8_round_trips_anything_including_emoji() -> anyhow::Result<()> {
+        let utf8 = Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         let s = "hi \u{1f389}";
         assert_eq!(utf8.encode(s), s.as_bytes());
         assert_eq!(utf8.decode(s.as_bytes()), s);
+        Ok(())
     }
 
     #[test]
-    fn encoded_len_counts_the_bytes_that_encode_gives() {
-        let sjis = Encoding::from_label("shift-jis").unwrap();
+    fn encoded_len_counts_the_bytes_that_encode_gives() -> anyhow::Result<()> {
+        let sjis = Encoding::from_label("shift-jis").map_err(anyhow::Error::msg)?;
         let jp = Encoding(encoding_rs::ISO_2022_JP);
         let long = "caf\u{e9} \u{3042}\u{1f389} ".repeat(40);
         for encoding in [DEFAULT, sjis, jp, Encoding(encoding_rs::UTF_8)] {
@@ -425,6 +437,7 @@ mod tests {
                 assert_eq!(encoding.encoded_len(s), encoding.encode(s).len());
             }
         }
+        Ok(())
     }
 
     #[test]
@@ -433,17 +446,19 @@ mod tests {
     }
 
     #[test]
-    fn encode_truncated_cuts_at_a_whole_utf8_character() {
-        let utf8 = Encoding::from_label("utf-8").unwrap();
+    fn encode_truncated_cuts_at_a_whole_utf8_character() -> anyhow::Result<()> {
+        let utf8 = Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         assert_eq!(utf8.encode_truncated("a\u{e9}", 2), b"a");
         assert_eq!(utf8.encode_truncated("a\u{e9}", 3), "a\u{e9}".as_bytes());
+        Ok(())
     }
 
     #[test]
-    fn encode_truncated_cuts_at_a_whole_shift_jis_character() {
-        let sjis = Encoding::from_label("shift-jis").unwrap();
+    fn encode_truncated_cuts_at_a_whole_shift_jis_character() -> anyhow::Result<()> {
+        let sjis = Encoding::from_label("shift-jis").map_err(anyhow::Error::msg)?;
         let bytes = sjis.encode_truncated("\u{3042}\u{3044}", 3);
         assert_eq!(sjis.decode(&bytes), "\u{3042}");
+        Ok(())
     }
 
     #[test]

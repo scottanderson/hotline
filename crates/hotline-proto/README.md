@@ -12,21 +12,26 @@ This crate is unstable. Each 0.x minor release can break its API.
 ## Example
 
 ```rust
+use anyhow::Context;
 use hotline_proto::{
     text_encoding, Field, FieldId, Incoming, Opcode, TransCounter, Transaction, TryEncode,
 };
 
-let encoding = text_encoding::DEFAULT;
-let mut ids = TransCounter::new();
-let request = Transaction::request(
-    Opcode::ChatSend,
-    vec![Field::string(FieldId::Data, "Hello")],
-)
-.with_next_id(&mut ids);
-let bytes = request.try_encode(encoding).unwrap();
+fn main() -> anyhow::Result<()> {
+    let encoding = text_encoding::DEFAULT;
+    let mut ids = TransCounter::new();
+    let request = Transaction::request(
+        Opcode::ChatSend,
+        vec![Field::string(FieldId::Data, "Hello")],
+    )
+    .with_next_id(&mut ids);
+    let bytes = request.try_encode(encoding)?;
 
-let received = Incoming::decode(&bytes, encoding).unwrap();
-assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
+    let received = Incoming::decode(&bytes, encoding)?;
+    let text = received.field(FieldId::Data).context("no Data field")?.as_string();
+    assert_eq!(text, "Hello");
+    Ok(())
+}
 ```
 
 ## Design

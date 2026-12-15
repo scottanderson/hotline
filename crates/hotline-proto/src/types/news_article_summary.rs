@@ -91,7 +91,7 @@ mod tests {
     use crate::text_encoding;
 
     #[test]
-    fn write_puts_every_flavor() {
+    fn write_puts_every_flavor() -> anyhow::Result<()> {
         let summary = NewsArticleSummary {
             id: 7,
             date: HlDate {
@@ -116,13 +116,14 @@ mod tests {
         };
         let mut buf = Vec::new();
         let mut w = buf.with_encoding(text_encoding::DEFAULT);
-        summary.write(&mut w).unwrap();
+        summary.write(&mut w)?;
         // id(4) | date(8) | parent(4) | flags(4) | flavor count(2)
         assert_eq!(&buf[20..22], &[0, 2]);
         let tail: &[u8] = b"\x02Hi\x02al\x0atext/plain\x00\x05\x09image/gif\x01\x2c";
         assert_eq!(&buf[22..], tail);
 
         let mut r = SliceReader::new(&buf).with_encoding(text_encoding::DEFAULT);
-        assert_eq!(NewsArticleSummary::read(&mut r).unwrap(), summary);
+        assert_eq!(NewsArticleSummary::read(&mut r)?, summary);
+        Ok(())
     }
 }

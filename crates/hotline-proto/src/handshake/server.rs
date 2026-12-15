@@ -61,12 +61,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn server_handshake_ok_round_trips() {
+    fn server_handshake_ok_round_trips() -> anyhow::Result<()> {
         let bytes = ServerHandshake::OK.encode();
-        assert_eq!(
-            ServerHandshake::decode(&bytes).unwrap(),
-            ServerHandshake::OK
-        );
+        assert_eq!(ServerHandshake::decode(&bytes)?, ServerHandshake::OK);
+        Ok(())
     }
 
     #[test]

@@ -166,12 +166,14 @@ impl Encode for NewsCategoryListEntry {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
     use crate::text_encoding;
     use crate::wire::VecWriter;
 
     #[test]
-    fn encode_old_round_trips_with_decode_old() {
+    fn encode_old_round_trips_with_decode_old() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let bundle = NewsCategoryListEntry::Bundle {
             count: 3,
@@ -180,16 +182,17 @@ mod tests {
         let bytes = bundle.encode_old(encoding);
         assert_eq!(bytes, b"\x01Caf\x8e");
         assert_eq!(
-            NewsCategoryListEntry::decode_old(&bytes, encoding).unwrap(),
+            NewsCategoryListEntry::decode_old(&bytes, encoding)?,
             Some(NewsCategoryListEntry::Bundle {
                 count: 0,
                 name: "Caf\u{e9}".into(),
             })
         );
+        Ok(())
     }
 
     #[test]
-    fn a_bundle_and_a_category_round_trip() {
+    fn a_bundle_and_a_category_round_trip() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let entries = [
             NewsCategoryListEntry::Bundle {
@@ -206,25 +209,23 @@ mod tests {
         ];
         for entry in entries {
             let buf = entry.encode(encoding);
-            assert_eq!(
-                NewsCategoryListEntry::decode(&buf, encoding).unwrap(),
-                entry
-            );
+            assert_eq!(NewsCategoryListEntry::decode(&buf, encoding)?, entry);
         }
+        Ok(())
     }
 
     #[test]
-    fn decode_old_reads_a_bundle_and_a_category() {
+    fn decode_old_reads_a_bundle_and_a_category() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         assert_eq!(
-            NewsCategoryListEntry::decode_old(b"\x01Folder", encoding).unwrap(),
+            NewsCategoryListEntry::decode_old(b"\x01Folder", encoding)?,
             Some(NewsCategoryListEntry::Bundle {
                 count: 0,
                 name: "Folder".into(),
             })
         );
         assert_eq!(
-            NewsCategoryListEntry::decode_old(b"\x0aGeneral", encoding).unwrap(),
+            NewsCategoryListEntry::decode_old(b"\x0aGeneral", encoding)?,
             Some(NewsCategoryListEntry::Category {
                 count: 0,
                 guid: [0; 16],
@@ -233,15 +234,17 @@ mod tests {
                 name: "General".into(),
             })
         );
+        Ok(())
     }
 
     #[test]
-    fn decode_old_skips_another_type() {
+    fn decode_old_skips_another_type() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         assert_eq!(
-            NewsCategoryListEntry::decode_old(b"\xffReadMe", encoding).unwrap(),
+            NewsCategoryListEntry::decode_old(b"\xffReadMe", encoding)?,
             None
         );
+        Ok(())
     }
 
     #[test]
@@ -252,12 +255,11 @@ mod tests {
     }
 
     #[test]
-    fn decode_old_keeps_255_bytes_of_the_name() {
+    fn decode_old_keeps_255_bytes_of_the_name() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new().u8(1).bytes(&[b'a'; 300]).finish();
-        let entry = NewsCategoryListEntry::decode_old(&buf, encoding)
-            .unwrap()
-            .unwrap();
+        let entry = NewsCategoryListEntry::decode_old(&buf, encoding)?.context("no whole entry")?;
         assert_eq!(entry.name().len(), 255);
+        Ok(())
     }
 }

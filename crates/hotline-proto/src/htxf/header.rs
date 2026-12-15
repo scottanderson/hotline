@@ -100,14 +100,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn htxf_header_round_trips() {
+    fn htxf_header_round_trips() -> anyhow::Result<()> {
         let header = HtxfHeader {
             reference: 0xdead_beef,
             len: 1234,
             transfer_type: HtxfType::File,
         };
         let bytes = header.encode();
-        assert_eq!(HtxfHeader::decode(&bytes).unwrap(), header);
+        assert_eq!(HtxfHeader::decode(&bytes)?, header);
+        Ok(())
     }
 
     #[test]

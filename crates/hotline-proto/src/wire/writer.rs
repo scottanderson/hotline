@@ -192,12 +192,13 @@ mod tests {
     }
 
     #[test]
-    fn pstring_cuts_a_string_at_a_whole_character_to_255_bytes() {
-        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
+    fn pstring_cuts_a_string_at_a_whole_character_to_255_bytes() -> anyhow::Result<()> {
+        let utf8 = text_encoding::Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         let s = format!("{}\u{e9}", "x".repeat(254));
         let buf = VecWriter::new().with_encoding(utf8).pstring(&s).finish();
         assert_eq!(buf[0], 254);
         assert_eq!(buf.len(), 255);
+        Ok(())
     }
 
     #[test]
@@ -213,35 +214,36 @@ mod tests {
     }
 
     #[test]
-    fn wstring_cuts_at_a_whole_character() {
-        let utf8 = text_encoding::Encoding::from_label("utf-8").unwrap();
+    fn wstring_cuts_at_a_whole_character() -> anyhow::Result<()> {
+        let utf8 = text_encoding::Encoding::from_label("utf-8").map_err(anyhow::Error::msg)?;
         let buf = VecWriter::new()
             .with_encoding(utf8)
             .wstring("a\u{e9}", 2)
             .finish();
         assert_eq!(buf, [0, 1, b'a']);
+        Ok(())
     }
 
     #[test]
-    fn len_prefixed_block_writes_the_length_of_the_block_before_it() {
+    fn len_prefixed_block_writes_the_length_of_the_block_before_it() -> anyhow::Result<()> {
         let buf = VecWriter::new()
             .u8(9)
             .len_prefixed_block("outer", |w| {
                 w.u16(1).len_prefixed_block("inner", |w| Ok(w.bytes(b"ab")))
-            })
-            .unwrap()
+            })?
             .finish();
         assert_eq!(buf, [9, 0, 6, 0, 1, 0, 2, b'a', b'b']);
+        Ok(())
     }
 
     #[test]
-    fn len_prefixed_block_keeps_the_encoding_in_the_block() {
+    fn len_prefixed_block_keeps_the_encoding_in_the_block() -> anyhow::Result<()> {
         let buf = VecWriter::new()
             .with_encoding(text_encoding::DEFAULT)
-            .len_prefixed_block("block", |w| Ok(w.pstring("ab")))
-            .unwrap()
+            .len_prefixed_block("block", |w| Ok(w.pstring("ab")))?
             .finish();
         assert_eq!(buf, [0, 3, 2, b'a', b'b']);
+        Ok(())
     }
 
     #[test]

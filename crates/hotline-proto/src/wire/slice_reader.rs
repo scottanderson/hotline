@@ -100,7 +100,7 @@ mod tests {
     use crate::wire::{VecWriter, Writer};
 
     #[test]
-    fn reads_back_what_a_vec_writer_wrote() {
+    fn reads_back_what_a_vec_writer_wrote() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .u8(1)
@@ -112,12 +112,13 @@ mod tests {
             .finish();
 
         let mut r = SliceReader::new(&buf).with_encoding(encoding);
-        assert_eq!(r.u8().unwrap(), 1);
-        assert_eq!(r.u16().unwrap(), 0x1234);
-        assert_eq!(r.u32().unwrap(), 0x9abc_def0);
-        assert_eq!(r.pstring().unwrap(), "caf\u{e9}");
-        assert_eq!(r.array::<2>().unwrap(), *b"xy");
+        assert_eq!(r.u8()?, 1);
+        assert_eq!(r.u16()?, 0x1234);
+        assert_eq!(r.u32()?, 0x9abc_def0);
+        assert_eq!(r.pstring()?, "caf\u{e9}");
+        assert_eq!(r.array::<2>()?, *b"xy");
         assert!(r.rest().is_empty());
+        Ok(())
     }
 
     #[test]
@@ -133,13 +134,14 @@ mod tests {
     }
 
     #[test]
-    fn a_read_of_usize_max_bytes_is_an_error() {
+    fn a_read_of_usize_max_bytes_is_an_error() -> anyhow::Result<()> {
         let mut r = SliceReader::new(&[0, 1, 2]);
-        r.u8().unwrap();
+        r.u8()?;
         assert!(matches!(
             r.bytes(usize::MAX),
             Err(ProtoError::UnexpectedEof { .. })
         ));
+        Ok(())
     }
 
     #[test]

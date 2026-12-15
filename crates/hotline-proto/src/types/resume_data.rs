@@ -108,33 +108,36 @@ mod tests {
     }
 
     #[test]
-    fn decode_finds_the_data_fork_entry() {
+    fn decode_finds_the_data_fork_entry() -> anyhow::Result<()> {
         let buf = build(&[(*b"DATA", 1234)]);
         assert_eq!(
-            ResumeData::decode(&buf).unwrap(),
+            ResumeData::decode(&buf)?,
             ResumeData {
                 data: 1234,
                 resource: 0
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn decode_reads_entries_in_any_order() {
+    fn decode_reads_entries_in_any_order() -> anyhow::Result<()> {
         let buf = build(&[(*b"MACR", 99), (*b"INFO", 7), (*b"DATA", 555)]);
         assert_eq!(
-            ResumeData::decode(&buf).unwrap(),
+            ResumeData::decode(&buf)?,
             ResumeData {
                 data: 555,
                 resource: 99
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn decode_takes_the_last_entry_of_a_fork() {
+    fn decode_takes_the_last_entry_of_a_fork() -> anyhow::Result<()> {
         let buf = build(&[(*b"DATA", 1), (*b"DATA", 2)]);
-        assert_eq!(ResumeData::decode(&buf).unwrap().data, 2);
+        assert_eq!(ResumeData::decode(&buf)?.data, 2);
+        Ok(())
     }
 
     #[test]
@@ -167,11 +170,12 @@ mod tests {
     }
 
     #[test]
-    fn encode_round_trips_through_decode() {
+    fn encode_round_trips_through_decode() -> anyhow::Result<()> {
         let rd = ResumeData {
             data: 4321,
             resource: 12,
         };
-        assert_eq!(ResumeData::decode(&rd.encode()).unwrap(), rd);
+        assert_eq!(ResumeData::decode(&rd.encode())?, rd);
+        Ok(())
     }
 }

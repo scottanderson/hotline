@@ -438,6 +438,8 @@ impl<K: Kind> fmt::Debug for Transaction<K> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
     use crate::field::FieldId;
     use crate::opcode::Opcode;
@@ -446,34 +448,37 @@ mod tests {
 
     /// A transaction with no fields, decoded from a header with `flag` and
     /// `is_reply` before the 16-bit `opcode`.
-    fn decode_empty(flag: u8, is_reply: u8, opcode: Opcode) -> Incoming {
+    fn decode_empty(flag: u8, is_reply: u8, opcode: Opcode) -> anyhow::Result<Incoming> {
         let mut prefix = [0; TransactionHeader::LEN];
         prefix[0] = flag;
         prefix[1] = is_reply;
         prefix[2..4].copy_from_slice(&u16::from(opcode).to_be_bytes());
-        TransactionHeader::decode(&prefix)
-            .finish_decode(&[0, 0], text_encoding::DEFAULT)
-            .unwrap()
+        let incoming =
+            TransactionHeader::decode(&prefix).finish_decode(&[0, 0], text_encoding::DEFAULT)?;
+        Ok(incoming)
     }
 
     #[test]
-    fn header_decode_does_not_read_the_flag_byte() {
-        let incoming = decode_empty(1, 0, Opcode::ChatMsg);
+    fn header_decode_does_not_read_the_flag_byte() -> anyhow::Result<()> {
+        let incoming = decode_empty(1, 0, Opcode::ChatMsg)?;
         assert_eq!(incoming.opcode(), Some(Opcode::ChatMsg));
+        Ok(())
     }
 
     #[test]
-    fn header_decode_reads_any_reply_byte_as_a_reply() {
+    fn header_decode_reads_any_reply_byte_as_a_reply() -> anyhow::Result<()> {
         for is_reply in [1, 0xFF] {
-            let incoming = decode_empty(0, is_reply, Opcode::Login);
+            let incoming = decode_empty(0, is_reply, Opcode::Login)?;
             assert_eq!(incoming.opcode(), None);
         }
+        Ok(())
     }
 
     #[test]
-    fn header_decode_keeps_an_unrecognized_opcode() {
-        let incoming = decode_empty(0, 0, Opcode::from(0xDEAD));
+    fn header_decode_keeps_an_unrecognized_opcode() -> anyhow::Result<()> {
+        let incoming = decode_empty(0, 0, Opcode::from(0xDEAD))?;
         assert_eq!(incoming.opcode(), Some(Opcode::Unknown(0xDEAD)));
+        Ok(())
     }
 
     #[test]
@@ -483,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn is_error_reads_any_nonzero_error() {
+    fn is_error_reads_any_nonzero_error() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         for error in [1, 2, 0x8000_0000] {
             let header = TransactionHeader {
@@ -495,39 +500,39 @@ mod tests {
                 data_size: 2,
             };
             let bytes = VecWriter::new().bytes(&header.encode()).u16(0).finish();
-            assert!(Incoming::decode(&bytes, encoding).unwrap().is_error());
+            assert!(Incoming::decode(&bytes, encoding)?.is_error());
         }
+        Ok(())
     }
 
     #[test]
-    fn prefix_is_20_bytes_full_frame_is_more() {
+    fn prefix_is_20_bytes_full_frame_is_more() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(Opcode::KeepConnectionAlive, vec![]).with_id(0);
         assert_eq!(TransactionHeader::LEN, 20);
         // Full wire output is prefix(20) + count(2) + fields(0 here).
-        assert_eq!(
-            tx.try_encode(encoding).unwrap().len(),
-            TransactionHeader::LEN + 2
-        );
+        assert_eq!(tx.try_encode(encoding)?.len(), TransactionHeader::LEN + 2);
+        Ok(())
     }
 
     #[test]
-    fn field_count_is_never_stored_only_derived() {
+    fn field_count_is_never_stored_only_derived() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         for n in [0, 1, 5] {
             let fields = (0..n)
                 .map(|i| Field::string(FieldId::Data, format!("msg{i}")))
                 .collect::<Vec<_>>();
             let tx = Transaction::request(Opcode::ChatSend, fields).with_id(0);
-            let decoded = decoded(&tx.try_encode(encoding).unwrap())
+            let decoded = decoded(&tx.try_encode(encoding)?)?
                 .into_request()
-                .expect("not a request");
+                .context("not a request")?;
             assert_eq!(decoded.fields.len(), n);
         }
+        Ok(())
     }
 
     #[test]
-    fn transaction_round_trips() {
+    fn transaction_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::Login,
@@ -538,9 +543,8 @@ mod tests {
             ],
         )
         .with_id(0);
-        let bytes = tx.try_encode(encoding).unwrap();
-        let prefix: [u8; TransactionHeader::LEN] =
-            bytes[..TransactionHeader::LEN].try_into().unwrap();
+        let bytes = tx.try_encode(encoding)?;
+        let prefix: [u8; TransactionHeader::LEN] = bytes[..TransactionHeader::LEN].try_into()?;
         let header = TransactionHeader::decode(&prefix);
         assert_eq!(
             bytes.len(),
@@ -548,7 +552,7 @@ mod tests {
             "data_size must equal count(2) + all field bytes"
         );
 
-        let decoded = decoded(&bytes).into_request().expect("not a request");
+        let decoded = decoded(&bytes)?.into_request().context("not a request")?;
         // A decoded field holds bytes, so compare interpreted values.
         assert_eq!(decoded.id, tx.id);
         assert_eq!(decoded.fields.len(), tx.fields.len());
@@ -559,58 +563,60 @@ mod tests {
                 .as_deref(),
             Some("guest")
         );
+        Ok(())
     }
 
     #[test]
-    fn streaming_decode_matches_one_shot_decode() {
+    fn streaming_decode_matches_one_shot_decode() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(
             Opcode::ChatSend,
             vec![Field::string(FieldId::Data, "hello")],
         )
         .with_id(0);
-        let bytes = tx.try_encode(encoding).unwrap();
+        let bytes = tx.try_encode(encoding)?;
 
-        let prefix: [u8; TransactionHeader::LEN] =
-            bytes[..TransactionHeader::LEN].try_into().unwrap();
+        let prefix: [u8; TransactionHeader::LEN] = bytes[..TransactionHeader::LEN].try_into()?;
         let header = TransactionHeader::decode(&prefix);
         let body =
             &bytes[TransactionHeader::LEN..TransactionHeader::LEN + header.data_size as usize];
-        let streamed = header.finish_decode(body, encoding).unwrap();
+        let streamed = header.finish_decode(body, encoding)?;
 
-        assert_eq!(streamed, decoded(&bytes));
+        assert_eq!(streamed, decoded(&bytes)?);
+        Ok(())
     }
 
     /// `bytes` decoded in the default encoding.
-    fn decoded(bytes: &[u8]) -> Incoming {
-        Incoming::decode(bytes, text_encoding::DEFAULT).unwrap()
+    fn decoded(bytes: &[u8]) -> anyhow::Result<Incoming> {
+        let incoming = Incoming::decode(bytes, text_encoding::DEFAULT)?;
+        Ok(incoming)
     }
 
     #[test]
-    fn decode_gives_a_request_its_opcode() {
+    fn decode_gives_a_request_its_opcode() -> anyhow::Result<()> {
         let bytes = Transaction::request(Opcode::Login, vec![])
             .with_id(42)
-            .try_encode(text_encoding::DEFAULT)
-            .unwrap();
-        let request = decoded(&bytes).into_request().expect("not a request");
+            .try_encode(text_encoding::DEFAULT)?;
+        let request = decoded(&bytes)?.into_request().context("not a request")?;
         assert_eq!(request.opcode(), Opcode::Login);
         assert_eq!(request.id(), 42);
+        Ok(())
     }
 
     #[test]
-    fn decode_gives_a_reply_its_id() {
+    fn decode_gives_a_reply_its_id() -> anyhow::Result<()> {
         let bytes = Transaction::request(Opcode::Login, vec![])
             .with_id(42)
             .received(text_encoding::DEFAULT)
             .reply(vec![])
-            .try_encode(text_encoding::DEFAULT)
-            .unwrap();
-        let reply = decoded(&bytes).into_reply().expect("not a reply");
+            .try_encode(text_encoding::DEFAULT)?;
+        let reply = decoded(&bytes)?.into_reply().context("not a reply")?;
         assert_eq!(reply.id(), 42);
+        Ok(())
     }
 
     #[test]
-    fn error_reply_shape() {
+    fn error_reply_shape() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let request = Transaction::request(Opcode::KeepConnectionAlive, vec![])
             .with_id(42)
@@ -619,9 +625,12 @@ mod tests {
         assert_eq!(tx.id, 42);
         assert!(tx.is_error());
         assert_eq!(
-            tx.received(encoding).string(FieldId::ErrorText).unwrap(),
+            tx.received(encoding)
+                .string(FieldId::ErrorText)
+                .context("no ErrorText field")?,
             "nope"
         );
+        Ok(())
     }
 
     /// Two fields individually within the u16 limit, combined into one
@@ -646,16 +655,16 @@ mod tests {
     }
 
     #[test]
-    fn data_size_includes_the_count_field_itself() {
+    fn data_size_includes_the_count_field_itself() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let tx = Transaction::request(Opcode::ChatSend, vec![Field::string(FieldId::Data, "hi")])
             .with_id(0);
-        let bytes = tx.try_encode(encoding).unwrap();
-        let prefix: [u8; TransactionHeader::LEN] =
-            bytes[..TransactionHeader::LEN].try_into().unwrap();
+        let bytes = tx.try_encode(encoding)?;
+        let prefix: [u8; TransactionHeader::LEN] = bytes[..TransactionHeader::LEN].try_into()?;
         let header = TransactionHeader::decode(&prefix);
         let field_bytes = 4 + 2; // one field header + "hi"
         assert_eq!(header.data_size, field_bytes + 2);
+        Ok(())
     }
 
     #[test]

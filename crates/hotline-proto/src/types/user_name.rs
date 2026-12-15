@@ -71,7 +71,7 @@ mod tests {
     use crate::types::UserFlags;
 
     #[test]
-    fn user_name_with_info_round_trips() {
+    fn user_name_with_info_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let user = UserNameWithInfo {
             user_id: 7,
@@ -80,11 +80,12 @@ mod tests {
             name: "Virtual1".into(),
         };
         let bytes = user.encode(encoding);
-        assert_eq!(UserNameWithInfo::decode(&bytes, encoding).unwrap(), user);
+        assert_eq!(UserNameWithInfo::decode(&bytes, encoding)?, user);
+        Ok(())
     }
 
     #[test]
-    fn user_name_with_info_round_trips_mac_roman_accented_name() {
+    fn user_name_with_info_round_trips_mac_roman_accented_name() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         // e-acute (0x8E) exists in Mac OS Roman, so it round-trips exactly.
         let user = UserNameWithInfo {
@@ -95,13 +96,14 @@ mod tests {
         };
         let bytes = user.encode(encoding);
         assert_eq!(
-            &*UserNameWithInfo::decode(&bytes, encoding).unwrap().name,
+            &*UserNameWithInfo::decode(&bytes, encoding)?.name,
             "Ren\u{e9}"
         );
+        Ok(())
     }
 
     #[test]
-    fn user_name_with_info_falls_back_for_text_outside_mac_roman() {
+    fn user_name_with_info_falls_back_for_text_outside_mac_roman() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         // CJK text doesn't exist in Mac OS Roman, so each character is lossy.
         let user = UserNameWithInfo {
@@ -111,10 +113,8 @@ mod tests {
             name: "日本語".into(),
         };
         let bytes = user.encode(encoding);
-        assert_eq!(
-            &*UserNameWithInfo::decode(&bytes, encoding).unwrap().name,
-            "???"
-        );
+        assert_eq!(&*UserNameWithInfo::decode(&bytes, encoding)?.name, "???");
+        Ok(())
     }
 
     #[test]
