@@ -214,19 +214,19 @@ mod tests {
     }
 
     #[test]
-    fn category_entries_reads_the_old_field_without_a_323_first() {
+    fn category_entries_reads_the_old_field_without_a_323_first() -> anyhow::Result<()> {
         let entries = category_entries(&reply(vec![
             Field::bytes(FieldId::NewsCatListData, b"\x01Folder".to_vec()),
             Field::bytes(FieldId::NewsCatListData, b"\xffReadMe".to_vec()),
             Field::bytes(FieldId::NewsCatListData, b"\x0aGeneral".to_vec()),
-        ]))
-        .unwrap();
+        ]))?;
         let names: Vec<_> = entries.iter().map(NewsCategoryListEntry::name).collect();
         assert_eq!(names, ["Folder", "General"]);
+        Ok(())
     }
 
     #[test]
-    fn category_entries_reads_only_323_when_it_comes_first() {
+    fn category_entries_reads_only_323_when_it_comes_first() -> anyhow::Result<()> {
         let category = NewsCategoryListEntry::Bundle {
             count: 1,
             name: "New".into(),
@@ -237,8 +237,8 @@ mod tests {
                 category.encode(text_encoding::DEFAULT),
             ),
             Field::bytes(FieldId::NewsCatListData, b"\x01Old".to_vec()),
-        ]))
-        .unwrap();
+        ]))?;
         assert_eq!(entries, [category]);
+        Ok(())
     }
 }

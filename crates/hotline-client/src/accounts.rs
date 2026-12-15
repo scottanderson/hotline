@@ -184,7 +184,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_account_keeps_an_access_bit_that_no_flag_defines() {
+    fn an_account_keeps_an_access_bit_that_no_flag_defines() -> anyhow::Result<()> {
         let access = Access::SEND_CHAT | Access::from_bits_retain(1 << 51);
         let account = UserAccount {
             name: "Bob".into(),
@@ -193,9 +193,10 @@ mod tests {
             access,
         };
         let encoding = hotline_proto::text_encoding::DEFAULT;
-        let record = Fields(&account.fields()).try_encode(encoding).unwrap();
-        let fields = Fields::decode(&record, encoding).unwrap();
+        let record = Fields(&account.fields()).try_encode(encoding)?;
+        let fields = Fields::decode(&record, encoding)?;
 
         assert_eq!(UserAccount::from_fields(&fields).access, access);
+        Ok(())
     }
 }

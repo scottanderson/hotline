@@ -763,17 +763,16 @@ async fn read_loop(
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use hotline_proto::{IncomingRequest, OutgoingReply};
 
     use super::*;
 
     #[tokio::test]
-    async fn read_loop_drops_a_reply_that_no_request_waits_for() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let stream = TcpStream::connect(listener.local_addr().unwrap())
-            .await
-            .unwrap();
-        let (server, _) = listener.accept().await.unwrap();
+    async fn read_loop_drops_a_reply_that_no_request_waits_for() -> anyhow::Result<()> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let stream = TcpStream::connect(listener.local_addr()?).await?;
+        let (server, _) = listener.accept().await?;
         let (read_half, _write_half) = stream.into_split();
         let reader = FramedRead::new(
             read_half,
@@ -794,85 +793,96 @@ mod tests {
         );
         let request = Transaction::request(Opcode::Login, vec![]).with_id(9);
         let request = request.received(hotline_proto::text_encoding::DEFAULT);
-        server.send(request.reply(vec![])).await.unwrap();
+        server.send(request.reply(vec![])).await?;
         server
             .send(Transaction::request(Opcode::ServerMsg, vec![]))
-            .await
-            .unwrap();
+            .await?;
 
-        let Some(ClientEvent::Request(server_msg)) = events.recv().await else {
-            panic!("a request");
+        let event = events.recv().await.context("the channel closed")?;
+        let ClientEvent::Request(server_msg) = event else {
+            anyhow::bail!("{event:?} is not a request");
         };
         assert_eq!(server_msg.opcode(), Opcode::ServerMsg);
+        Ok(())
     }
 
     /// A server on a free port that does the handshake and answers one
     /// request with `reply`.
     async fn answer_once(
         reply: impl FnOnce(&Transaction<IncomingRequest>) -> Transaction<OutgoingReply> + Send + 'static,
-    ) -> SocketAddr {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut handshake = [0; ClientHandshake::LEN];
-            stream.read_exact(&mut handshake).await.unwrap();
-            stream
-                .write_all(&ServerHandshake::OK.encode())
-                .await
-                .unwrap();
-            let (read_half, write_half) = stream.into_split();
-            let mut reader = FramedRead::new(
-                read_half,
-                TransactionCodec::for_server(EncodingHandle::default()),
-            );
-            let mut writer = FramedWrite::new(
-                write_half,
-                TransactionCodec::for_server(EncodingHandle::default()),
-            );
-            let Some(Ok(Incoming::Request(request))) = reader.next().await else {
-                panic!("a request");
-            };
-            writer.send(reply(&request)).await.unwrap();
-            // Keep the connection open until the client closes it.
-            while reader.next().await.is_some() {}
-        });
-        addr
+    ) -> anyhow::Result<SocketAddr> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        tokio::spawn(serve_once(listener, reply));
+        Ok(addr)
+    }
+
+    /// Accept one connection on `listener`, and answer its first request
+    /// with `reply`.
+    async fn serve_once(
+        listener: tokio::net::TcpListener,
+        reply: impl FnOnce(&Transaction<IncomingRequest>) -> Transaction<OutgoingReply>,
+    ) -> anyhow::Result<()> {
+        let (mut stream, _) = listener.accept().await?;
+        let mut handshake = [0; ClientHandshake::LEN];
+        stream.read_exact(&mut handshake).await?;
+        stream.write_all(&ServerHandshake::OK.encode()).await?;
+        let (read_half, write_half) = stream.into_split();
+        let mut reader = FramedRead::new(
+            read_half,
+            TransactionCodec::for_server(EncodingHandle::default()),
+        );
+        let mut writer = FramedWrite::new(
+            write_half,
+            TransactionCodec::for_server(EncodingHandle::default()),
+        );
+        let Some(Incoming::Request(request)) = reader.next().await.transpose()? else {
+            anyhow::bail!("no request");
+        };
+        writer.send(reply(&request)).await?;
+        // Keep the connection open until the client closes it.
+        while reader.next().await.is_some() {}
+        Ok(())
     }
 
     #[tokio::test]
-    async fn request_sends_the_error_text_of_a_reply_with_no_error_as_an_event() {
+    async fn request_sends_the_error_text_of_a_reply_with_no_error_as_an_event()
+    -> anyhow::Result<()> {
         let addr =
             answer_once(|request| request.reply(vec![Field::string(FieldId::ErrorText, "note")]))
-                .await;
-        let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
-        client.request(Opcode::GetMsgs, vec![]).await.unwrap();
-        let Some(ClientEvent::ErrorText(text)) = events.recv().await else {
-            panic!("an error text");
+                .await?;
+        let (client, mut events) = HotlineClient::connect(addr).await?;
+        client.request(Opcode::GetMsgs, vec![]).await?;
+        let event = events.recv().await.context("the channel closed")?;
+        let ClientEvent::ErrorText(text) = event else {
+            anyhow::bail!("{event:?} is not an error text");
         };
         assert_eq!(text, "note");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn request_gives_the_error_text_of_an_error_in_the_error() {
-        let addr = answer_once(|request| request.reply_error("no")).await;
-        let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
+    async fn request_gives_the_error_text_of_an_error_in_the_error() -> anyhow::Result<()> {
+        let addr = answer_once(|request| request.reply_error("no")).await?;
+        let (client, mut events) = HotlineClient::connect(addr).await?;
         let result = client.request(Opcode::GetMsgs, vec![]).await;
         assert!(
             matches!(&result, Err(ClientError::Server(Some(text))) if text == "no"),
             "{result:?}"
         );
-        client.close().await.unwrap();
+        client.close().await?;
         assert!(events.recv().await.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn keep_connection_alive_does_not_check_the_reply() {
-        let addr = answer_once(|request| request.reply_error("no")).await;
-        let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
-        client.keep_connection_alive().await.unwrap();
-        client.close().await.unwrap();
+    async fn keep_connection_alive_does_not_check_the_reply() -> anyhow::Result<()> {
+        let addr = answer_once(|request| request.reply_error("no")).await?;
+        let (client, mut events) = HotlineClient::connect(addr).await?;
+        client.keep_connection_alive().await?;
+        client.close().await?;
         assert!(events.recv().await.is_none());
+        Ok(())
     }
 
     #[test]

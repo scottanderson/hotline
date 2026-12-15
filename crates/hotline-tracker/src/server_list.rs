@@ -138,75 +138,78 @@ mod tests {
         out
     }
 
-    fn chunk(total: u16, servers: &[(&str, &str)]) -> Vec<u8> {
-        VecWriter::new()
+    fn chunk(total: u16, servers: &[(&str, &str)]) -> anyhow::Result<Vec<u8>> {
+        let mut writer = VecWriter::new();
+        writer
             .u16(TYPE_SERVER_LIST)
             .len_prefixed_block("chunk", |w| {
                 let count = servers.len() as u16; // len_prefixed_block fails before this wraps
                 Ok(w.u16(total).u16(count).bytes(&entries(servers)))
-            })
-            .unwrap()
-            .finish()
+            })?;
+        Ok(writer)
     }
 
     #[test]
-    fn a_single_chunk_reply_decodes() {
+    fn a_single_chunk_reply_decodes() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
-            .bytes(&chunk(2, &[("One", "first"), ("Two", "second")]))
+            .bytes(&chunk(2, &[("One", "first"), ("Two", "second")])?)
             .finish();
 
-        let list = decode_server_list(&buf, encoding).unwrap();
+        let list = decode_server_list(&buf, encoding)?;
 
         assert_eq!(list.total, 2);
         assert_eq!(list.servers.len(), 2);
         assert_eq!(&*list.servers[0].name, "One");
         assert_eq!(&*list.servers[1].description, "second");
+        Ok(())
     }
 
     /// A tracker splits a long list, so the decoder reads past the first
     /// chunk.
     #[test]
-    fn a_split_reply_decodes_every_chunk() {
+    fn a_split_reply_decodes_every_chunk() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
-            .bytes(&chunk(3, &[("One", "first")]))
-            .bytes(&chunk(3, &[("Two", "second"), ("Three", "third")]))
+            .bytes(&chunk(3, &[("One", "first")])?)
+            .bytes(&chunk(3, &[("Two", "second"), ("Three", "third")])?)
             .finish();
 
-        let list = decode_server_list(&buf, encoding).unwrap();
+        let list = decode_server_list(&buf, encoding)?;
 
         assert_eq!(list.total, 3);
         let names: Vec<_> = list.servers.iter().map(|s| &*s.name).collect();
         assert_eq!(names, ["One", "Two", "Three"]);
+        Ok(())
     }
 
     #[test]
-    fn an_empty_list_decodes_to_no_servers() {
+    fn an_empty_list_decodes_to_no_servers() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
-            .bytes(&chunk(0, &[]))
+            .bytes(&chunk(0, &[])?)
             .finish();
 
-        let list = decode_server_list(&buf, encoding).unwrap();
+        let list = decode_server_list(&buf, encoding)?;
 
         assert_eq!(list.total, 0);
         assert!(list.servers.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn a_truncated_entry_is_rejected() {
+    fn a_truncated_entry_is_rejected() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let mut buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
-            .bytes(&chunk(1, &[("One", "first")]))
+            .bytes(&chunk(1, &[("One", "first")])?)
             .finish();
         buf.truncate(buf.len() - 3);
 
@@ -214,12 +217,13 @@ mod tests {
             decode_server_list(&buf, encoding),
             Err(TrackerError::UnexpectedEof { .. })
         ));
+        Ok(())
     }
 
     /// `data_size` frames the chunk, so padding after the last entry
     /// must not shift where the next chunk is read from.
     #[test]
-    fn padding_after_a_chunks_entries_is_skipped() {
+    fn padding_after_a_chunks_entries_is_skipped() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .bytes(b"HTRK")
@@ -230,21 +234,21 @@ mod tests {
                     .u16(1)
                     .bytes(&entries(&[("One", "first")]))
                     .bytes(&[0; 3])) // padding
-            })
-            .unwrap()
-            .bytes(&chunk(2, &[("Two", "second")]))
+            })?
+            .bytes(&chunk(2, &[("Two", "second")])?)
             .finish();
 
-        let list = decode_server_list(&buf, encoding).unwrap();
+        let list = decode_server_list(&buf, encoding)?;
 
         let names: Vec<_> = list.servers.iter().map(|s| &*s.name).collect();
         assert_eq!(names, ["One", "Two"]);
+        Ok(())
     }
 
     /// mhxd's own chunk splitting compares a hash bucket index with a
     /// server count, so a chunk's size and its entry count can disagree.
     #[test]
-    fn entries_overrunning_their_chunk_are_rejected() {
+    fn entries_overrunning_their_chunk_are_rejected() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .bytes(b"HTRK")
@@ -254,14 +258,14 @@ mod tests {
                 Ok(w.u16(2)
                     .u16(2) // one more entry than the chunk holds
                     .bytes(&entries(&[("One", "first")])))
-            })
-            .unwrap()
+            })?
             .finish();
 
         assert!(matches!(
             decode_server_list(&buf, encoding),
             Err(TrackerError::MalformedChunk { servers: 2, .. })
         ));
+        Ok(())
     }
 
     /// `data_size` counts from just past itself, so it must cover at

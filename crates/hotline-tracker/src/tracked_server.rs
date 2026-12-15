@@ -83,7 +83,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tracked_server_round_trips() {
+    fn tracked_server_round_trips() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let buf = VecWriter::new()
             .bytes(&[127, 0, 0, 1])
@@ -95,11 +95,12 @@ mod tests {
             .pstring("A description")
             .finish();
 
-        let (server, consumed) = TrackedServer::decode(&buf, encoding).unwrap();
+        let (server, consumed) = TrackedServer::decode(&buf, encoding)?;
         assert_eq!(consumed, buf.len());
         assert_eq!(server.ip, [127, 0, 0, 1]);
         assert_eq!(server.port, 5500);
         assert_eq!(&*server.name, "Test Server");
         assert_eq!(&*server.description, "A description");
+        Ok(())
     }
 }

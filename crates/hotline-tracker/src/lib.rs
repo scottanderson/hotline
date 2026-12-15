@@ -75,9 +75,10 @@ mod tests {
     }
 
     #[test]
-    fn reply_header_round_trips() {
+    fn reply_header_round_trips() -> anyhow::Result<()> {
         let bytes = encode_client_request_v1();
-        assert_eq!(decode_reply_header(&bytes).unwrap(), 1);
+        assert_eq!(decode_reply_header(&bytes)?, 1);
+        Ok(())
     }
 
     #[test]

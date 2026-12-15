@@ -88,6 +88,7 @@ where
 mod tests {
     use std::borrow::Cow;
 
+    use anyhow::Context;
     use hotline_proto::wire::{VecWriter, Writer};
     use hotline_proto::{Encode, text_encoding};
 
@@ -128,35 +129,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_flat_file_keeps_the_resource_fork_and_info() {
+    async fn read_flat_file_keeps_the_resource_fork_and_info() -> anyhow::Result<()> {
         let wire = flat(&[
             fork(*b"INFO", &info_data()),
             fork(*b"DATA", b"data fork"),
             fork(*b"MACR", b"rsrc"),
         ]);
         let (mut data, mut rsrc) = (Vec::new(), Vec::new());
-        let received = read_flat_file(&mut &wire[..], &mut data, &mut rsrc, text_encoding::DEFAULT)
-            .await
-            .unwrap();
+        let received =
+            read_flat_file(&mut &wire[..], &mut data, &mut rsrc, text_encoding::DEFAULT).await?;
         assert_eq!(data, b"data fork");
         assert_eq!(rsrc, b"rsrc");
         assert_eq!((received.data_len, received.rsrc_len), (9, 4));
-        let info = received.info.unwrap();
+        let info = received.info.context("no info fork")?;
         assert_eq!((&info.file_type, &info.creator), (b"APPL", b"HTLC"));
         assert_eq!(&*info.name, "Hotline");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn read_flat_file_decodes_the_start_of_a_long_info_fork() {
+    async fn read_flat_file_decodes_the_start_of_a_long_info_fork() -> anyhow::Result<()> {
         let mut info = info_data();
         info.resize(FlatFileInfo::MAX_LEN + 100, 0);
         let wire = flat(&[fork(*b"INFO", &info), fork(*b"DATA", b"data fork")]);
         let (mut data, mut rsrc) = (Vec::new(), Vec::new());
-        let received = read_flat_file(&mut &wire[..], &mut data, &mut rsrc, text_encoding::DEFAULT)
-            .await
-            .unwrap();
+        let received =
+            read_flat_file(&mut &wire[..], &mut data, &mut rsrc, text_encoding::DEFAULT).await?;
         assert_eq!(data, b"data fork");
-        assert_eq!(&*received.info.unwrap().name, "Hotline");
+        assert_eq!(&*received.info.context("no info fork")?.name, "Hotline");
+        Ok(())
     }
 
     #[tokio::test]
