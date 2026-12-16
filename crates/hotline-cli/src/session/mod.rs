@@ -28,7 +28,7 @@ use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserName
 use hotline_proto::{Field, IncomingRequest, Opcode, Transaction};
 pub use keep_alive::KEEP_ALIVE;
 pub use mode::Mode;
-pub use request::{Next, Pending};
+pub use request::{Next, Pending, failure};
 use running::RunningTransfer;
 pub use threaded_news::{ArticleText, NewsFolder, NewsFolderNode, NewsTarget, NewsThread};
 pub use transfers::TransferLine;
@@ -162,12 +162,12 @@ impl ClientSession {
             let users = client.get_user_name_list().await;
             move |session: &mut Self| {
                 if let Err(e) = agreed {
-                    session.push(format!("failed to complete login: {e}"), LineKind::Error);
+                    session.push(failure("failed to complete login", &e), LineKind::Error);
                 }
                 match users {
                     Ok(users) => session.users = users,
                     Err(e) => {
-                        session.push(format!("failed to fetch user list: {e}"), LineKind::Error)
+                        session.push(failure("failed to fetch user list", &e), LineKind::Error)
                     }
                 }
             }
@@ -259,6 +259,14 @@ impl ClientSession {
             }
             _ => {}
         }
+    }
+
+    /// Show the [`myField_ErrorText`] (100) of a reply with no error, as the
+    /// text of a server message with no user shows.
+    ///
+    /// [`myField_ErrorText`]: hotline_proto::FieldId::ErrorText
+    pub fn show_error_text(&mut self, text: &str) {
+        self.push(display_text(text), LineKind::Error);
     }
 
     /// [`myTran_NewMsg`] (102): a new classic news post.

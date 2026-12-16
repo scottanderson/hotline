@@ -27,10 +27,9 @@ use connect::{Connection, Target, parse_address, short_address};
 use file_edit::FileEdit;
 use futures::StreamExt;
 use futures::future::{BoxFuture, OptionFuture};
-use hotline_client::HotlineClient;
+use hotline_client::{ClientEvent, HotlineClient};
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::HlPath;
-use hotline_proto::{IncomingRequest, Transaction};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::ExecutableCommand;
 use ratatui::crossterm::event::{
@@ -168,7 +167,7 @@ async fn run(
     let (lines_tx, mut lines_rx) = mpsc::unbounded_channel();
     // The connection that logged in, and its requests.
     let mut client: Option<HotlineClient> = None;
-    let mut events: Option<mpsc::UnboundedReceiver<Transaction<IncomingRequest>>> = None;
+    let mut events: Option<mpsc::UnboundedReceiver<ClientEvent>> = None;
     let mut tasks = Tasks::default();
     // A new connection and its login, while they run.
     let mut connecting: Option<BoxFuture<'static, anyhow::Result<Connection>>> = None;
@@ -197,7 +196,7 @@ async fn run(
             _ = tick.tick(), if tasks.is_busy() || !view.tasks.is_empty() => Wake::Tick,
             () = keep_alive, if client.is_some() && matches!(session.mode, Mode::Chat) => Wake::KeepAlive,
             Some(result) = OptionFuture::from(connecting.as_mut()) => Wake::Connected(result),
-            Some(tx) = request => Wake::Request(tx),
+            Some(event) = request => Wake::Server(event),
             ev = term_events.next() => Wake::Terminal(ev),
         };
         match wake {
@@ -231,8 +230,9 @@ async fn run(
                     }
                 }
             }
-            Wake::Request(None) => ended = Some(session.disconnect(Disconnect::Closed)),
-            Wake::Request(Some(tx)) => {
+            Wake::Server(None) => ended = Some(session.disconnect(Disconnect::Closed)),
+            Wake::Server(Some(ClientEvent::ErrorText(text))) => session.show_error_text(&text),
+            Wake::Server(Some(ClientEvent::Request(tx))) => {
                 happened = Bell::for_request(tx.opcode());
                 if let Some(tab) = ui::request_tab(session, &tx) {
                     happened |= Bell::for_tab(tab, view.tab, focused);
@@ -389,7 +389,7 @@ enum Wake {
     Connected(anyhow::Result<Connection>),
     /// Server-initiated traffic, such as chat and user list changes. `None`
     /// when the server closes the connection.
-    Request(Option<Transaction<IncomingRequest>>),
+    Server(Option<ClientEvent>),
     /// Terminal input. `None` or an error when the input ends.
     Terminal(Option<std::io::Result<Event>>),
 }

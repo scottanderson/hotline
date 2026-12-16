@@ -17,12 +17,11 @@ pub enum ClientError {
     Proto(#[from] hotline_proto::ProtoError),
 
     /// The server replied with a nonzero error code. Carries the
-    /// [`myField_ErrorText`] (100) field, or "unknown error" when the
-    /// reply has none.
+    /// [`myField_ErrorText`] (100) field, if the reply has one.
     ///
     /// [`myField_ErrorText`]: hotline_proto::FieldId::ErrorText
-    #[error("server error: {0}")]
-    Server(String),
+    #[error("server error: {}", .0.as_deref().unwrap_or("unknown error"))]
+    Server(Option<String>),
 
     /// The server's reply lacks a field that the request needs.
     #[error("the server's reply has no {0:?} field")]

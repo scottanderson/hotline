@@ -3,7 +3,7 @@
 use hotline_client::{FileInfo, HotlineClient};
 use hotline_proto::types::HlPath;
 
-use super::{ClientSession, Pending};
+use super::{ClientSession, Pending, failure};
 use crate::file_edit::FileEdit;
 use crate::line::LineKind;
 
@@ -46,7 +46,10 @@ impl ClientSession {
             move |session, (deleted, name)| match deleted {
                 Ok(()) => session.refresh_files(&client),
                 Err(e) => {
-                    session.push(format!("failed to delete {name}: {e}"), LineKind::Error);
+                    session.push(
+                        failure(format_args!("failed to delete {name}"), &e),
+                        LineKind::Error,
+                    );
                     Pending::ready(())
                 }
             }
@@ -87,7 +90,7 @@ impl ClientSession {
                 Ok(()) => session.refresh_files(&client),
                 Err(e) => {
                     session.push(
-                        format!("failed to {} {label}: {e}", edit.verb()),
+                        failure(format_args!("failed to {} {label}", edit.verb()), &e),
                         LineKind::Error,
                     );
                     Pending::ready(())

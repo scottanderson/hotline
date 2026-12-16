@@ -2,8 +2,10 @@
 
 An async [Hotline] client session on Tokio. `HotlineClient` connects,
 does the `TRTP` handshake, and logs in. Each request returns the
-server's reply. The server's requests, such as chat and user changes,
-come through a channel.
+server's reply, or `ClientError::Server` with the server's error text.
+The server's requests, such as chat and user changes, come through a
+channel as `ClientEvent`s. The error text of a reply with no error
+comes through the same channel.
 
 This crate is unstable. Each 0.x minor release can break its API.
 
@@ -24,8 +26,8 @@ async fn main() -> hotline_client::Result<()> {
     };
     client.agree(&info).await?;
     client.send_chat("Hello").await?;
-    while let Some(request) = events.recv().await {
-        println!("{request:?}");
+    while let Some(event) = events.recv().await {
+        println!("{event:?}");
     }
     Ok(())
 }

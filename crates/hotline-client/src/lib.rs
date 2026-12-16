@@ -4,8 +4,8 @@
 //! and runs a background read loop that demultiplexes incoming
 //! transactions: replies are routed back to the matching `request()` call
 //! by transaction ID, and server-initiated transactions (chat, user
-//! join/leave, news posts, ...) are delivered through the
-//! `mpsc::UnboundedReceiver<Transaction<IncomingRequest>>` that
+//! join/leave, news posts, ...) are delivered as [`ClientEvent`]s through
+//! the `mpsc::UnboundedReceiver<ClientEvent>` that
 //! [`HotlineClient::connect`] returns alongside the client.
 //!
 //! ```no_run
@@ -20,8 +20,8 @@
 //! };
 //! client.agree(&info).await?;
 //! client.send_chat("Hello").await?;
-//! while let Some(request) = events.recv().await {
-//!     println!("{request:?}");
+//! while let Some(event) = events.recv().await {
+//!     println!("{event:?}");
 //! }
 //! # Ok(())
 //! # }
@@ -32,6 +32,7 @@
 mod accounts;
 mod ban;
 mod client;
+mod client_event;
 mod client_info_text;
 mod client_user_info;
 mod error;
@@ -50,6 +51,7 @@ mod news;
 pub use accounts::{AccountChange, Password, UserAccount};
 pub use ban::Ban;
 pub use client::{HotlineClient, REQUEST_TIMEOUT};
+pub use client_event::ClientEvent;
 pub use client_info_text::ClientInfoText;
 pub use client_user_info::ClientUserInfo;
 pub use error::{ClientError, Result};

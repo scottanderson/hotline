@@ -4,9 +4,20 @@ use std::fmt::Display;
 use std::future::Future;
 
 use futures::future::BoxFuture;
+use hotline_client::ClientError;
 
-use super::ClientSession;
+use super::{ClientSession, display_text};
 use crate::line::LineKind;
+
+/// The error line of a request that fails with `e`. A server error shows
+/// only its text, or `failed` with "unknown error" when it has no text.
+pub fn failure(failed: impl Display, e: &ClientError) -> String {
+    match e {
+        ClientError::Server(Some(text)) => display_text(text),
+        ClientError::Server(None) => format!("{failed}: unknown error"),
+        e => format!("{failed}: {e}"),
+    }
+}
 
 /// What a reply does to the session.
 type Apply<T> = Box<dyn FnOnce(&mut ClientSession) -> Next<T> + Send>;
@@ -35,24 +46,23 @@ impl<T: 'static> Pending<T> {
         }))
     }
 
-    /// Wait for `future`, then give its value to `ok`. A failure shows
-    /// `failed` and the error as an error line, and gives `T::default()`.
-    pub(super) fn report<V, E>(
-        future: impl Future<Output = Result<V, E>> + Send + 'static,
+    /// Wait for `future`, then give its value to `ok`. A failure shows its
+    /// [`failure`] as an error line, and gives `T::default()`.
+    pub(super) fn report<V>(
+        future: impl Future<Output = Result<V, ClientError>> + Send + 'static,
         failed: impl Display + Send + 'static,
         ok: impl FnOnce(&mut ClientSession, V) -> T + Send + 'static,
     ) -> Self
     where
         T: Default,
         V: Send + 'static,
-        E: Display + Send + 'static,
     {
         Self::new(async move {
             let result = future.await;
             move |session: &mut ClientSession| match result {
                 Ok(value) => ok(session, value),
                 Err(e) => {
-                    session.push(format!("{failed}: {e}"), LineKind::Error);
+                    session.push(failure(&failed, &e), LineKind::Error);
                     T::default()
                 }
             }
@@ -121,5 +131,34 @@ impl<T: 'static> Pending<T> {
                 Next::Then(request) => self = request,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_shows_only_the_text_of_a_server_error() {
+        let error = ClientError::Server(Some(String::from("\rno")));
+        assert_eq!(failure("failed to post", &error), "no");
+    }
+
+    #[test]
+    fn failure_shows_unknown_error_for_a_server_error_with_no_text() {
+        let error = ClientError::Server(None);
+        assert_eq!(
+            failure("failed to post", &error),
+            "failed to post: unknown error"
+        );
+    }
+
+    #[test]
+    fn failure_shows_what_failed_with_another_error() {
+        let error = ClientError::Timeout;
+        assert_eq!(
+            failure("failed to post", &error),
+            "failed to post: the server did not reply in time"
+        );
     }
 }

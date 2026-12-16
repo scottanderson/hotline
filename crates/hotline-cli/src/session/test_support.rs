@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use hotline_client::{ClientUserInfo, HotlineClient};
+use hotline_client::{ClientEvent, ClientUserInfo, HotlineClient};
 use hotline_proto::{Field, IncomingRequest, Opcode, Transaction, text_encoding};
 use hotline_server::{Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
@@ -46,13 +46,15 @@ pub fn request(opcode: Opcode, fields: Vec<Field>) -> Transaction<IncomingReques
 
 /// The next request with `opcode`, skipping every other request.
 pub async fn next_request(
-    events: &mut UnboundedReceiver<Transaction<IncomingRequest>>,
+    events: &mut UnboundedReceiver<ClientEvent>,
     opcode: Opcode,
 ) -> Transaction<IncomingRequest> {
     timeout(WAIT, async {
         loop {
-            let tx = events.recv().await.expect("connection open");
-            if tx.opcode() == opcode {
+            let event = events.recv().await.expect("connection open");
+            if let ClientEvent::Request(tx) = event
+                && tx.opcode() == opcode
+            {
                 return tx;
             }
         }
@@ -65,10 +67,7 @@ pub async fn next_request(
 pub async fn join_admin(
     addr: SocketAddr,
     name: &str,
-) -> (
-    HotlineClient,
-    UnboundedReceiver<Transaction<IncomingRequest>>,
-) {
+) -> (HotlineClient, UnboundedReceiver<ClientEvent>) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login("admin", "admin").await.unwrap();
     next_request(&mut events, Opcode::ShowAgreement).await;

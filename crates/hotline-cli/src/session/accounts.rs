@@ -14,7 +14,7 @@
 use hotline_client::{AccountChange, HotlineClient, UserAccount};
 use hotline_proto::consts::Access;
 
-use super::{ClientSession, Pending};
+use super::{ClientSession, Pending, failure};
 use crate::line::LineKind;
 
 /// The lowest server version that lists and saves accounts in bulk.
@@ -53,7 +53,7 @@ impl ClientSession {
                 }
                 Err(e) => {
                     session.accounts = Some(Vec::new());
-                    session.push(format!("failed to list accounts: {e}"), LineKind::Error);
+                    session.push(failure("failed to list accounts", &e), LineKind::Error);
                 }
             }
         })
@@ -105,7 +105,10 @@ impl ClientSession {
             Ok(()) if bulk => session.list_accounts(&client),
             Ok(()) => Self::open_account(&client, &login).map(|_, _| ()),
             Err(e) => {
-                session.push(format!("failed to save {login}: {e}"), LineKind::Error);
+                session.push(
+                    failure(format_args!("failed to save {login}"), &e),
+                    LineKind::Error,
+                );
                 Pending::ready(())
             }
         })

@@ -6,7 +6,7 @@ use hotline_proto::consts::Access;
 use hotline_proto::text_encoding;
 use hotline_proto::types::{HlDate, HlPath, NewsArticleSummary, NewsCategoryListEntry};
 
-use super::{ClientSession, Pending};
+use super::{ClientSession, Pending, failure};
 use crate::line::LineKind;
 
 /// The kind of folder in threaded news.
@@ -172,7 +172,7 @@ impl ClientSession {
                 }
                 Err(e) => {
                     session.news_folders = Some(Vec::new());
-                    session.push(format!("failed to list news: {e}"), LineKind::Error);
+                    session.push(failure("failed to list news", &e), LineKind::Error);
                 }
             }
         })
@@ -390,7 +390,7 @@ impl ClientSession {
             move |session, posted| match posted {
                 Ok(()) => session.list_news_threads(&client),
                 Err(e) => {
-                    session.push(format!("failed to post: {e}"), LineKind::Error);
+                    session.push(failure("failed to post", &e), LineKind::Error);
                     Pending::ready(())
                 }
             }
@@ -463,7 +463,7 @@ impl ClientSession {
                     let client = client.clone();
                     move |session, deleted| {
                         if let Err(e) = deleted {
-                            session.push(format!("failed to delete: {e}"), LineKind::Error);
+                            session.push(failure("failed to delete", &e), LineKind::Error);
                             return Pending::ready(());
                         }
                         if session
@@ -529,7 +529,10 @@ impl ClientSession {
             let client = client.clone();
             move |session, (created, name)| {
                 if let Err(e) = created {
-                    session.push(format!("failed to create {name}: {e}"), LineKind::Error);
+                    session.push(
+                        failure(format_args!("failed to create {name}"), &e),
+                        LineKind::Error,
+                    );
                     return Pending::ready(());
                 }
                 match path.and_then(|path| session.news_folder_row(&path)) {

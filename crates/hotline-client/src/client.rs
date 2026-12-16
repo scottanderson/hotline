@@ -10,8 +10,8 @@ use hotline_proto::htxf::HtxfHeader;
 use hotline_proto::text_encoding::EncodingHandle;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, UserNameWithInfo};
 use hotline_proto::{
-    Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, IncomingRequest, Opcode,
-    OutgoingRequest, ServerHandshake, Transaction,
+    Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, Opcode, OutgoingRequest,
+    ServerHandshake, Transaction,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -20,6 +20,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::codec::{FramedRead, FramedWrite};
 
 use crate::ban::Ban;
+use crate::client_event::ClientEvent;
 use crate::client_info_text::ClientInfoText;
 use crate::client_user_info::ClientUserInfo;
 use crate::error::{ClientError, Result};
@@ -60,6 +61,8 @@ struct Shared {
     connected: Instant,
     /// When a transaction last went either way, in nanoseconds after `connected`.
     last_traffic: AtomicU64,
+    /// The event stream. The stream ends when [`read_loop`] ends.
+    events: mpsc::WeakUnboundedSender<ClientEvent>,
 }
 
 /// The write half of the connection, used only by the clones of
@@ -88,7 +91,7 @@ impl HotlineClient {
     /// list changes, news posts, disconnect notices, etc).
     pub async fn connect<A: ToSocketAddrs>(
         addr: A,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Transaction<IncomingRequest>>)> {
+    ) -> Result<(Self, mpsc::UnboundedReceiver<ClientEvent>)> {
         let mut stream = TcpStream::connect(addr).await?;
         let peer = stream.peer_addr()?;
 
@@ -106,12 +109,13 @@ impl HotlineClient {
         let (read_half, write_half) = stream.into_split();
         let reader = FramedRead::new(read_half, TransactionCodec::for_client(encoding.clone()));
         let writer = FramedWrite::new(write_half, TransactionCodec::for_client(encoding.clone()));
+        let (event_tx, event_rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             pending: Mutex::new(PendingState::Open(HashMap::new())),
             connected: Instant::now(),
             last_traffic: AtomicU64::new(0),
+            events: event_tx.downgrade(),
         });
-        let (event_tx, event_rx) = mpsc::unbounded_channel();
         tokio::spawn(read_loop(reader, shared.clone(), event_tx));
 
         Ok((
@@ -135,9 +139,31 @@ impl HotlineClient {
     }
 
     /// Send a request transaction and wait up to [`REQUEST_TIMEOUT`] for its
-    /// matching reply. Returns `Err` if the server replied with a nonzero
-    /// error code.
+    /// matching reply. Returns [`ClientError::Server`] if the server replied
+    /// with a nonzero error code. The [`myField_ErrorText`] (100) of a reply
+    /// with error code 0 goes on the event stream as
+    /// [`ClientEvent::ErrorText`].
+    ///
+    /// [`myField_ErrorText`]: hotline_proto::FieldId::ErrorText
     pub async fn request(
+        &self,
+        opcode: Opcode,
+        fields: Vec<Field<Built<'_>>>,
+    ) -> Result<Transaction<IncomingReply>> {
+        let reply = self.request_unchecked(opcode, fields).await?;
+        let text = reply.string(FieldId::ErrorText);
+        if reply.is_error() {
+            return Err(ClientError::Server(text));
+        }
+        if let Some(text) = text {
+            self.shared.send_event(ClientEvent::ErrorText(text));
+        }
+        Ok(reply)
+    }
+
+    /// Send a request transaction and wait up to [`REQUEST_TIMEOUT`] for its
+    /// matching reply, with any error code.
+    async fn request_unchecked(
         &self,
         opcode: Opcode,
         fields: Vec<Field<Built<'_>>>,
@@ -169,22 +195,15 @@ impl HotlineClient {
         }
         self.shared.touch();
 
-        let reply = match tokio::time::timeout(REQUEST_TIMEOUT, reply_rx).await {
-            Ok(reply) => reply.map_err(|_| ClientError::ConnectionClosed)?,
+        match tokio::time::timeout(REQUEST_TIMEOUT, reply_rx).await {
+            Ok(reply) => reply.map_err(|_| ClientError::ConnectionClosed),
             Err(_) => {
                 if let PendingState::Open(map) = &mut *self.shared.pending.lock().await {
                     map.remove(&id);
                 }
-                return Err(ClientError::Timeout);
+                Err(ClientError::Timeout)
             }
-        };
-        if reply.is_error() {
-            let msg = reply
-                .string(FieldId::ErrorText)
-                .unwrap_or_else(|| "unknown error".to_string());
-            return Err(ClientError::Server(msg));
         }
-        Ok(reply)
     }
 
     /// Log in with the given credentials, [`myTran_Login`] (107). `login`
@@ -373,11 +392,11 @@ impl HotlineClient {
     }
 
     /// Tell the server that the connection is in use,
-    /// [`myTran_KeepConnectionAlive`] (500).
+    /// [`myTran_KeepConnectionAlive`] (500). The reply is not checked.
     ///
     /// [`myTran_KeepConnectionAlive`]: hotline_proto::Opcode::KeepConnectionAlive
     pub async fn keep_connection_alive(&self) -> Result<()> {
-        self.request(Opcode::KeepConnectionAlive, Vec::new())
+        self.request_unchecked(Opcode::KeepConnectionAlive, Vec::new())
             .await?;
         Ok(())
     }
@@ -695,19 +714,26 @@ impl Shared {
         let nanos = u64::try_from(self.connected.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.last_traffic.fetch_max(nanos, Ordering::Relaxed);
     }
+
+    /// Put `event` on the event stream, if the stream is open.
+    fn send_event(&self, event: ClientEvent) {
+        if let Some(events) = self.events.upgrade() {
+            let _ = events.send(event);
+        }
+    }
 }
 
 /// Forwards each request the server sends until the connection ends.
 async fn read_loop(
     mut reader: FramedRead<OwnedReadHalf, TransactionCodec<Client>>,
     shared: Arc<Shared>,
-    events: mpsc::UnboundedSender<Transaction<IncomingRequest>>,
+    events: mpsc::UnboundedSender<ClientEvent>,
 ) {
     while let Some(Ok(tx)) = reader.next().await {
         shared.touch();
         match tx {
             Incoming::Request(request) => {
-                let _ = events.send(request);
+                let _ = events.send(ClientEvent::Request(request));
             }
             Incoming::Reply(reply) => {
                 let sender = match &mut *shared.pending.lock().await {
@@ -729,6 +755,8 @@ async fn read_loop(
 
 #[cfg(test)]
 mod tests {
+    use hotline_proto::{IncomingRequest, OutgoingReply};
+
     use super::*;
 
     #[tokio::test]
@@ -743,12 +771,13 @@ mod tests {
             read_half,
             TransactionCodec::for_client(EncodingHandle::default()),
         );
+        let (events_tx, mut events) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             pending: Mutex::new(PendingState::Open(HashMap::new())),
             connected: Instant::now(),
             last_traffic: AtomicU64::new(0),
+            events: events_tx.downgrade(),
         });
-        let (events_tx, mut events) = mpsc::unbounded_channel();
         tokio::spawn(read_loop(reader, shared, events_tx));
 
         let mut server = FramedWrite::new(
@@ -763,7 +792,84 @@ mod tests {
             .await
             .unwrap();
 
-        let server_msg = events.recv().await.unwrap();
+        let Some(ClientEvent::Request(server_msg)) = events.recv().await else {
+            panic!("a request");
+        };
         assert_eq!(server_msg.opcode(), Opcode::ServerMsg);
+    }
+
+    /// A server on a free port that does the handshake and answers one
+    /// request with `reply`.
+    async fn answer_once(
+        reply: impl FnOnce(&Transaction<IncomingRequest>) -> Transaction<OutgoingReply> + Send + 'static,
+    ) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut handshake = [0; ClientHandshake::LEN];
+            stream.read_exact(&mut handshake).await.unwrap();
+            stream
+                .write_all(&ServerHandshake::OK.encode())
+                .await
+                .unwrap();
+            let (read_half, write_half) = stream.into_split();
+            let mut reader = FramedRead::new(
+                read_half,
+                TransactionCodec::for_server(EncodingHandle::default()),
+            );
+            let mut writer = FramedWrite::new(
+                write_half,
+                TransactionCodec::for_server(EncodingHandle::default()),
+            );
+            let Some(Ok(Incoming::Request(request))) = reader.next().await else {
+                panic!("a request");
+            };
+            writer.send(reply(&request)).await.unwrap();
+            // Keep the connection open until the client closes it.
+            while reader.next().await.is_some() {}
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn request_sends_the_error_text_of_a_reply_with_no_error_as_an_event() {
+        let addr =
+            answer_once(|request| request.reply(vec![Field::string(FieldId::ErrorText, "note")]))
+                .await;
+        let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
+        client.request(Opcode::GetMsgs, vec![]).await.unwrap();
+        let Some(ClientEvent::ErrorText(text)) = events.recv().await else {
+            panic!("an error text");
+        };
+        assert_eq!(text, "note");
+    }
+
+    #[tokio::test]
+    async fn request_gives_the_error_text_of_an_error_in_the_error() {
+        let addr = answer_once(|request| request.reply_error("no")).await;
+        let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
+        let result = client.request(Opcode::GetMsgs, vec![]).await;
+        assert!(
+            matches!(&result, Err(ClientError::Server(Some(text))) if text == "no"),
+            "{result:?}"
+        );
+        client.close().await.unwrap();
+        assert!(events.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn keep_connection_alive_does_not_check_the_reply() {
+        let addr = answer_once(|request| request.reply_error("no")).await;
+        let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
+        client.keep_connection_alive().await.unwrap();
+        client.close().await.unwrap();
+        assert!(events.recv().await.is_none());
+    }
+
+    #[test]
+    fn server_error_with_no_text_shows_unknown_error() {
+        let error = ClientError::Server(None);
+        assert_eq!(error.to_string(), "server error: unknown error");
     }
 }

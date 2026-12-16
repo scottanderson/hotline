@@ -1,9 +1,10 @@
 //! A connection to a server, and the login on it.
 
-use hotline_client::{HotlineClient, LoginResult};
+use hotline_client::{ClientEvent, HotlineClient, LoginResult};
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::{IncomingRequest, Transaction};
 use tokio::sync::mpsc;
+
+use crate::session::failure;
 
 /// The port of a server whose address names none.
 pub const DEFAULT_PORT: u16 = 5500;
@@ -61,8 +62,8 @@ pub fn short_address(host: &str, port: u16) -> String {
 /// A connection that has logged in.
 pub struct Connection {
     pub client: HotlineClient,
-    /// The requests of the server.
-    pub events: mpsc::UnboundedReceiver<Transaction<IncomingRequest>>,
+    /// The events of the server.
+    pub events: mpsc::UnboundedReceiver<ClientEvent>,
     pub login: LoginResult,
 }
 
@@ -70,7 +71,10 @@ pub struct Connection {
 pub async fn connect(target: Target) -> anyhow::Result<Connection> {
     let (client, events) = HotlineClient::connect(target.address()).await?;
     client.encoding().set(target.encoding);
-    let login = client.login(&target.login, &target.password).await?;
+    let login = client
+        .login(&target.login, &target.password)
+        .await
+        .map_err(|e| anyhow::anyhow!(failure("failed to log in", &e)))?;
     Ok(Connection {
         client,
         events,

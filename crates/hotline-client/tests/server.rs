@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hotline_client::{
-    AccountChange, Ban, ClientError, ClientUserInfo, HotlineClient, Password, UserAccount,
+    AccountChange, Ban, ClientError, ClientEvent, ClientUserInfo, HotlineClient, Password,
+    UserAccount,
 };
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::FolderItemHeader;
@@ -58,13 +59,15 @@ async fn start_server_config(config: ServerConfig, providers: Providers) -> Sock
 
 /// The next request with `opcode`, skipping every other request.
 async fn next_request(
-    events: &mut UnboundedReceiver<Transaction<IncomingRequest>>,
+    events: &mut UnboundedReceiver<ClientEvent>,
     opcode: Opcode,
 ) -> Transaction<IncomingRequest> {
     timeout(WAIT, async {
         loop {
-            let tx = events.recv().await.expect("connection open");
-            if tx.opcode() == opcode {
+            let event = events.recv().await.expect("connection open");
+            if let ClientEvent::Request(tx) = event
+                && tx.opcode() == opcode
+            {
                 return tx;
             }
         }
@@ -79,10 +82,7 @@ async fn join_as(
     login: &str,
     password: &str,
     nick: &str,
-) -> (
-    HotlineClient,
-    UnboundedReceiver<Transaction<IncomingRequest>>,
-) {
+) -> (HotlineClient, UnboundedReceiver<ClientEvent>) {
     let (client, mut events) = HotlineClient::connect(addr).await.unwrap();
     client.login(login, password).await.unwrap();
     next_request(&mut events, Opcode::ShowAgreement).await;
@@ -97,13 +97,7 @@ async fn join_as(
 }
 
 /// Log in as `guest` under `nick` and accept the agreement.
-async fn join(
-    addr: SocketAddr,
-    nick: &str,
-) -> (
-    HotlineClient,
-    UnboundedReceiver<Transaction<IncomingRequest>>,
-) {
+async fn join(addr: SocketAddr, nick: &str) -> (HotlineClient, UnboundedReceiver<ClientEvent>) {
     join_as(addr, "guest", "", nick).await
 }
 

@@ -15,7 +15,7 @@ use tokio::io::{AsyncSeekExt, BufReader, BufWriter};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::running::{Counted, Kind, Progress};
-use super::{ClientSession, Pending};
+use super::{ClientSession, Pending, failure};
 use crate::line::{Line, LineKind};
 use crate::transfer::{Conflict, Start};
 
@@ -94,7 +94,8 @@ impl ClientSession {
                             if start != Start::Resume {
                                 let _ = tokio::fs::remove_file(&partial).await;
                             }
-                            let line = Line::error(format!("failed to download {name}: {e}"));
+                            let line =
+                                Line::error(failure(format_args!("failed to download {name}"), &e));
                             let _ = lines.send(TransferLine::Ended(line));
                             return;
                         }
@@ -191,7 +192,8 @@ impl ClientSession {
                             if start == Start::Ask {
                                 let _ = tokio::fs::remove_dir(&root).await;
                             }
-                            let line = Line::error(format!("failed to download {name}: {e}"));
+                            let line =
+                                Line::error(failure(format_args!("failed to download {name}"), &e));
                             let _ = lines.send(TransferLine::Ended(line));
                             return;
                         }
@@ -379,7 +381,7 @@ async fn start_file_upload(
     let upload = client
         .upload_file(path, name, size, resume)
         .await
-        .map_err(|e| format!("failed to upload {name}: {e}"))?;
+        .map_err(|e| failure(format_args!("failed to upload {name}"), &e))?;
     let offset = upload.offset();
     file.seek(SeekFrom::Start(offset.into()))
         .await
@@ -432,7 +434,7 @@ async fn start_folder_upload(
     let upload = client
         .upload_folder(path, name, item_count, total_size, resume)
         .await
-        .map_err(|e| format!("failed to upload {name}: {e}"))?;
+        .map_err(|e| failure(format_args!("failed to upload {name}"), &e))?;
     let name = name.to_string();
     let text = format!("uploading {name} ({item_count} items)");
     progress.set_item_count(item_count);
