@@ -31,7 +31,8 @@ impl HotlineClient {
         name: &'a str,
     ) -> Result<Vec<Field<Built<'a>>>> {
         let mut fields = vec![Field::string(FieldId::FileName, name)];
-        fields.extend(self.file_path_field(path)?);
+        let field = self.file_path_field(path)?;
+        fields.extend(field);
         Ok(fields)
     }
 
@@ -105,7 +106,8 @@ impl HotlineClient {
     /// [`myTran_MoveFile`]: hotline_proto::Opcode::MoveFile
     pub async fn move_file(&self, path: &HlPath, name: &str, new_path: &HlPath) -> Result<()> {
         let mut fields = self.name_fields(path, name)?;
-        fields.extend(self.path_field(FieldId::FileNewPath, new_path)?);
+        let field = self.path_field(FieldId::FileNewPath, new_path)?;
+        fields.extend(field);
         self.request(Opcode::MoveFile, fields).await?;
         Ok(())
     }
@@ -121,7 +123,8 @@ impl HotlineClient {
         new_path: &HlPath,
     ) -> Result<()> {
         let mut fields = self.name_fields(path, name)?;
-        fields.extend(self.path_field(FieldId::FileNewPath, new_path)?);
+        let field = self.path_field(FieldId::FileNewPath, new_path)?;
+        fields.extend(field);
         self.request(Opcode::MakeFileAlias, fields).await?;
         Ok(())
     }

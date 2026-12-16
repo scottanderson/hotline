@@ -34,13 +34,14 @@ impl UserNameWithInfo {
     /// Decode from a field's raw data.
     pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(buf);
-        let mut r = ArrayReader::new(slice.array::<{ Self::LEN }>()?);
+        let mut r = slice.array::<{ Self::LEN }>().map(ArrayReader::new)?;
         let user_id = r.u16();
         let icon = r.u16();
         let flags = r.u16();
         let name_len = r.u16();
         r.finish();
-        let name = encoding.decode(slice.bytes(name_len.into())?);
+        let bytes = slice.bytes(name_len.into())?;
+        let name = encoding.decode(bytes);
         Ok(Self {
             user_id,
             icon,

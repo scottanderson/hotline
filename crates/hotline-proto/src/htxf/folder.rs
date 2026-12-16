@@ -52,7 +52,7 @@ impl FolderItemHeader {
     /// past the wire form's own leading `size` field.
     pub fn decode_body(body: &[u8], encoding: Encoding) -> Result<Self> {
         let mut slice = SliceReader::new(body);
-        let mut r = ArrayReader::new(slice.array::<{ Self::LEN }>()?);
+        let mut r = slice.array::<{ Self::LEN }>().map(ArrayReader::new)?;
         let is_folder = r.u16() & 1 != 0;
         r.finish();
         let path = HlPath::decode(slice.rest(), encoding)?;

@@ -164,12 +164,12 @@ impl<Z: chrono::TimeZone> Reader<'_, Z> {
                 return Err("HLNZ article list has a loop");
             }
             self.remaining = self.remaining.saturating_sub(1);
-            let item = ItemBlock::decode(
-                self.block(offset)?
-                    .first_chunk()
-                    .copied()
-                    .ok_or("HLNZ article is cut short")?,
-            );
+            let bytes = self
+                .block(offset)?
+                .first_chunk()
+                .copied()
+                .ok_or("HLNZ article is cut short")?;
+            let item = ItemBlock::decode(bytes);
             if item.id == 0 {
                 return Err("HLNZ article id is 0");
             }
@@ -216,13 +216,14 @@ impl<Z: chrono::TimeZone> Reader<'_, Z> {
     /// The flavor at block `offset`: the next flavor's offset, the MIME
     /// type, and the body as stored.
     fn flavor(&self, offset: u32) -> Option<(u32, Box<str>, Box<[u8]>)> {
-        let mut r = SliceReader::new(self.block(offset).ok()?);
+        let block = self.block(offset).ok()?;
+        let mut r = SliceReader::new(block);
         let next = r.u32().ok()?;
         let size = r.u32().ok()?;
-        let type_len = usize::from(r.u8().ok()?);
+        let type_len = r.u8().map(usize::from).ok()?;
         // The length byte and the padded type fill a multiple of 4 bytes.
         let padded_type = r.bytes(type_len | 3).ok()?;
-        let mime_type = String::from_utf8_lossy(padded_type.get(..type_len)?);
+        let mime_type = padded_type.get(..type_len).map(String::from_utf8_lossy)?;
         let body = r.bytes(size as usize).ok()?.to_vec();
         let body = body_from_wire(&mime_type, body, self.encoding);
         Some((next, mime_type.into(), body))
@@ -239,11 +240,11 @@ impl NewsCategory {
         encoding: Encoding,
         zone: &impl chrono::TimeZone,
     ) -> Result<Self, &'static str> {
-        let header = Header::decode(
-            file.first_chunk()
-                .copied()
-                .ok_or("HLNZ header is cut short")?,
-        )?;
+        let bytes = file
+            .first_chunk()
+            .copied()
+            .ok_or("HLNZ header is cut short")?;
+        let header = Header::decode(bytes)?;
         let mut reader = Reader {
             file,
             zone,

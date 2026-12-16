@@ -100,7 +100,7 @@ impl ConnectForm {
         let named = !self.name.is_empty() && self.name != default;
         Some(Bookmark {
             name: named.then(|| self.name.clone()),
-            address: self.bookmark_address()?.into(),
+            address: self.bookmark_address()?.into_boxed_str(),
             login: self.login.as_str().into(),
             password: self.password.as_str().into(),
         })

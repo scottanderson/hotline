@@ -10,7 +10,8 @@ pub fn user_locale() -> Locale {
         .filter_map(|name| std::env::var(name).ok())
         .find(|value| !value.is_empty())
         .or_else(sys_locale::get_locale)
-        .and_then(|value| posix_locale(&value))
+        .as_deref()
+        .and_then(posix_locale)
         .unwrap_or(Locale::POSIX)
 }
 

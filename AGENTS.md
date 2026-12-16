@@ -73,7 +73,9 @@ voice. This applies to replies, comments, docs, and commit messages.
   reference when the function only reads it, a value when the type is a
   small `Copy` type, and no `self` when the function does not use it.
 - Prefer a method chain, and pass an associated function directly, as
-  in `.map(Field::encode)`, when the chain stays easy to read.
+  in `.map(Field::encode)`, when the chain stays easy to read. Add
+  `as_ref()` or `copied()` when the function needs a reference or a
+  value, as in `meta.as_ref().is_some_and(Metadata::is_dir)`.
 - A handler gets its validation from a `SharedState` call. The call
   returns `Result<T, &'static str>`, or `Result<T, Cow<'static, str>>`
   when the error has formatted text. The handler passes the error on
@@ -81,6 +83,16 @@ voice. This applies to replies, comments, docs, and commit messages.
   `Session::handle` makes the error reply.
 - Make a `Cow<'static, str>` error with `?` from a `&'static str` or a
   `String`. Do not write `Cow::Borrowed` or `Cow::Owned`.
+- Convert an error with `?`, not with `map_err(E::from)` or `.into()`.
+  Return an error with `Err(e)?`. A method chain can go on after a `?`,
+  as in `r.pstring()?.into_boxed_str()`. In production code, prefer to
+  keep a `?` and its chain out of a call argument, a tuple element, an
+  operand and a cast. Bind the value with a `let` first, as in `let
+  users = reply.user_list_entries()?; Ok(users)`, or convert it with a
+  `map` before the `?`, as in `r.u16().map(usize::from)?`. A tail
+  expression that already has the return type of the function stays
+  as it is, with no `?`, as in `partial.ok_or_else(|| …)`. Use `map_err`
+  only to make a different error, as in `.map_err(io::Error::other)`.
 - Each privilege check sends its own text, written at the check, in
   the form "You are not allowed to …". Where openline has its own text
   for a check, the check sends that text. The target checks for

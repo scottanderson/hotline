@@ -44,10 +44,10 @@ impl Session {
 
         let message = tx.string(FieldId::Data).unwrap_or_default();
         let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32);
-        if let Some((prefix, command_line)) = config
-            .console_prefix
-            .and_then(|prefix| Some((prefix, message.strip_prefix(prefix)?)))
-        {
+        if let Some((prefix, command_line)) = config.console_prefix.and_then(|prefix| {
+            let line = message.strip_prefix(prefix)?;
+            Some((prefix, line))
+        }) {
             return Ok(self
                 .on_console_command(prefix, command_line, chat_id, state, config)
                 .await);

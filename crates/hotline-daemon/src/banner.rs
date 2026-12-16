@@ -56,11 +56,13 @@ impl BannerProvider for FileBannerProvider {
     }
 
     async fn open_read(&self) -> io::Result<BoxedReader> {
-        Ok(Box::new(tokio::fs::File::open(&self.path).await?))
+        let file = tokio::fs::File::open(&self.path).await?;
+        Ok(Box::new(file))
     }
 
     async fn size(&self) -> io::Result<u64> {
-        Ok(tokio::fs::metadata(&self.path).await?.len())
+        let metadata = tokio::fs::metadata(&self.path).await?;
+        Ok(metadata.len())
     }
 }
 

@@ -102,7 +102,8 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
     ) -> std::result::Result<(String, HlPath), &'static str> {
         let name = tx.string(FieldId::FileName).unwrap_or_default();
-        Ok((name, self.path_field(tx, FieldId::FilePath)?))
+        let path = self.path_field(tx, FieldId::FilePath)?;
+        Ok((name, path))
     }
 
     /// [`myTran_DownloadFile`] (202): start a download. Allocates a transfer
@@ -595,13 +596,11 @@ impl Session {
         let (name, dir) = self.file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
-        let new_name = match tx
+        let new_name = tx
             .string(FieldId::FileNewName)
             .filter(|new_name| !new_name.is_empty() && *new_name != name)
-        {
-            Some(new_name) => Some(store.stored_name(&new_name)?),
-            None => None,
-        };
+            .map(|new_name| store.stored_name(&new_name))
+            .transpose()?;
         // A comment of one zero byte clears the comment.
         let comment = tx.string(FieldId::FileComment).map(|comment| {
             let comment = self.cut_string(state.policy().text_limits().file_comment, comment);

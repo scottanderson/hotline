@@ -40,9 +40,10 @@ impl FolderSender {
     /// or `None` if the server wants no data for the item.
     pub async fn send_item(&mut self, item: &FolderItemHeader) -> Result<Option<u64>> {
         if self.remaining == 0 {
-            return Err(
-                io::Error::new(io::ErrorKind::InvalidInput, "more items than declared").into(),
-            );
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "more items than declared",
+            ))?;
         }
         self.remaining = self.remaining.saturating_sub(1);
         if self.action_due {
@@ -51,9 +52,8 @@ impl FolderSender {
                 other => return Err(unexpected(other)),
             }
         }
-        self.stream
-            .write_all(&item.try_encode(self.encoding)?)
-            .await?;
+        let bytes = item.try_encode(self.encoding)?;
+        self.stream.write_all(&bytes).await?;
         match self.read_action().await? {
             FolderAction::NextFile => {
                 self.action_due = false;
@@ -69,7 +69,8 @@ impl FolderSender {
                 self.stream.read_exact(&mut len).await?;
                 let mut buf = vec![0u8; usize::from(u16::from_be_bytes(len))];
                 self.stream.read_exact(&mut buf).await?;
-                Ok(Some(u64::from(ResumeData::decode(&buf)?.data)))
+                let resume = ResumeData::decode(&buf)?;
+                Ok(Some(u64::from(resume.data)))
             }
             other => Err(unexpected(other)),
         }

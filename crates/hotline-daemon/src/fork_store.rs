@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use clap::ValueEnum;
 use hotline_server::{BoxedReader, BoxedWriter, FinderInfo};
 
-use crate::apple_double::{self, Sidecars};
+use crate::apple_double::{self, Sidecar, Sidecars};
 
 /// Stores the Mac metadata of the items on disk. Each `item` is the path
 /// of a file or folder. A store that cannot keep the Finder info or the
@@ -110,7 +110,7 @@ impl AppleDoubleStore {
         tokio::fs::symlink_metadata(item).await?;
         let _sidecars = self.sidecars.lock().await;
         if self.sidecars.contains(&apple_double::path_of(item)) {
-            return Err(io::ErrorKind::ResourceBusy.into());
+            Err(io::ErrorKind::ResourceBusy)?;
         }
         change().await
     }
@@ -151,7 +151,8 @@ impl ForkStore for AppleDoubleStore {
     async fn resource_fork_size(&self, item: &Path) -> u64 {
         apple_double::read(item)
             .await
-            .map_or(0, |sidecar| sidecar.resource_fork_len())
+            .as_ref()
+            .map_or(0, Sidecar::resource_fork_len)
     }
 
     async fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader> {

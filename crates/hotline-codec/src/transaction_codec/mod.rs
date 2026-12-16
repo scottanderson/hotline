@@ -142,7 +142,8 @@ impl<R: Role> Decoder for TransactionCodec<R> {
 
                     // Common case: whole in one part, with no part pending under this id.
                     if header.total_size == header.data_size && !self.partials.contains_key(&key) {
-                        return Ok(Some(header.finish_decode(&part_body, self.encoding())?));
+                        let transaction = header.finish_decode(&part_body, self.encoding())?;
+                        return Ok(Some(transaction));
                     }
 
                     // Split transaction: accumulate the parts under one id.
@@ -171,7 +172,8 @@ impl<R: Role> Decoder for TransactionCodec<R> {
                         continue;
                     }
                     let Partial { header, body } = partial.remove();
-                    return Ok(Some(header.finish_decode(&body, self.encoding())?));
+                    let transaction = header.finish_decode(&body, self.encoding())?;
+                    return Ok(Some(transaction));
                 }
             }
         }

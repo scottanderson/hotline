@@ -50,9 +50,9 @@ impl<'a, E> SliceReader<'a, E> {
     /// Read exactly `N` bytes.
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
         let end = self.pos.saturating_add(N);
-        let array = *self.rest().first_chunk().ok_or_else(|| self.eof(end))?;
+        let array = self.rest().first_chunk().ok_or_else(|| self.eof(end))?;
         self.pos = end;
-        Ok(array)
+        Ok(*array)
     }
 
     /// Read one byte.

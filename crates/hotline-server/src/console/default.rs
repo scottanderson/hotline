@@ -51,8 +51,8 @@ async fn target<'a>(args: &'a str, state: &SharedState) -> Result<(u32, &'a str)
     let mut uid = strtoul(args) as u32;
     if uid == 0 && !args.starts_with("0 ") {
         uid = nick_to_uid(&state.users().await, args)
-            .ok_or_else(|| format!("no such user \"{word}\""))?
-            .into();
+            .map(u32::from)
+            .ok_or_else(|| format!("no such user \"{word}\""))?;
     }
     Ok((uid, rest.trim_start_matches(' ')))
 }

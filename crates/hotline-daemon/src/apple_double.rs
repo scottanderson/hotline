@@ -134,7 +134,7 @@ impl AttrHeader {
     /// The header at [`AD_HEADER_END`] in `buf`. `None` without
     /// [`ATTR_MAGIC`].
     fn decode(buf: &[u8]) -> Option<Self> {
-        (u32_at(buf, AD_HEADER_END)? == ATTR_MAGIC).then_some(())?;
+        (u32_at(buf, AD_HEADER_END) == Some(ATTR_MAGIC)).then_some(())?;
         Some(Self {
             debug_tag: u32_at(buf, AD_HEADER_END + 4)?,
             total_size: u32_at(buf, AD_HEADER_END + 8)?,
@@ -201,9 +201,10 @@ impl Info {
             at,
             offset: u32_at(&self.buf, at).ok_or_else(out_of_range)?,
             len: u32_at(&self.buf, at.saturating_add(4)).ok_or_else(out_of_range)?,
-            name_len: *self
+            name_len: self
                 .buf
                 .get(at.saturating_add(10))
+                .copied()
                 .ok_or_else(out_of_range)?,
         })
     }
@@ -240,7 +241,8 @@ impl Info {
         let start = entry.offset as usize;
         let end = start.saturating_add(entry.len as usize);
         if end < ATTR_MAX_HDR_SIZE as usize {
-            return Ok(self.buf.get(start..end).ok_or_else(out_of_range)?.to_vec());
+            let value = self.buf.get(start..end).ok_or_else(out_of_range)?;
+            return Ok(value.to_vec());
         }
         read_at(
             &mut self.file,
@@ -252,7 +254,8 @@ impl Info {
 
     /// The Finder info, or `None` if there is none or it is all zero.
     fn finder_info_bytes(&self) -> Option<[u8; FINDER_INFO_LEN as usize]> {
-        let entry = self.entries.get(self.finder_info?)?;
+        let index = self.finder_info?;
+        let entry = self.entries.get(index)?;
         let start = entry.offset as usize;
         let bytes = self
             .buf
@@ -340,9 +343,7 @@ struct Span {
 fn finder_info_of(bytes: &[u8; FINDER_INFO_LEN as usize]) -> FinderInfo {
     let (file_type, rest) = bytes.split_first_chunk().unwrap_or((&[0; 4], &[]));
     let (creator, rest) = rest.split_first_chunk().unwrap_or((&[0; 4], &[]));
-    let flags = rest
-        .first_chunk()
-        .map_or(0, |&flags| u16::from_be_bytes(flags));
+    let flags = rest.first_chunk().copied().map_or(0, u16::from_be_bytes);
     FinderInfo {
         file_type: *file_type,
         creator: *creator,
@@ -421,7 +422,10 @@ pub async fn read(item: &Path) -> io::Result<Sidecar> {
             len: u64::from(entry.len),
         });
     let comment = match info.find_attr(&nul_terminated(COMMENT_NAME))?.0 {
-        Some(entry) => bplist::decode_string(&info.attr_value(&entry).await?),
+        Some(entry) => {
+            let plist = info.attr_value(&entry).await?;
+            bplist::decode_string(&plist)
+        }
         None => None,
     };
     Ok(Sidecar {
@@ -449,7 +453,8 @@ pub async fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
         .ok_or_else(no_attr)?;
     let mut info = get_info(file, true).await?.ok_or_else(no_attr)?;
     let index = info.finder_info.ok_or_else(no_attr)?;
-    let offset = info.entries.get(index).ok_or_else(out_of_range)?.offset as usize;
+    let entry = info.entries.get(index).ok_or_else(out_of_range)?;
+    let offset = entry.offset as usize;
     put(&mut info.buf, offset, &bytes)?;
     let end = offset.saturating_add(FINDER_INFO_LEN as usize);
     info.write(end.max(ATTR_HEADER_END as usize)).await?;
@@ -488,8 +493,13 @@ pub async fn open_resource_write(
     at: u64,
     claim: ForkClaim,
 ) -> io::Result<ResourceForkWriter> {
-    if !tokio::fs::metadata(item).await?.is_file() || !fork_is_last(item).await? {
-        return Err(io::ErrorKind::PermissionDenied.into());
+    let metadata = tokio::fs::metadata(item).await?;
+    if !metadata.is_file() {
+        Err(io::ErrorKind::PermissionDenied)?;
+    }
+    let is_last = fork_is_last(item).await?;
+    if !is_last {
+        Err(io::ErrorKind::PermissionDenied)?;
     }
     if at == 0 {
         ignore_no_attr(remove_attr(item, AttrName::ResourceFork).await)?;
@@ -499,7 +509,7 @@ pub async fn open_resource_write(
         .ok_or_else(no_attr)?;
     let mut info = get_info(file, true).await?.ok_or_else(no_attr)?;
     let index = info.fork.ok_or_else(no_attr)?;
-    let entry = *info.entries.get(index).ok_or_else(out_of_range)?;
+    let entry = info.entries.get(index).copied().ok_or_else(out_of_range)?;
     let fork_at = u64::from(entry.offset)
         .checked_add(at)
         .ok_or_else(out_of_range)?;
@@ -512,11 +522,12 @@ pub async fn open_resource_write(
     }
     let mut file = info.file;
     file.seek(SeekFrom::Start(fork_at)).await?;
+    let end = wire_u32(at)?;
     Ok(ResourceForkWriter {
         file: Some(file),
         end: at,
         entry: Entry {
-            len: entry.len.min(wire_u32(at)?),
+            len: entry.len.min(end),
             ..entry
         },
         entry_at: HEADER_LEN.saturating_add(index.saturating_mul(ENTRY_LEN)) as u64,
@@ -532,9 +543,8 @@ async fn fork_is_last(item: &Path) -> io::Result<bool> {
     let Some(file) = open_sidecar(item, Access::Read).await? else {
         return Ok(true);
     };
-    Ok(get_info(file, false)
-        .await?
-        .is_none_or(|info| info.fork_is_last()))
+    let info = get_info(file, false).await?;
+    Ok(info.as_ref().is_none_or(Info::fork_is_last))
 }
 
 /// Writes a resource fork from [`open_resource_write`]. Shutdown writes a
@@ -568,13 +578,15 @@ impl AsyncWrite for ResourceForkWriter {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let written = ready!(Pin::new(self.file()?).poll_write(cx, buf))?;
+        let file = self.file()?;
+        let written = ready!(Pin::new(file).poll_write(cx, buf))?;
         self.end = self.end.saturating_add(written as u64);
         Poll::Ready(Ok(written))
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(self.file()?).poll_flush(cx)
+        let file = self.file()?;
+        Pin::new(file).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -684,7 +696,7 @@ async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
     }
     if access == Access::Create && metadata.len() == 0 {
         if link_count(&metadata) > 1 {
-            return Err(io::ErrorKind::PermissionDenied.into());
+            Err(io::ErrorKind::PermissionDenied)?;
         }
         file.write_all(&new_sidecar(file_id(&metadata))).await?;
         file.flush().await?;
@@ -938,8 +950,8 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
         put(&mut buf, HEADER_LEN, &table)?;
         put(&mut buf, AD_HEADER_END, &attrs.encode())?;
         file.seek(SeekFrom::Start(0)).await?;
-        file.write_all(buf.get(..write_len).ok_or_else(out_of_range)?)
-            .await?;
+        let bytes = buf.get(..write_len).ok_or_else(out_of_range)?;
+        file.write_all(bytes).await?;
         file.flush().await?;
         file_len = file_len.max(write_len as u64);
     }
@@ -973,7 +985,7 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
 /// starts in the table, ends past the end of the file, or overlaps an
 /// entry before it.
 fn check_header(buf: &[u8], raw_len: usize, file_len: u64) -> Option<Vec<Entry>> {
-    if raw_len < HEADER_LEN || u32_at(buf, 0)? != MAGIC || u32_at(buf, 4)? != VERSION {
+    if raw_len < HEADER_LEN || u32_at(buf, 0) != Some(MAGIC) || u32_at(buf, 4) != Some(VERSION) {
         return None;
     }
     let count = u16_at(buf, 24)?;
@@ -1037,7 +1049,8 @@ async fn is_empty_fork(file: &mut File, entry: &Entry) -> bool {
 fn check_attrs(buf: &[u8], raw_len: usize, entry: &Entry) -> Option<AttrHeader> {
     let header = AttrHeader::decode(buf)?;
     let data_end = header.data_start.checked_add(header.data_length)?;
-    if header.total_size > entry.end()?
+    let entry_end = entry.end()?;
+    if header.total_size > entry_end
         || header.data_start < ATTR_HEADER_END
         || data_end > header.total_size
         || header.data_start as usize > raw_len
@@ -1050,14 +1063,15 @@ fn check_attrs(buf: &[u8], raw_len: usize, entry: &Entry) -> Option<AttrHeader> 
     let mut header_size = ATTR_HEADER_END;
     let mut data_size = 0u32;
     for _ in 0..header.num_attrs {
-        let name_len = *buf.get(at.saturating_add(10))?;
+        let name_len = buf.get(at.saturating_add(10)).copied()?;
         let name_at = at.saturating_add(11);
         let name_end = name_at.saturating_add(usize::from(name_len));
         if at.saturating_add(12) > buf_end || name_end > buf_end {
             return None;
         }
         let name = buf.get(name_at..name_end)?;
-        if name.iter().position(|&byte| byte == 0) != Some(usize::from(name_len).checked_sub(1)?) {
+        let nul_at = usize::from(name_len).checked_sub(1)?;
+        if name.iter().position(|&byte| byte == 0) != Some(nul_at) {
             return None;
         }
         let offset = u32_at(buf, at)?;
@@ -1100,8 +1114,11 @@ async fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result
     let mut info = get_info(file, false).await?.ok_or_else(no_attr)?;
     if info.attr_count() == 0 {
         remove(&path_of(item)).await?;
-        if matches!(name, AttrName::ResourceFork) && !tokio::fs::metadata(item).await?.is_file() {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        if matches!(name, AttrName::ResourceFork) {
+            let metadata = tokio::fs::metadata(item).await?;
+            if !metadata.is_file() {
+                Err(io::ErrorKind::PermissionDenied)?;
+            }
         }
         return Err(no_attr());
     }
@@ -1113,17 +1130,19 @@ async fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result
             if last {
                 return remove(&path_of(item)).await;
             }
-            let offset = info.entries.get(index).ok_or_else(out_of_range)?.offset as usize;
+            let entry = info.entries.get(index).ok_or_else(out_of_range)?;
+            let offset = entry.offset as usize;
             put(&mut info.buf, offset, &[0; FINDER_INFO_LEN as usize])?;
             let len = info.buf.len();
             info.write(len).await
         }
         AttrName::ResourceFork => {
-            if !tokio::fs::metadata(item).await?.is_file() {
-                return Err(io::ErrorKind::PermissionDenied.into());
+            let metadata = tokio::fs::metadata(item).await?;
+            if !metadata.is_file() {
+                Err(io::ErrorKind::PermissionDenied)?;
             }
             let index = info.fork.ok_or_else(no_attr)?;
-            let entry = *info.entries.get(index).ok_or_else(out_of_range)?;
+            let entry = info.entries.get(index).copied().ok_or_else(out_of_range)?;
             if entry.len == 0 {
                 return Err(no_attr());
             }
@@ -1164,7 +1183,8 @@ async fn remove_attr_entry(
     let data_end = header.data_end() as usize;
     let data_at = entry.offset as usize;
     let data_len = entry.len as usize;
-    let entry_len = attr_entry_len(u8::try_from(name_len).map_err(|_| out_of_range())?) as usize;
+    let name_len = u8::try_from(name_len).map_err(|_| out_of_range())?;
+    let entry_len = attr_entry_len(name_len) as usize;
     let split = data_end > ATTR_MAX_HDR_SIZE as usize;
     if !is_last {
         copy_within(
@@ -1247,7 +1267,7 @@ async fn set_attr(item: &Path, name: &str, value: &[u8]) -> io::Result<()> {
 /// times of `item` to the caller.
 async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Result<()> {
     if value.len() > ATTR_MAX_SIZE {
-        return Err(io::ErrorKind::InvalidInput.into());
+        Err(io::ErrorKind::InvalidInput)?;
     }
     let name = nul_terminated(name);
     let name_len =
@@ -1284,7 +1304,7 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
         }
         if !info.attr_valid(slot) || header.data_start.saturating_add(entry_len) > ATTR_MAX_HDR_SIZE
         {
-            return Err(io::ErrorKind::StorageFull.into());
+            Err(io::ErrorKind::StorageFull)?;
         }
         let free = header.total_size.saturating_sub(header.data_end());
         let needed = value_len.checked_add(entry_len).ok_or_else(out_of_range)?;
@@ -1294,7 +1314,7 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
                 .iter()
                 .all(|entry| matches!(entry.id, FINDER_INFO_ID | RESOURCE_FORK_ID));
             if !moves_only_the_fork {
-                return Err(io::ErrorKind::PermissionDenied.into());
+                Err(io::ErrorKind::PermissionDenied)?;
             }
             let mut grow = needed.saturating_sub(free).next_multiple_of(ATTR_BUF_SIZE);
             if !split && header.total_size.saturating_add(grow) > ATTR_MAX_HDR_SIZE {

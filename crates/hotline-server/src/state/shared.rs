@@ -527,11 +527,8 @@ impl SharedState {
         &self,
         login: &str,
     ) -> Result<Arc<dyn FileProvider>, &'static str> {
-        Ok(self
-            .account_stores()
-            .files(login)
-            .await?
-            .unwrap_or_else(|| self.providers.files.clone()))
+        let files = self.account_stores().files(login).await?;
+        Ok(files.unwrap_or_else(|| self.providers.files.clone()))
     }
 
     /// `login`'s own threaded news, or the shared threaded news. `Err` if
@@ -540,11 +537,8 @@ impl SharedState {
         &self,
         login: &str,
     ) -> Result<Arc<dyn ThreadedNewsProvider>, &'static str> {
-        Ok(self
-            .account_stores()
-            .threaded_news(login)
-            .await?
-            .unwrap_or_else(|| self.providers.threaded_news.clone()))
+        let news = self.account_stores().threaded_news(login).await?;
+        Ok(news.unwrap_or_else(|| self.providers.threaded_news.clone()))
     }
 
     /// List a directory as seen by `requester`. `dir` is empty for the
@@ -669,9 +663,9 @@ impl SharedState {
                     "Cannot resume upload of the file “{name}” because it is already fully transfered."
                 ))?;
             }
-            Ok(partial.ok_or_else(|| {
+            partial.ok_or_else(|| {
                 format!("Cannot resume upload of the file “{name}” because it does not exist.")
-            })?)
+            })
         } else if exists || partial.is_some() {
             Err(format!(
                 "Cannot accept upload because there is already a file named “{name}”. Try choosing a different name."
@@ -716,7 +710,8 @@ impl SharedState {
         files
             .info(requester, &HlPath::new(parent), name)
             .await
-            .is_some_and(|info| info.is_folder())
+            .as_ref()
+            .is_some_and(FileNameWithInfo::is_folder)
     }
 
     /// Start (or resume) a [`myTran_UploadFldr`] (213) upload of folder
@@ -1818,8 +1813,11 @@ impl SharedState {
 
     /// The stored account for `login`, which `Err` names.
     pub async fn require_account(&self, login: &str) -> Result<Account, Cow<'static, str>> {
-        let account = self.account(login).await;
-        Ok(account.ok_or_else(|| format!("Cannot read account “{login}”."))?)
+        let account = self
+            .account(login)
+            .await
+            .ok_or_else(|| format!("Cannot read account “{login}”."))?;
+        Ok(account)
     }
 
     /// Create or overwrite an account.

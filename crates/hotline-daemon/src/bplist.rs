@@ -54,13 +54,16 @@ pub fn decode_string(list: &[u8]) -> Option<String> {
     if !list.starts_with(MAGIC) {
         return None;
     }
-    let trailer = list.get(list.len().checked_sub(TRAILER_LEN)?..)?;
-    let offset_size = usize::from(*trailer.get(6)?);
-    let top = usize::try_from(be_uint(trailer.get(16..24)?)?).ok()?;
-    let table_at = usize::try_from(be_uint(trailer.get(24..32)?)?).ok()?;
-    let entry_at = table_at.checked_add(top.checked_mul(offset_size)?)?;
-    let object_at = be_uint(list.get(entry_at..entry_at.checked_add(offset_size)?)?)?;
-    let object = list.get(usize::try_from(object_at).ok()?..)?;
+    let trailer_at = list.len().checked_sub(TRAILER_LEN)?;
+    let trailer = list.get(trailer_at..)?;
+    let offset_size = trailer.get(6).copied().map(usize::from)?;
+    let top = trailer.get(16..24).and_then(be_usize)?;
+    let table_at = trailer.get(24..32).and_then(be_usize)?;
+    let table_len = top.checked_mul(offset_size)?;
+    let entry_at = table_at.checked_add(table_len)?;
+    let entry_end = entry_at.checked_add(offset_size)?;
+    let object_at = list.get(entry_at..entry_end).and_then(be_usize)?;
+    let object = list.get(object_at..)?;
     let (&marker, rest) = object.split_first()?;
     let (count, rest) = match marker & 0x0F {
         0x0F => {
@@ -69,8 +72,9 @@ pub fn decode_string(list: &[u8]) -> Option<String> {
                 return None;
             }
             let len = 1usize.checked_shl(u32::from(int_marker & 0x0F))?;
-            let count = usize::try_from(be_uint(rest.get(..len)?)?).ok()?;
-            (count, rest.get(len..)?)
+            let count = rest.get(..len).and_then(be_usize)?;
+            let rest = rest.get(len..)?;
+            (count, rest)
         }
         count => (usize::from(count), rest),
     };
@@ -82,12 +86,14 @@ pub fn decode_string(list: &[u8]) -> Option<String> {
                 .then(|| String::from_utf8_lossy(bytes).into_owned())
         }
         0x60 => {
-            let bytes = rest.get(..count.checked_mul(2)?)?;
+            let len = count.checked_mul(2)?;
+            let bytes = rest.get(..len)?;
             let units: Vec<u16> = bytes
                 .as_chunks()
                 .0
                 .iter()
-                .map(|&pair| u16::from_be_bytes(pair))
+                .copied()
+                .map(u16::from_be_bytes)
                 .collect();
             String::from_utf16(&units).ok()
         }
@@ -95,13 +101,16 @@ pub fn decode_string(list: &[u8]) -> Option<String> {
     }
 }
 
-/// The big-endian unsigned integer in `bytes`, of at most 8 bytes.
-fn be_uint(bytes: &[u8]) -> Option<u64> {
-    (bytes.len() <= 8).then(|| {
-        bytes
-            .iter()
-            .fold(0u64, |n, &byte| (n << 8) | u64::from(byte))
-    })
+/// The big-endian unsigned integer in `bytes`, of at most 8 bytes, if it
+/// fits in a `usize`.
+fn be_usize(bytes: &[u8]) -> Option<usize> {
+    (bytes.len() <= 8)
+        .then(|| {
+            bytes
+                .iter()
+                .fold(0u64, |n, &byte| (n << 8) | u64::from(byte))
+        })
+        .and_then(|n| usize::try_from(n).ok())
 }
 
 #[cfg(test)]

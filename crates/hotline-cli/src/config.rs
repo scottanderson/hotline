@@ -226,10 +226,12 @@ impl ConfigFile {
 /// `$HOME/.config/hlc/config.toml` when `XDG_CONFIG_HOME` is not an absolute
 /// path.
 fn path(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let base = xdg_config_home
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .or_else(|| home.map(|home| Path::new(&home).join(".config")))?;
+    let xdg = xdg_config_home.map(PathBuf::from);
+    let base = if xdg.as_deref().is_some_and(Path::is_absolute) {
+        xdg
+    } else {
+        home.map(|home| Path::new(&home).join(".config"))
+    }?;
     Some(base.join("hlc").join("config.toml"))
 }
 

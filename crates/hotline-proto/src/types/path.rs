@@ -40,7 +40,7 @@ impl HlPath {
     /// Decode a path from a field's raw data.
     pub fn decode(buf: &[u8], encoding: Encoding) -> Result<Self> {
         let mut r = SliceReader::new(buf);
-        let levels = usize::from(r.u16()?);
+        let levels = r.u16().map(usize::from)?;
         if levels > Self::MAX_COMPONENTS {
             return Err(ProtoError::Malformed(format!(
                 "path has {levels} components, more than the max of {}",
@@ -51,7 +51,8 @@ impl HlPath {
         for _ in 0..levels {
             // 2 reserved bytes, then a 1-byte length prefix (pstring-style).
             let [_, _, name_len] = r.array()?;
-            components.push(encoding.decode(r.bytes(name_len.into())?));
+            let bytes = r.bytes(name_len.into())?;
+            components.push(encoding.decode(bytes));
         }
         Ok(Self { components })
     }

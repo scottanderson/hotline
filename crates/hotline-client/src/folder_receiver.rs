@@ -47,7 +47,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FolderReceiver<S> {
         stream.read_exact(&mut size).await?;
         let mut body = vec![0u8; usize::from(u16::from_be_bytes(size))];
         stream.read_exact(&mut body).await?;
-        Ok(Some(FolderItemHeader::decode_body(&body, self.encoding)?))
+        let header = FolderItemHeader::decode_body(&body, self.encoding)?;
+        Ok(Some(header))
     }
 
     /// Receive the file that [`Self::next_item`] just returned and write its

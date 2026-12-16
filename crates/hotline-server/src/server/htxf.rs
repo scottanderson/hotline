@@ -215,7 +215,12 @@ async fn send_banner(
 /// transfer even after reading every byte.
 async fn drain_stream(stream: &mut (impl AsyncRead + Unpin)) -> Result<()> {
     let mut discard = [0u8; 4096];
-    while stream.read(&mut discard).await? != 0 {}
+    loop {
+        let read = stream.read(&mut discard).await?;
+        if read == 0 {
+            break;
+        }
+    }
     Ok(())
 }
 
@@ -403,7 +408,7 @@ async fn copy_fork(
 ) -> Result<()> {
     let copied = tokio::io::copy(&mut stream.take(len), out).await?;
     if copied != len {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+        Err(io::Error::from(io::ErrorKind::UnexpectedEof))?;
     }
     Ok(())
 }
@@ -443,7 +448,8 @@ async fn send_folder(
                     is_folder: item.is_folder,
                     path: item.path.clone(),
                 };
-                stream.write_all(&header.try_encode(encoding)?).await?;
+                let bytes = header.try_encode(encoding)?;
+                stream.write_all(&bytes).await?;
                 pending_file = (!item.is_folder).then_some(item);
             }
             FolderAction::SendFile | FolderAction::ResumeFile => {
@@ -640,7 +646,7 @@ async fn read_folder_action(stream: &mut (impl AsyncRead + Unpin)) -> Result<Opt
     match stream.read_exact(&mut buf).await {
         Ok(_) => Ok(Some(FolderAction::from(u16::from_be_bytes(buf)))),
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
-        Err(e) => Err(e.into()),
+        Err(e) => Err(e)?,
     }
 }
 
@@ -656,7 +662,8 @@ async fn write_folder_action(
 /// A `ResumeFile` action's `size(2) | resume data`.
 async fn read_resume_data(stream: &mut (impl AsyncRead + Unpin)) -> Result<ResumeData> {
     let buf = read_u16_prefixed(stream).await?;
-    Ok(ResumeData::decode(&buf)?)
+    let data = ResumeData::decode(&buf)?;
+    Ok(data)
 }
 
 /// Read a `len(2)` prefix, then that many bytes.

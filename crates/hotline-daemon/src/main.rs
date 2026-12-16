@@ -116,52 +116,46 @@ async fn main() -> anyhow::Result<()> {
             .map_err(anyhow::Error::msg)?;
     }
     let accounts = Arc::new(accounts);
-    let files = Arc::new(
-        DiskFileProvider::open(&args.files_dir)
-            .await
-            .with_context(|| {
-                format!(
-                    "failed to open the file store (--files-dir {})",
-                    args.files_dir
-                )
-            })?
-            .with_fork_store(args.fork_store.store()),
-    );
-    let flat_news = Arc::new(
-        FileFlatNewsProvider::open(&args.news_file)
-            .await
-            .with_context(|| {
-                format!(
-                    "failed to open the flat news file {} (--news-file)",
-                    args.news_file
-                )
-            })?,
-    );
-    let threaded_news = Arc::new(
-        FileThreadedNewsProvider::open(&args.news_tree_file)
-            .await
-            .with_context(|| {
-                format!(
-                    "failed to open the news tree file {} (--news-tree-file)",
-                    args.news_tree_file
-                )
-            })?,
-    );
-    let bans = Arc::new(
-        FileBanProvider::open(&args.ban_file)
-            .await
-            .with_context(|| format!("failed to open ban file {} (--ban-file)", args.ban_file))?,
-    );
+    let files = DiskFileProvider::open(&args.files_dir)
+        .await
+        .with_context(|| {
+            format!(
+                "failed to open the file store (--files-dir {})",
+                args.files_dir
+            )
+        })?;
+    let files = Arc::new(files.with_fork_store(args.fork_store.store()));
+    let flat_news = FileFlatNewsProvider::open(&args.news_file)
+        .await
+        .map(Arc::new)
+        .with_context(|| {
+            format!(
+                "failed to open the flat news file {} (--news-file)",
+                args.news_file
+            )
+        })?;
+    let threaded_news = FileThreadedNewsProvider::open(&args.news_tree_file)
+        .await
+        .map(Arc::new)
+        .with_context(|| {
+            format!(
+                "failed to open the news tree file {} (--news-tree-file)",
+                args.news_tree_file
+            )
+        })?;
+    let bans = FileBanProvider::open(&args.ban_file)
+        .await
+        .map(Arc::new)
+        .with_context(|| format!("failed to open ban file {} (--ban-file)", args.ban_file))?;
     let flood = Arc::new(InMemoryFloodPolicy::default());
     let banner: Arc<dyn hotline_server::BannerProvider> = match args.banner {
         Some(value) if value.starts_with("http://") || value.starts_with("https://") => {
             Arc::new(UrlBannerProvider::new(value))
         }
-        Some(path) => Arc::new(
-            FileBannerProvider::open(&path)
-                .await
-                .with_context(|| format!("failed to open banner file {path} (--banner)"))?,
-        ),
+        Some(path) => FileBannerProvider::open(&path)
+            .await
+            .map(Arc::new)
+            .with_context(|| format!("failed to open banner file {path} (--banner)"))?,
         None => Arc::new(NoBanner),
     };
     let commands = Arc::new(DefaultChatCommands);
@@ -226,7 +220,7 @@ async fn main() -> anyhow::Result<()> {
     // The listeners run until the exit and close each new connection during a polite quit.
     let run = tokio::spawn(server.run());
     let result = tokio::select! {
-        result = async { anyhow::Ok(run.await??) } => result,
+        result = async { run.await??; anyhow::Ok(()) } => result,
         result = shutdown_signal() => result.map(|()| tracing::info!("shutting down")),
     };
     if result.is_ok() {
@@ -315,7 +309,8 @@ async fn import_news(dir: &Path, args: &Args) -> anyhow::Result<()> {
     );
     let tree = import_openline_news(dir, args.encoding)
         .with_context(|| format!("failed to import news from {}", dir.display()))?;
-    tokio::fs::write(out, serde_json::to_vec_pretty(&tree)?)
+    let json = serde_json::to_vec_pretty(&tree)?;
+    tokio::fs::write(out, json)
         .await
         .with_context(|| format!("failed to write {}", out.display()))?;
     tracing::info!(from = %dir.display(), to = %out.display(), "imported openline news");

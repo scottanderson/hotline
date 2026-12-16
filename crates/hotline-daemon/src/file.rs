@@ -189,9 +189,8 @@ impl FileProvider for DiskFileProvider {
         dir: &HlPath,
         name: &str,
     ) -> Option<PathBuf> {
-        tokio::fs::canonicalize(self.resolve_file(dir, name)?)
-            .await
-            .ok()
+        let path = self.resolve_file(dir, name)?;
+        tokio::fs::canonicalize(path).await.ok()
     }
 
     async fn open_read(
@@ -203,7 +202,8 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        Ok(Box::new(tokio::fs::File::open(path).await?))
+        let file = tokio::fs::File::open(path).await?;
+        Ok(Box::new(file))
     }
 
     async fn create_write(
@@ -418,7 +418,7 @@ impl FileProvider for DiskFileProvider {
             .resolve_file(dir, new_name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         if tokio::fs::metadata(&new_path).await.is_ok() {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            Err(io::ErrorKind::AlreadyExists)?;
         }
         self.fork_store.rename(&old_path, &new_path).await
     }
@@ -437,7 +437,7 @@ impl FileProvider for DiskFileProvider {
             .resolve_file(to_dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         if tokio::fs::metadata(&new_path).await.is_ok() {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            Err(io::ErrorKind::AlreadyExists)?;
         }
         self.fork_store.rename(&old_path, &new_path).await
     }

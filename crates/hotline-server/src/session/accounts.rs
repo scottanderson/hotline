@@ -307,11 +307,10 @@ impl Session {
         state: &SharedState,
     ) -> Result<bool, &'static str> {
         let record = Fields(record);
-        let as_deobfuscated_string = |f: &Field<Received>| f.as_deobfuscated_string();
         let limits = state.policy().text_limits();
         let old_login = record
             .field(FieldId::Data)
-            .map(as_deobfuscated_string)
+            .map(Field::as_deobfuscated_string)
             .filter(|s| !s.is_empty())
             .map(|s| self.cut_text(limits.old_login, &s).to_lowercase())
             .map(String::into_boxed_str);
@@ -319,7 +318,7 @@ impl Session {
         let name = self.cut_string(limits.account_name, name).into_boxed_str();
         let login = record
             .field(FieldId::UserLogin)
-            .map(as_deobfuscated_string)
+            .map(Field::as_deobfuscated_string)
             .unwrap_or_default();
         let login: Box<str> = self.cut_text(limits.login, &login).to_lowercase().into();
 

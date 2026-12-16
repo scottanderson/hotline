@@ -452,7 +452,8 @@ impl HotlineClient {
     /// [`myTran_GetUserNameList`]: hotline_proto::Opcode::GetUserNameList
     pub async fn get_user_name_list(&self) -> Result<Vec<UserNameWithInfo>> {
         let reply = self.request(Opcode::GetUserNameList, vec![]).await?;
-        Ok(reply.user_list_entries()?)
+        let users = reply.user_list_entries()?;
+        Ok(users)
     }
 
     /// Change this user's name, icon, and options after login,
@@ -506,7 +507,8 @@ impl HotlineClient {
     pub async fn get_file_name_list(&self, path: &HlPath) -> Result<Vec<FileNameWithInfo>> {
         let fields = self.file_path_field(path)?.into_iter().collect();
         let reply = self.request(Opcode::GetFileNameList, fields).await?;
-        Ok(reply.file_list_entries()?)
+        let files = reply.file_list_entries()?;
+        Ok(files)
     }
 
     /// Ask to download the file `name` in the folder at `path`,
@@ -593,7 +595,10 @@ impl HotlineClient {
     ) -> Result<FileUpload> {
         let (file_size, transfer_size) = u32::try_from(file_size)
             .ok()
-            .and_then(|size| Some((size, FileUpload::transfer_size(size)?)))
+            .and_then(|size| {
+                let transfer_size = FileUpload::transfer_size(size)?;
+                Some((size, transfer_size))
+            })
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "the file is too large")
             })?;
@@ -677,7 +682,8 @@ impl HotlineClient {
             return Ok(None);
         }
         let encoding = self.encoding.get();
-        Ok(Some(Field::bytes(id, path.try_encode(encoding)?)))
+        let bytes = path.try_encode(encoding)?;
+        Ok(Some(Field::bytes(id, bytes)))
     }
 }
 

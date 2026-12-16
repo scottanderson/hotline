@@ -117,9 +117,10 @@ async fn send_unless_ended(
 ) -> Result<()> {
     tokio::select! {
         biased;
-        sent = writer.send(tx.into()) => Ok(sent?),
-        () = rx.ended() => Ok(()),
+        sent = writer.send(tx.into()) => sent?,
+        () = rx.ended() => {}
     }
+    Ok(())
 }
 
 /// Writes `queued` and closes the write side. `false` when the client does
@@ -274,11 +275,12 @@ impl Session {
         .await;
         // Runs on every exit from `dispatch`, including an early `?`.
         Self::leave_server(&session, &state).await;
-        if let SessionEnd::Kicked(queued) = outcome?
-            && write_kick(&mut writer, queued, user_id).await?
-        {
-            // Read the client's unsent requests so the close does not reset the connection.
-            drain_with_timeout(&mut reader, KICK_DRAIN_TIMEOUT).await;
+        if let SessionEnd::Kicked(queued) = outcome? {
+            let written = write_kick(&mut writer, queued, user_id).await?;
+            if written {
+                // Read the client's unsent requests so the close does not reset the connection.
+                drain_with_timeout(&mut reader, KICK_DRAIN_TIMEOUT).await;
+            }
         }
         Ok(())
     }

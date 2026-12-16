@@ -57,7 +57,7 @@ where
             _ => tokio::io::copy(&mut fork_data, &mut tokio::io::sink()).await?,
         };
         if copied < size {
-            return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+            Err(io::Error::from(io::ErrorKind::UnexpectedEof))?;
         }
     }
     data.flush().await?;
@@ -78,7 +78,7 @@ where
     let size = u64::from(size);
     let sent = tokio::io::copy(&mut data.take(size), stream).await?;
     if sent < size {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+        Err(io::Error::from(io::ErrorKind::UnexpectedEof))?;
     }
     stream.flush().await?;
     Ok(sent)

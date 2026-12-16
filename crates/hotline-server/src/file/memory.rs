@@ -210,7 +210,7 @@ impl FileProvider for InMemoryFileProvider {
         let mut root = lock(&self.store.root);
         let d = root.get_dir_mut(&dir.components).ok_or_else(not_found)?;
         if let Some(Node::Dir(_)) = d.entries.get(partial_name.as_str()) {
-            return Err(io::Error::from(io::ErrorKind::IsADirectory));
+            Err(io::ErrorKind::IsADirectory)?;
         }
         d.entries
             .insert(partial_name.as_str().into(), Node::File(Vec::new()));
@@ -265,7 +265,8 @@ impl FileProvider for InMemoryFileProvider {
     ) -> Option<FileNameWithInfo> {
         let root = lock(&self.store.root);
         let d = root.get_dir(&dir.components)?;
-        Some(match d.entries.get(name)? {
+        let node = d.entries.get(name)?;
+        Some(match node {
             Node::Dir(_) => FileNameWithInfo {
                 file_type: *b"fldr",
                 creator: *b"\0\0\0\0",
@@ -389,7 +390,7 @@ impl FileProvider for InMemoryFileProvider {
         let mut root = lock(&self.store.root);
         let d = root.get_dir_mut(&dir.components).ok_or_else(not_found)?;
         if d.entries.contains_key(name) {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            Err(io::ErrorKind::AlreadyExists)?;
         }
         d.entries.insert(name.into(), Node::Dir(Dir::default()));
         Ok(())
@@ -405,7 +406,7 @@ impl FileProvider for InMemoryFileProvider {
         let mut root = lock(&self.store.root);
         let d = root.get_dir_mut(&dir.components).ok_or_else(not_found)?;
         if d.entries.contains_key(new_name) {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            Err(io::ErrorKind::AlreadyExists)?;
         }
         let entry = d.entries.remove(old_name).ok_or_else(not_found)?;
         d.entries.insert(new_name.into(), entry);
@@ -451,12 +452,12 @@ impl FileProvider for InMemoryFileProvider {
                 .get(dir.components.len())
                 .is_some_and(|c| c == name);
         if into_itself {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+            Err(io::ErrorKind::InvalidInput)?;
         }
         match root.get_dir(&to_dir.components) {
             None => return Err(not_found()),
             Some(dest) if dest.entries.contains_key(name) => {
-                return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+                Err(io::ErrorKind::AlreadyExists)?;
             }
             Some(_) => {}
         }
@@ -514,7 +515,7 @@ impl FileProvider for InMemoryFileProvider {
             .get_dir_mut(&link_dir.components)
             .ok_or_else(not_found)?;
         if dest.entries.contains_key(link_name) {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            Err(io::ErrorKind::AlreadyExists)?;
         }
         dest.entries.insert(link_name.into(), entry);
         Ok(())

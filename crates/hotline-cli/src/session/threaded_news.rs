@@ -301,7 +301,8 @@ impl ClientSession {
 
     /// The path of the folder at `index`.
     pub fn news_folder_path(&self, index: usize) -> Option<HlPath> {
-        Some(self.news_folders.as_ref()?.get(index)?.path.clone())
+        let folder = self.news_folders.as_ref()?.get(index)?;
+        Some(folder.path.clone())
     }
 
     /// The row of the folder at `path`.

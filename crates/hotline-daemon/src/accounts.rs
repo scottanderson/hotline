@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
@@ -79,9 +80,12 @@ impl FileAccountProvider {
         while let Some(entry) = entries.next_entry().await? {
             let folder = entry.path();
             let path = folder.join(ACCOUNT_FILE);
-            if !metadata(&folder).await?.is_some_and(|meta| meta.is_dir())
-                || !metadata(&path).await?.is_some_and(|meta| meta.is_file())
-            {
+            let folder_meta = metadata(&folder).await?;
+            if !folder_meta.as_ref().is_some_and(Metadata::is_dir) {
+                continue;
+            }
+            let meta = metadata(&path).await?;
+            if !meta.as_ref().is_some_and(Metadata::is_file) {
                 continue;
             }
             let Some(login) = entry.file_name().to_str().map(Box::from) else {
@@ -312,7 +316,8 @@ impl AccountStores for FileAccountProvider {
         let exists = metadata(&root)
             .await
             .map_err(failed)?
-            .is_some_and(|meta| meta.is_dir());
+            .as_ref()
+            .is_some_and(Metadata::is_dir);
         if !exists {
             forget(&self.files, login);
             return Ok(None);
@@ -341,7 +346,8 @@ impl AccountStores for FileAccountProvider {
         let exists = metadata(&path)
             .await
             .map_err(failed)?
-            .is_some_and(|meta| meta.is_file());
+            .as_ref()
+            .is_some_and(Metadata::is_file);
         if !exists {
             forget(&self.news, login);
             return Ok(None);

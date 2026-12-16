@@ -82,7 +82,7 @@ impl NewsCategoryListEntry {
         match kind {
             NewsItemType::Bundle => Ok(Self::Bundle {
                 count,
-                name: r.with_encoding(encoding).pstring()?.into(),
+                name: r.with_encoding(encoding).pstring()?.into_boxed_str(),
             }),
             NewsItemType::Category => {
                 let guid = r.array()?;
@@ -93,7 +93,7 @@ impl NewsCategoryListEntry {
                     guid,
                     add_sn,
                     del_sn,
-                    name: r.with_encoding(encoding).pstring()?.into(),
+                    name: r.with_encoding(encoding).pstring()?.into_boxed_str(),
                 })
             }
             NewsItemType::Other(kind) => Err(ProtoError::Malformed(format!(

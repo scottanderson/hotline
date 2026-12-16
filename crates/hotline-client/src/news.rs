@@ -73,7 +73,8 @@ impl HotlineClient {
     ) -> Result<Vec<NewsCategoryListEntry>> {
         let fields = self.news_path_field(path)?.into_iter().collect();
         let reply = self.request(Opcode::GetNewsCatNameList, fields).await?;
-        Ok(category_entries(&reply)?)
+        let categories = category_entries(&reply)?;
+        Ok(categories)
     }
 
     /// List the articles in the category at `path`, in thread order,

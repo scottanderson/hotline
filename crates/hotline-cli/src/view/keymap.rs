@@ -420,10 +420,11 @@ impl KeyChord {
     /// `F1`.
     fn successor(self) -> Option<Self> {
         let code = match self.code {
-            KeyCode::F(n) => KeyCode::F(n.checked_add(1)?),
-            KeyCode::Char(c) => {
-                KeyCode::Char(u32::from(c).checked_add(1).and_then(char::from_u32)?)
-            }
+            KeyCode::F(n) => n.checked_add(1).map(KeyCode::F)?,
+            KeyCode::Char(c) => u32::from(c)
+                .checked_add(1)
+                .and_then(char::from_u32)
+                .map(KeyCode::Char)?,
             _ => return None,
         };
         Some(Self {

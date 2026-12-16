@@ -75,8 +75,11 @@ fn merge_array(old: &mut ArrayOfTables, new: &ArrayOfTables) {
         }
         let closest = left
             .iter_mut()
-            .filter_map(|old| Some((shared_values(old.as_ref()?, new), old)))
-            .filter(|(shared, _)| *shared > 0)
+            .filter_map(|old| {
+                let table = old.as_ref()?;
+                let shared = shared_values(table, new);
+                (shared > 0).then_some((shared, old))
+            })
             .rev()
             .max_by_key(|(shared, _)| *shared);
         *table = Some(match closest.and_then(|(_, old)| old.take()) {

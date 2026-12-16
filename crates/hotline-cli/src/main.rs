@@ -189,7 +189,7 @@ async fn run(
         // The reason that the connection ended.
         let mut ended: Option<Disconnect> = None;
         let keep_alive = tokio::time::sleep_until(keep_alive_at.into());
-        let request = OptionFuture::from(events.as_mut().map(|events| events.recv()));
+        let request = OptionFuture::from(events.as_mut().map(mpsc::UnboundedReceiver::recv));
         let wake = tokio::select! {
             Some(line) = lines_rx.recv() => Wake::Transfer(line),
             Some(step) = tasks.next() => Wake::Reply(step),
@@ -277,8 +277,9 @@ async fn run(
                     Event::Mouse(mouse) if !matches!(session.mode, Mode::Agreement(_)) => {
                         let users = ui::tab_users(session, view.tab);
                         let files = session.files.as_deref().unwrap_or_default();
+                        let size = terminal.size()?;
                         let areas = ui::areas(
-                            terminal.size()?.into(),
+                            size.into(),
                             view.input().map(TextBox::as_str),
                             &view.hints(files),
                             view.side(),

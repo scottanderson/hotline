@@ -58,7 +58,7 @@ impl UserAccount {
             name: fields.string(FieldId::UserName).unwrap_or_default().into(),
             login: fields
                 .field(FieldId::UserLogin)
-                .map(|f| f.as_deobfuscated_string())
+                .map(Field::as_deobfuscated_string)
                 .unwrap_or_default()
                 .into(),
             password: if has_password {
@@ -120,11 +120,12 @@ impl HotlineClient {
     /// [`myTran_GetUserList`]: hotline_proto::Opcode::GetUserList
     pub async fn get_user_list(&self) -> Result<Vec<UserAccount>> {
         let reply = self.request(Opcode::GetUserList, Vec::new()).await?;
-        Ok(reply
+        let accounts = reply
             .fields(FieldId::Data)
             .map(Field::as_field_list)
             .map(|record| record.map(|r| UserAccount::from_fields(&r)))
-            .collect::<hotline_proto::Result<_>>()?)
+            .collect::<hotline_proto::Result<_>>()?;
+        Ok(accounts)
     }
 
     /// Apply `changes` in one request, [`myTran_SetUserList`] (349).

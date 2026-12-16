@@ -21,10 +21,14 @@ pub struct TrackedServer {
 /// Read a Pascal-style (1-byte length prefix) string starting at `offset`,
 /// returning it along with the offset just past it.
 fn read_pstring(buf: &[u8], offset: usize, encoding: Encoding) -> Result<(String, usize)> {
-    let len = *buf.get(offset).ok_or(TrackerError::UnexpectedEof {
-        needed: offset.saturating_add(1),
-        available: buf.len(),
-    })? as usize;
+    let len = buf
+        .get(offset)
+        .copied()
+        .map(usize::from)
+        .ok_or(TrackerError::UnexpectedEof {
+            needed: offset.saturating_add(1),
+            available: buf.len(),
+        })?;
     let start = offset.saturating_add(1);
     let end = start.saturating_add(len);
     buf.get(start..end)

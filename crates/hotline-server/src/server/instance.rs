@@ -45,7 +45,8 @@ impl Server {
     pub async fn run(self) -> Result<()> {
         let listener = TcpListener::bind(&*self.config.bind_addr).await?;
         let local_addr = listener.local_addr()?;
-        let htxf_listener = TcpListener::bind(port_above(local_addr, 1)?).await?;
+        let htxf_addr = port_above(local_addr, 1)?;
+        let htxf_listener = TcpListener::bind(htxf_addr).await?;
         self.run_on(listener, htxf_listener).await
     }
 
@@ -55,9 +56,11 @@ impl Server {
     /// accept is logged, and the listener goes on. Returns only when a
     /// listener has no local address.
     pub async fn run_on(self, listener: TcpListener, htxf_listener: TcpListener) -> Result<()> {
-        tracing::info!(addr = %listener.local_addr()?, "hotline-server listening");
+        let addr = listener.local_addr()?;
+        tracing::info!(%addr, "hotline-server listening");
+        let htxf_addr = htxf_listener.local_addr()?;
         tracing::info!(
-            addr = %htxf_listener.local_addr()?,
+            addr = %htxf_addr,
             "hotline-server listening for file transfers"
         );
         let htxf_state = self.state.clone();

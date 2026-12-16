@@ -56,16 +56,16 @@ impl NewsArticleSummary {
     /// Read one summary from `r`.
     pub(crate) fn read(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
         let id = r.u32()?;
-        let date = HlDate::decode(r.array()?);
+        let date = r.array().map(HlDate::decode)?;
         let parent_id = r.u32()?;
         let flags = r.u32()?;
         let flavor_count = r.u16()?;
-        let title = r.pstring()?.into();
-        let poster = r.pstring()?.into();
+        let title = r.pstring()?.into_boxed_str();
+        let poster = r.pstring()?.into_boxed_str();
         let flavors = (0..flavor_count)
             .map(|_| {
                 Ok(NewsFlavor {
-                    mime_type: r.pstring()?.into(),
+                    mime_type: r.pstring()?.into_boxed_str(),
                     size: r.u16()?,
                 })
             })

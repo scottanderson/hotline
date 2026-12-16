@@ -30,7 +30,8 @@ pub fn parse_address(address: &str) -> Option<(String, u16)> {
     let text = address.trim();
     let (host, port) = match text.rsplit_once(':') {
         Some((host, port)) if !host.contains(':') || host.ends_with(']') => {
-            (host, port.parse().ok()?)
+            let port = port.parse().ok()?;
+            (host, port)
         }
         _ => (text, DEFAULT_PORT),
     };

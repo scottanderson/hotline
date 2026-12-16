@@ -105,7 +105,8 @@ impl FileActivityLog {
                 (&paths.accounts, ACCOUNT_HEADER, columns)
             }
         };
-        Some((path.as_deref()?, header, columns))
+        let path = path.as_deref()?;
+        Some((path, header, columns))
     }
 }
 
@@ -139,7 +140,8 @@ async fn write_lines(mut requests: mpsc::Receiver<Request>) {
 
 async fn append(line: &Line) -> std::io::Result<()> {
     let mut file = open_for_append(&line.path).await?;
-    if file.metadata().await?.len() == 0 {
+    let metadata = file.metadata().await?;
+    if metadata.len() == 0 {
         file.write_all(line.header.as_bytes()).await?;
     }
     file.write_all(line.text.as_bytes()).await?;

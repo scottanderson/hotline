@@ -521,8 +521,11 @@ async fn open_partial(partial: &Path, start: Start) -> std::io::Result<(File, u3
     };
     let file = options.open(partial).await?;
     let offset = match start {
-        Start::Resume => u32::try_from(file.metadata().await?.len())
-            .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, "the file is too large"))?,
+        Start::Resume => {
+            let metadata = file.metadata().await?;
+            u32::try_from(metadata.len())
+                .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, "the file is too large"))?
+        }
         Start::Ask | Start::Replace => 0,
     };
     Ok((file, offset))
@@ -557,7 +560,8 @@ fn walk_local(root: &Path) -> std::io::Result<Vec<LocalItem>> {
                 folders.push((entry.path(), path.clone()));
                 items.push(LocalItem { path, file: None });
             } else if kind.is_file() {
-                let file = Some((entry.path(), entry.metadata()?.len()));
+                let metadata = entry.metadata()?;
+                let file = Some((entry.path(), metadata.len()));
                 items.push(LocalItem { path, file });
             }
         }
