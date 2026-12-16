@@ -40,6 +40,8 @@ impl Kind for IncomingRequest {
 
 impl sealed::Sealed for IncomingRequest {
     type Type = Opcode;
+    type Id = u32;
+    type Error = ();
     type Incoming = Self;
 }
 
@@ -49,6 +51,8 @@ impl Kind for IncomingReply {
 
 impl sealed::Sealed for IncomingReply {
     type Type = ();
+    type Id = u32;
+    type Error = u32;
     type Incoming = Self;
 }
 
@@ -58,6 +62,8 @@ impl<'a> Kind for OutgoingRequest<'a> {
 
 impl sealed::Sealed for OutgoingRequest<'_> {
     type Type = Opcode;
+    type Id = ();
+    type Error = ();
     type Incoming = IncomingRequest;
 }
 
@@ -67,6 +73,8 @@ impl<'a> Kind for StampedRequest<'a> {
 
 impl sealed::Sealed for StampedRequest<'_> {
     type Type = Opcode;
+    type Id = u32;
+    type Error = ();
     type Incoming = IncomingRequest;
 }
 
@@ -76,6 +84,8 @@ impl Kind for OutgoingReply {
 
 impl sealed::Sealed for OutgoingReply {
     type Type = ();
+    type Id = u32;
+    type Error = u32;
     type Incoming = IncomingReply;
 }
 
@@ -110,13 +120,40 @@ pub(super) mod sealed {
         }
     }
 
+    /// How a stored `id` or `error` goes on the wire.
+    pub trait WireU32: Copy + fmt::Debug + Eq {
+        /// The wire value.
+        fn to_wire(self) -> u32;
+    }
+
+    impl WireU32 for u32 {
+        fn to_wire(self) -> u32 {
+            self
+        }
+    }
+
+    impl WireU32 for () {
+        fn to_wire(self) -> u32 {
+            0
+        }
+    }
+
     /// The parts of a [`Kind`](super::Kind) that only this crate uses.
     pub trait Sealed {
         /// What the transaction stores for its wire `type`: an
         /// [`Opcode`] for a request, and nothing for a reply.
         type Type: WireType;
 
+        /// What the transaction stores for its wire `id`: a `u32` once
+        /// it has an ID, and nothing before.
+        type Id: WireU32;
+
+        /// What the transaction stores for its wire `error`: a `u32` for
+        /// a reply, and nothing for a request.
+        type Error: WireU32;
+
         /// The kind of this transaction as a peer reads it.
-        type Incoming: super::Kind<FieldState = Received> + Sealed<Type = Self::Type>;
+        type Incoming: super::Kind<FieldState = Received>
+            + Sealed<Type = Self::Type, Id = u32, Error = Self::Error>;
     }
 }

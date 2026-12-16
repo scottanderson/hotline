@@ -90,7 +90,7 @@ impl TransactionHeader {
             Incoming::Request(Transaction {
                 r#type: Opcode::from(self.r#type),
                 id: self.id,
-                error: self.error,
+                error: (),
                 fields,
             })
         })

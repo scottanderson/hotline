@@ -28,6 +28,8 @@
 //! The wire's `type` value is read once, at decode time, and stored
 //! under `r#type`. A transaction's [`Kind`] tells what it stores there:
 //! a request stores its [`Opcode`], and a reply stores nothing.
+//! The kind also tells if it stores an `id` and an `error`: an
+//! [`OutgoingRequest`] stores no `id`, and a request stores no `error`.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -41,7 +43,7 @@ mod trans_counter;
 pub use encode::Encode;
 pub use header::TransactionHeader;
 pub use incoming::Incoming;
-use kind::sealed::WireType;
+use kind::sealed::{WireType, WireU32};
 pub use kind::{
     IncomingReply, IncomingRequest, Kind, OutgoingReply, OutgoingRequest, StampedRequest,
 };
@@ -73,11 +75,11 @@ pub struct Transaction<K: Kind> {
     /// The decoded wire `type` value. See the [module docs](self) for details.
     r#type: K::Type,
     /// Transaction ID: set by the sender on a request, echoed on the reply.
-    /// An [`OutgoingRequest`] has `0`, until [`Transaction::with_next_id`]
+    /// An [`OutgoingRequest`] has none, until [`Transaction::with_next_id`]
     /// gives it an ID.
-    id: u32,
-    /// Nonzero on an error reply.
-    error: u32,
+    id: K::Id,
+    /// Nonzero on an error reply. A request has none.
+    error: K::Error,
     /// The fields themselves.
     fields: Vec<Field<K::FieldState>>,
 }
@@ -92,8 +94,8 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
     pub const fn request(opcode: Opcode, fields: Vec<Field<Built<'a>>>) -> Self {
         Self {
             r#type: opcode,
-            id: 0,
-            error: 0,
+            id: (),
+            error: (),
             fields,
         }
     }
@@ -104,7 +106,7 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
         Transaction {
             r#type: self.r#type,
             id,
-            error: self.error,
+            error: (),
             fields: self.fields,
         }
     }
@@ -114,7 +116,7 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
         Transaction {
             r#type: self.r#type,
             id: counter.next_trans(),
-            error: self.error,
+            error: (),
             fields: self.fields,
         }
     }
@@ -139,8 +141,8 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
         let header = TransactionHeader {
             is_reply: <K::Type as WireType>::IS_REPLY,
             r#type: self.r#type.to_wire(),
-            id: self.id,
-            error: self.error,
+            id: self.id.to_wire(),
+            error: self.error.to_wire(),
             total_size: len,
             data_size: len,
         };
@@ -154,7 +156,7 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
     pub fn received(&self, encoding: Encoding) -> Transaction<K::Incoming> {
         Transaction {
             r#type: self.r#type,
-            id: self.id,
+            id: self.id.to_wire(),
             error: self.error,
             fields: Fields(&self.fields).received(encoding),
         }
@@ -178,7 +180,7 @@ impl<K: Kind> Transaction<K> {
     }
 }
 
-impl<K: Kind<FieldState = Received>> Transaction<K> {
+impl<K: Kind<Id = u32>> Transaction<K> {
     /// The transaction ID: set by the sender of a request, and echoed on
     /// its reply.
     pub const fn id(&self) -> u32 {
@@ -186,21 +188,7 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
     }
 }
 
-impl Transaction<StampedRequest<'_>> {
-    /// The transaction ID that the reply echoes.
-    pub const fn id(&self) -> u32 {
-        self.id
-    }
-}
-
-impl Transaction<OutgoingReply> {
-    /// The transaction ID of the request that this reply answers.
-    pub const fn id(&self) -> u32 {
-        self.id
-    }
-}
-
-impl<K: Kind<Type = ()>> Transaction<K> {
+impl<K: Kind<Error = u32>> Transaction<K> {
     /// `true` if `error` is nonzero.
     pub const fn is_error(&self) -> bool {
         self.error != 0
@@ -437,10 +425,10 @@ impl<K: Kind> fmt::Debug for Transaction<K> {
         } else {
             out.field("type", &self.r#type);
         }
-        if self.id != 0 {
+        if self.id.to_wire() != 0 {
             out.field("id", &self.id);
         }
-        if self.error != 0 {
+        if self.error.to_wire() != 0 {
             out.field("error", &self.error);
         }
         out.field(
