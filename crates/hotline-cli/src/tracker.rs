@@ -16,7 +16,7 @@ use tokio::net::TcpStream;
 /// Give up on a tracker that stops sending mid-list.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Refuse a reply larger than this rather than buffering it forever.
+/// The largest reply that a query accepts.
 const MAX_REPLY_LEN: usize = 4 * 1024 * 1024;
 
 /// Ask `address` for its server list.

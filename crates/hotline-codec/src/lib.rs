@@ -1,6 +1,5 @@
 //! [`TransactionCodec`]: a [`tokio_util::codec::Decoder`]/[`tokio_util::codec::Encoder`] for
-//! [`hotline_proto::Transaction`], used via `tokio_util::codec::Framed`
-//! instead of a hand-rolled read-then-parse loop over a raw socket.
+//! [`hotline_proto::Transaction`], used via `tokio_util::codec::Framed`.
 //!
 //! `Decoder::decode` is called with whatever bytes have arrived so far
 //! and returns `Ok(None)` to ask for more, so `Framed` handles TCP

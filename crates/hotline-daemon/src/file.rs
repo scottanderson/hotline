@@ -1,6 +1,5 @@
 //! A directory-backed [`FileProvider`], the same directory tree for
-//! every login. `hotline-server` deliberately doesn't own file storage
-//! (see its module docs); this is the concrete backend `hls` plugs in.
+//! every login.
 //!
 //! A [`ForkStore`] keeps each item's Finder info, comment, and resource
 //! fork. Listings hide the names that it keeps for itself.

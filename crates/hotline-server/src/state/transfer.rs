@@ -49,10 +49,9 @@ pub(crate) struct PendingTransfer {
     /// Download: the file's size in bytes. Upload: the size the client
     /// declared it will send.
     pub size: u64,
-    /// Bytes already stored, to be skipped rather than resent: for a
-    /// download, what the client already has; for an upload, the
-    /// destination file's current size. Always `0` for a non-resumed
-    /// transfer.
+    /// Bytes already stored, which the transfer skips: for a download,
+    /// what the client already has; for an upload, the destination file's
+    /// current size. Always `0` for a non-resumed transfer.
     pub resume_offset: u64,
     /// The control connection's remote address; the data connection must
     /// arrive from the same IP or the transfer is refused.

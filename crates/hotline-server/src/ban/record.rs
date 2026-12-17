@@ -31,7 +31,7 @@ impl BanRecord {
 }
 
 /// Serializes `Option<SystemTime>` as an RFC 3339 (ISO 8601) timestamp
-/// string, so `bans.json` reads as a human date instead of raw epoch seconds.
+/// string.
 mod until_rfc3339 {
     use std::time::SystemTime;
 

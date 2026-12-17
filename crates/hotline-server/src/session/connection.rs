@@ -1003,7 +1003,7 @@ impl Session {
     }
 
     /// Broadcast this session's away status changing. Reads name/icon back
-    /// from `SharedState` rather than caching them on `Session` too.
+    /// from `SharedState`.
     async fn set_away(&mut self, away: bool, state: &SharedState) {
         self.is_away = away;
         let Some(entry) = state.user(self.user_id).await else {

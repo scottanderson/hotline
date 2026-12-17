@@ -17,9 +17,7 @@ pub enum ProtoError {
         available: usize,
     },
 
-    /// A fixed magic number (e.g. `TRTP`) did not match. Every magic
-    /// value this crate checks is 4 bytes, so both sides are fixed
-    /// arrays rather than `Vec<u8>`/slices.
+    /// A fixed magic number (e.g. `TRTP`) did not match.
     #[error("bad magic: expected {expected:?}, got {got:?}")]
     BadMagic {
         /// The magic bytes we expected.

@@ -15,9 +15,9 @@
 //!  22    …    fields     `count` back-to-back `Field` chunks: tag(2) len(2) data(len)
 //! ```
 //!
-//! `Transaction` holds `opcode`, `id`, `error`, and `fields`; `total_size`/`data_size`
-//! aren't kept since [`Transaction::try_encode`] recomputes them from `fields`
-//! every time. `count` isn't stored either; it's always `fields.len()`.
+//! `Transaction` holds `opcode`, `id`, `error`, and `fields`.
+//! [`Transaction::try_encode`] computes `total_size`, `data_size` and
+//! `count` from `fields`.
 //!
 //! Streaming decode needs `data_size` *before* the fields are readable, so
 //! [`TransactionHeader`] holds just the raw prefix. Reading proceeds
@@ -59,9 +59,8 @@ use crate::text_encoding::Encoding;
 use crate::types::{FileNameWithInfo, HlPath, UserFlags, UserNameWithInfo};
 use crate::wire::Placeholder;
 
-/// A complete transaction: fixed fields plus its field list. `fields.len()`
-/// *is* the wire's `count`; there is no separate count to keep in sync.
-/// Assumes a single-part transaction (`total_size == data_size` on the wire); see
+/// A complete transaction: fixed fields plus its field list. Assumes a
+/// single-part transaction (`total_size == data_size` on the wire); see
 /// [`TransactionHeader`] for `total_size` and `data_size`.
 ///
 /// A transaction to send has [`Built`] fields, and gets its encoding at

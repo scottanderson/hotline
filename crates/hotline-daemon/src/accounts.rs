@@ -1,6 +1,5 @@
 //! A JSON-file-backed [`AccountProvider`], one folder per login under a
-//! directory. `hotline-server` deliberately doesn't own persistence (see
-//! its module docs); this is the concrete backend `hls` plugs in.
+//! directory.
 //!
 //! An account's folder can also hold its own stores, for [`AccountStores`].
 

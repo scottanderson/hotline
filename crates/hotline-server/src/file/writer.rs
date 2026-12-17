@@ -9,9 +9,9 @@ use crate::file::Node;
 use crate::file::memory::Store;
 use crate::sync::lock;
 
-/// Writes accumulate directly into the shared tree as they arrive
-/// (rather than being buffered until shutdown), so a provider consumer
-/// that never calls `shutdown()` still sees the bytes it wrote.
+/// Writes accumulate directly into the shared tree as they arrive, so a
+/// provider consumer that never calls `shutdown()` still sees the bytes
+/// it wrote.
 pub(crate) struct MemWriter {
     store: Arc<Store>,
     dir: Vec<String>,

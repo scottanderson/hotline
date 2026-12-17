@@ -18,9 +18,7 @@ pub struct HlPath {
 }
 
 impl HlPath {
-    /// Decoder-side safety bound on component count, well beyond any real
-    /// client's directory depth, to avoid an oversized allocation from a
-    /// malformed `levels` count.
+    /// The most components that the decoder accepts.
     const MAX_COMPONENTS: usize = 256;
 
     /// Build a path from components.

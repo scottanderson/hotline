@@ -37,8 +37,8 @@ pub use requester::FileRequester;
 pub use times::ItemTimes;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-/// A boxed, already-open async byte source, the shape [`FileProvider::open_read`]
-/// returns so implementations aren't tied to `tokio::fs::File` specifically.
+/// A boxed, already-open async byte source, as [`FileProvider::open_read`]
+/// returns.
 pub type BoxedReader = Box<dyn AsyncRead + Send + Unpin>;
 
 /// A boxed, already-open async byte sink. See [`BoxedReader`].

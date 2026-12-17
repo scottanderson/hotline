@@ -47,8 +47,7 @@ impl<const N: usize> ArrayReader<N> {
         out
     }
 
-    /// Bytes consumed so far. Mainly useful for `debug_assert`s mirroring
-    /// [`crate::wire::ArrayWriter::finish`]'s check on the write side.
+    /// Bytes consumed so far.
     pub const fn position(&self) -> usize {
         self.pos
     }
@@ -56,9 +55,7 @@ impl<const N: usize> ArrayReader<N> {
     /// Finish reading.
     ///
     /// # Panics
-    /// In debug builds, panics if fewer than `N` bytes were read -
-    /// catching a forgotten field at the call site, mirroring
-    /// [`crate::wire::ArrayWriter::finish`]'s check on the write side.
+    /// In debug builds, panics if fewer than `N` bytes were read.
     pub const fn finish(self) {
         debug_assert!(
             self.pos == N,

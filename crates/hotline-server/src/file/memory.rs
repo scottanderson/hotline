@@ -493,8 +493,7 @@ impl FileProvider for InMemoryFileProvider {
         Ok(())
     }
 
-    /// Simplified: deep-copies the target entry rather than a real
-    /// symlink, since this in-memory tree has no symlink entry kind.
+    /// Deep-copies the target entry.
     async fn symlink(
         &self,
         _requester: FileRequester<'_>,

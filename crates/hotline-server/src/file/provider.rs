@@ -254,8 +254,8 @@ pub trait FileProvider: Send + Sync {
         ItemTimes::default()
     }
 
-    /// Delete a file, or a folder and everything under it. Trusts
-    /// `is_dir` rather than re-deriving it, closing a TOCTOU window.
+    /// Delete a file, or a folder and everything under it, as `is_dir`
+    /// says.
     async fn delete(
         &self,
         requester: FileRequester<'_>,
@@ -307,7 +307,7 @@ pub trait FileProvider: Send + Sync {
     ) -> Option<String>;
 
     /// Set a file or folder's comment, replacing any prior one. An
-    /// empty string clears it rather than storing an empty comment.
+    /// empty string clears it.
     async fn set_comment(
         &self,
         requester: FileRequester<'_>,

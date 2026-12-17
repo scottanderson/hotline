@@ -68,9 +68,7 @@ impl<const N: usize> ArrayWriter<N> {
     /// Finish and return the completed buffer.
     ///
     /// # Panics
-    /// In debug builds, panics if fewer than `N` bytes were written -
-    /// catching a forgotten field at the call site instead of silently
-    /// shipping a zero-padded buffer.
+    /// In debug builds, panics if fewer than `N` bytes were written.
     pub const fn finish(&mut self) -> [u8; N] {
         debug_assert!(
             self.pos == N,

@@ -1,7 +1,5 @@
-//! A local-image-file-backed [`BannerProvider`]. `hotline-server`
-//! deliberately doesn't own persistence (see its module docs); this is
-//! the concrete backend `hls` plugs in when the configured banner is an
-//! image fetched over `HTXF` rather than a URL.
+//! A local-image-file-backed [`BannerProvider`]. `hls` plugs it in when
+//! the configured banner is an image that clients fetch over `HTXF`.
 
 use std::io;
 use std::path::{Path, PathBuf};

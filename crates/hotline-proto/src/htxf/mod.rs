@@ -117,9 +117,7 @@ pub fn encode_flat_file(data: &[u8]) -> Vec<u8> {
 pub const FLAT_FILE_PREFIX_LEN: usize = 24;
 
 /// Decode a flattened file object's leading `FILP` header, returning the
-/// fork count that follows. Doesn't read the forks themselves, since an
-/// upload's fork data can be arbitrarily large and arrives incrementally
-/// over the wire.
+/// fork count that follows. Doesn't read the forks themselves.
 pub fn decode_flat_file_prefix(buf: &[u8]) -> Result<u16> {
     use crate::error::ProtoError;
 

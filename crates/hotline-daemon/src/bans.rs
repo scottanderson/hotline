@@ -1,7 +1,5 @@
-//! A JSON-file-backed [`BanProvider`]. `hotline-server` deliberately
-//! doesn't own persistence (see its module docs); this is the concrete
-//! backend `hls` plugs in, persisting every ban to a single sidecar file
-//! so they survive a restart.
+//! A JSON-file-backed [`BanProvider`]. It keeps every ban in a single
+//! sidecar file, so the bans survive a restart.
 
 use std::borrow::Cow;
 use std::collections::HashMap;

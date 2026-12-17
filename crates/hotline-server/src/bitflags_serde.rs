@@ -36,9 +36,9 @@ where
     items.serialize(serializer)
 }
 
-/// Accepts `"ALL"` (every flag defined at parse time, so a future
-/// addition needs no data-file edits) or an array of individual flag
-/// names and hex strings, e.g. `["READ_CHAT", "SEND_CHAT", "0x8000"]`.
+/// Accepts `"ALL"` (every flag defined at parse time) or an array of
+/// individual flag names and hex strings, e.g. `["READ_CHAT", "SEND_CHAT",
+/// "0x8000"]`.
 pub(crate) fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: bitflags::Flags,

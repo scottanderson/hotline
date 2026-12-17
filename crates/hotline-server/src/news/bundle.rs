@@ -45,7 +45,7 @@ impl NewsBundle {
     }
 
     /// The node named by `components` itself (not its parent). `None` for
-    /// an empty path, since the root has no name of its own.
+    /// an empty path.
     fn node(&self, components: &[String]) -> Option<&NewsNode> {
         let (last, parent) = components.split_last()?;
         self.bundle(parent)?.entries.get(last.as_str())
