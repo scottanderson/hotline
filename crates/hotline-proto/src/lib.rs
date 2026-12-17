@@ -15,7 +15,7 @@ mod handshake;
 #[cfg(test)]
 mod hl_protocol_md;
 pub mod htxf;
-pub mod numbers;
+pub(crate) mod numbers;
 mod opcode;
 pub mod text_encoding;
 mod transaction;

@@ -31,7 +31,7 @@ struct Header {
 }
 
 impl Header {
-    pub const LEN: usize = 380;
+    pub(crate) const LEN: usize = 380;
 
     fn decode(buf: [u8; Self::LEN]) -> Result<Self, &'static str> {
         let mut r = ArrayReader::new(buf);
@@ -82,7 +82,7 @@ struct ItemBlock {
 }
 
 impl ItemBlock {
-    pub const LEN: usize = 228;
+    pub(crate) const LEN: usize = 228;
 
     const fn decode(buf: [u8; Self::LEN]) -> Self {
         let mut r = ArrayReader::new(buf);

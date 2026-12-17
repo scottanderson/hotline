@@ -30,7 +30,7 @@ impl<'a, S> Fields<'a, S> {
     }
 
     /// Find all fields with the given ID.
-    pub fn fields(&self, id: FieldId) -> impl Iterator<Item = &'a Field<S>> + use<'a, S> {
+    pub(crate) fn fields(&self, id: FieldId) -> impl Iterator<Item = &'a Field<S>> + use<'a, S> {
         self.0.iter().filter(move |f| f.id == id)
     }
 }
@@ -38,7 +38,7 @@ impl<'a, S> Fields<'a, S> {
 impl Fields<'_> {
     /// This list as a peer reads it after [`Fields::try_encode`] with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: Encoding) -> Vec<Field<Received>> {
+    pub(crate) fn received(&self, encoding: Encoding) -> Vec<Field<Received>> {
         self.0.iter().map(|f| f.received(encoding)).collect()
     }
 }
@@ -100,7 +100,7 @@ impl Fields<'_, Received> {
 
     /// `id`'s field as text plus its byte length, if present.
     /// See [`Field::as_string_len`].
-    pub fn string_len(&self, id: FieldId) -> Option<(String, usize)> {
+    pub(crate) fn string_len(&self, id: FieldId) -> Option<(String, usize)> {
         self.field(id).map(Field::as_string_len)
     }
 }

@@ -23,7 +23,7 @@ pub struct ResumeData {
 
 impl ResumeData {
     /// Byte length of [`Self::encode`]'s output: the prefix and two entries.
-    pub const LEN: usize = PREFIX_LEN + 2 * ENTRY_LEN;
+    pub(crate) const LEN: usize = PREFIX_LEN + 2 * ENTRY_LEN;
 
     /// Decode the blob. The last entry of each fork wins, and a missing
     /// `MACR` entry gives 0. A missing `DATA` entry is an error.

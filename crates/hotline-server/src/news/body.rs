@@ -9,7 +9,7 @@ fn is_text(mime_type: &str) -> bool {
 }
 
 /// A body from the wire, as stored.
-pub fn body_from_wire(mime_type: &str, data: Vec<u8>, encoding: Encoding) -> Box<[u8]> {
+pub(crate) fn body_from_wire(mime_type: &str, data: Vec<u8>, encoding: Encoding) -> Box<[u8]> {
     if is_text(mime_type) {
         encoding.decode(&data).into_bytes().into()
     } else {
@@ -18,7 +18,7 @@ pub fn body_from_wire(mime_type: &str, data: Vec<u8>, encoding: Encoding) -> Box
 }
 
 /// A stored body, as sent on the wire.
-pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: Encoding) -> Vec<u8> {
+pub(crate) fn body_to_wire(mime_type: &str, data: &[u8], encoding: Encoding) -> Vec<u8> {
     if is_text(mime_type) {
         encoding.encode(&String::from_utf8_lossy(data))
     } else {
@@ -27,7 +27,7 @@ pub fn body_to_wire(mime_type: &str, data: &[u8], encoding: Encoding) -> Vec<u8>
 }
 
 /// The length of [`body_to_wire`]'s output.
-pub fn body_wire_len(mime_type: &str, data: &[u8], encoding: Encoding) -> usize {
+pub(crate) fn body_wire_len(mime_type: &str, data: &[u8], encoding: Encoding) -> usize {
     if is_text(mime_type) {
         encoding.encoded_len(&String::from_utf8_lossy(data))
     } else {

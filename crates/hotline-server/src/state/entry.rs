@@ -7,7 +7,7 @@ use hotline_proto::types::UserFlags;
 use crate::account::AccessExtra;
 
 /// How long without any request before a user is considered idle.
-pub const IDLE_THRESHOLD: Duration = Duration::from_secs(10 * 60);
+pub(crate) const IDLE_THRESHOLD: Duration = Duration::from_secs(10 * 60);
 
 /// One connected user, as tracked by the server.
 #[derive(Debug, Clone)]

@@ -9,11 +9,11 @@ use crate::wire::{ArrayReader, ArrayWriter};
 pub struct ClientHandshake {
     /// Sub-protocol tag. Always [`SUB_PROTOCOL_HOTLINE`] for a normal
     /// Hotline connection.
-    pub sub_protocol: [u8; 4],
+    pub(crate) sub_protocol: [u8; 4],
     /// Protocol major version. Pinned at `1` for wire compatibility.
-    pub version: u16,
+    pub(crate) version: u16,
     /// Protocol minor/sub version. Pinned at `2`.
-    pub sub_version: u16,
+    pub(crate) sub_version: u16,
 }
 
 impl Default for ClientHandshake {

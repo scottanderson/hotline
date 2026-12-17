@@ -7,7 +7,7 @@ use crate::file::{FileProvider, FileRequester};
 /// The login, files store, and path a pending `HTXF` file or folder
 /// transfer acts on.
 #[derive(Clone)]
-pub struct TransferTarget {
+pub(crate) struct TransferTarget {
     /// The requesting session's account login.
     pub login: Box<str>,
     /// The files store of the login at the request, kept for the whole
@@ -21,7 +21,7 @@ pub struct TransferTarget {
 
 impl TransferTarget {
     /// [`Self::login`] as a [`FileRequester`].
-    pub fn requester(&self) -> FileRequester<'_> {
+    pub(crate) fn requester(&self) -> FileRequester<'_> {
         FileRequester { login: &self.login }
     }
 }

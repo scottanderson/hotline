@@ -281,7 +281,7 @@ macro_rules! field_names {
     ($($variant:ident),* $(,)?) => {
         impl FieldId {
             /// The original constant name.
-            pub const fn original_name(self) -> &'static str {
+            pub(crate) const fn original_name(self) -> &'static str {
                 match self {
                     $(Self::$variant => concat!("myField_", stringify!($variant)),)*
                     Self::Unknown(_) => "(unrecognized field)",

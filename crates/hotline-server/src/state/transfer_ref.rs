@@ -3,4 +3,4 @@
 ///
 /// [`myField_RefNum`]: hotline_proto::FieldId::RefNum
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TransferRef(pub u32);
+pub(crate) struct TransferRef(pub u32);

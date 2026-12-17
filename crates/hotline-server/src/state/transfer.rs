@@ -6,7 +6,7 @@ use crate::state::{FileTransfer, FolderTransfer};
 
 /// Which way a pending `HTXF` transfer moves file bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TransferDirection {
+pub(crate) enum TransferDirection {
     /// Client downloading a file from the server, [`myTran_DownloadFile`] (202).
     ///
     /// [`myTran_DownloadFile`]: hotline_proto::Opcode::DownloadFile
@@ -19,7 +19,7 @@ pub enum TransferDirection {
 
 /// Which resource a pending `HTXF` transfer moves bytes for.
 #[derive(Debug, Clone)]
-pub enum TransferKind {
+pub(crate) enum TransferKind {
     /// A file, see [`FileTransfer`].
     File(FileTransfer),
     /// A folder and everything under it, see [`FolderTransfer`].
@@ -41,7 +41,7 @@ pub enum TransferKind {
 /// [`myTran_UploadFile`]: hotline_proto::Opcode::UploadFile
 /// [`myTran_DownloadBanner`]: hotline_proto::Opcode::DownloadBanner
 #[derive(Debug, Clone)]
-pub struct PendingTransfer {
+pub(crate) struct PendingTransfer {
     /// Which storage backs this transfer, and its kind-specific data.
     pub kind: TransferKind,
     /// Whether this is a download or upload.

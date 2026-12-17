@@ -9,7 +9,7 @@ pub(crate) const QUEUE_LEN: usize = 256;
 
 /// Everything server-initiated that can arrive on a recipient's channel.
 #[derive(Debug, Clone)]
-pub enum RecipientMessage {
+pub(crate) enum RecipientMessage {
     /// A wire transaction to forward as-is.
     Request(Transaction<OutgoingRequest<'static>>),
     /// A wire transaction sent to every session, forwarded only after login.
@@ -91,7 +91,7 @@ impl Recipient {
 }
 
 /// Everything server-initiated for one session.
-pub struct Inbox {
+pub(crate) struct Inbox {
     messages: mpsc::Receiver<RecipientMessage>,
     ended: CancellationToken,
 }

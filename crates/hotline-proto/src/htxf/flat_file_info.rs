@@ -45,13 +45,13 @@ impl Default for FlatFileInfo<'_> {
 
 impl FlatFileInfo<'_> {
     /// Byte length of the fields before the name: platform through name size.
-    pub const FIXED_LEN: usize = 72;
+    pub(crate) const FIXED_LEN: usize = 72;
 
     /// The most bytes [`Self::decode`] reads.
     pub const MAX_LEN: usize = Self::FIXED_LEN + 520;
 
     /// The longest name [`Self::encode`] writes, in bytes.
-    pub const MAX_NAME_LEN: u16 = 63;
+    pub(crate) const MAX_NAME_LEN: u16 = 63;
 
     /// The longest comment, in bytes.
     pub const MAX_COMMENT_LEN: u16 = 255;

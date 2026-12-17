@@ -24,7 +24,7 @@ pub(crate) const MAGIC: &[u8; 4] = b"HTXF";
 
 /// Byte length of [`empty_info`]: [`FlatFileInfo::FIXED_LEN`] and a
 /// comment size.
-pub const INFO_DATA_LEN: usize = FlatFileInfo::FIXED_LEN + 2;
+pub(crate) const INFO_DATA_LEN: usize = FlatFileInfo::FIXED_LEN + 2;
 
 /// The `INFO` fork data of [`FlatFileInfo::default`]: platform `AMAC`,
 /// with no type, creator, name, or comment.
@@ -105,6 +105,7 @@ fn flat_header(fork_count: u16, info: &[u8], data_size: u32) -> Vec<u8> {
 
 /// Encode a complete flattened file object with [`empty_info`]:
 /// [`flat_file_header`] followed by the raw file bytes.
+#[cfg(any(test, feature = "test-util"))]
 pub fn encode_flat_file(data: &[u8]) -> Vec<u8> {
     let mut flat = flat_file_header(&empty_info(), data.len() as u32);
     flat.extend_from_slice(data);

@@ -48,7 +48,7 @@ pub type BoxedWriter = Box<dyn AsyncWrite + Send + Unpin>;
 /// [`type_and_creator_for_name`] gives it `HTft`/`HTLC`.
 pub const PARTIAL_SUFFIX: &str = ".hpf";
 
-pub use hotline_proto::types::{PARTIAL_CREATOR, PARTIAL_TYPE};
+pub(crate) use hotline_proto::types::{PARTIAL_CREATOR, PARTIAL_TYPE};
 
 /// The on-disk name `name`'s upload is stored under until
 /// [`FileProvider::finish_upload`] renames it. See [`PARTIAL_SUFFIX`].

@@ -424,7 +424,7 @@ impl SharedState {
 
     /// Send a console-command-driven update to exactly one connected
     /// session. A no-op if that user isn't connected.
-    pub async fn send_console_update(&self, target_user_id: u16, update: ConsoleUpdate) {
+    pub(crate) async fn send_console_update(&self, target_user_id: u16, update: ConsoleUpdate) {
         if let Some(recipient) = self.recipients.read().await.get(&target_user_id) {
             recipient.try_send(RecipientMessage::Console(update));
         }
@@ -1074,7 +1074,10 @@ impl SharedState {
     /// hand the client. Retries on the vanishingly unlikely case the
     /// counter wraps into a still-pending ref. An upload expires after
     /// `TRANSFER_IDLE_TIMEOUT`.
-    pub async fn register_transfer(self: &Arc<Self>, transfer: PendingTransfer) -> TransferRef {
+    pub(crate) async fn register_transfer(
+        self: &Arc<Self>,
+        transfer: PendingTransfer,
+    ) -> TransferRef {
         let is_upload = transfer.direction == TransferDirection::Put;
         let reference = {
             let mut transfers = self.transfers.write().await;
@@ -1116,7 +1119,7 @@ impl SharedState {
 
     /// Remove and return a pending transfer by reference number, if one
     /// is still waiting. Consumes it: a reference is only good once.
-    pub async fn take_transfer(&self, reference: TransferRef) -> Option<PendingTransfer> {
+    pub(crate) async fn take_transfer(&self, reference: TransferRef) -> Option<PendingTransfer> {
         self.transfers.write().await.remove(&reference)
     }
 
@@ -1179,7 +1182,11 @@ impl SharedState {
     /// `0` if it is active now.
     ///
     /// [`myField_WaitingCount`]: hotline_proto::FieldId::WaitingCount
-    pub async fn admit_download(self: &Arc<Self>, reference: TransferRef, user_id: u16) -> u32 {
+    pub(crate) async fn admit_download(
+        self: &Arc<Self>,
+        reference: TransferRef,
+        user_id: u16,
+    ) -> u32 {
         let waiting_count = self.download_queue.admit(reference, user_id);
         if waiting_count == 0 {
             self.spawn_download_idle_timeout(reference);
@@ -1201,7 +1208,7 @@ impl SharedState {
 
     /// Wait until `reference` holds an active download slot. `false` if
     /// it left the queue without one, such as on a disconnect.
-    pub async fn wait_for_download_slot(&self, reference: TransferRef) -> bool {
+    pub(crate) async fn wait_for_download_slot(&self, reference: TransferRef) -> bool {
         self.download_queue.wait_for_slot(reference).await
     }
 
@@ -1209,14 +1216,14 @@ impl SharedState {
     /// [`myTran_DownloadInfo`] (211) to each download it promotes or moves.
     ///
     /// [`myTran_DownloadInfo`]: hotline_proto::Opcode::DownloadInfo
-    pub async fn release_download_slot(self: &Arc<Self>, reference: TransferRef) {
+    pub(crate) async fn release_download_slot(self: &Arc<Self>, reference: TransferRef) {
         let updates = self.download_queue.release(reference);
         self.send_download_updates(updates).await;
     }
 
     /// Cancel `user_id`'s download `reference`, queued or running. Another
     /// user's download is left alone.
-    pub async fn kill_download(self: &Arc<Self>, reference: TransferRef, user_id: u16) {
+    pub(crate) async fn kill_download(self: &Arc<Self>, reference: TransferRef, user_id: u16) {
         let Some(updates) = self.download_queue.kill(reference, user_id) else {
             return;
         };
@@ -1336,7 +1343,7 @@ impl SharedState {
     /// Start a banner-image download over `HTXF`, returning `(byte size,
     /// reference)` to reply with. The size is 0 when no image banner is
     /// configured, or when its size cannot be read.
-    pub async fn start_banner_transfer(
+    pub(crate) async fn start_banner_transfer(
         self: &Arc<Self>,
         client_ip: IpAddr,
         user_id: u16,

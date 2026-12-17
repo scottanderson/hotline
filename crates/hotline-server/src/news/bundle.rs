@@ -16,7 +16,7 @@ const MAX_BUNDLE_DEPTH: usize = 16;
 #[serde(transparent)]
 pub struct NewsBundle {
     /// This bundle's own bundles/categories, keyed by name.
-    pub entries: HashMap<Box<str>, NewsNode>,
+    pub(crate) entries: HashMap<Box<str>, NewsNode>,
 }
 
 impl NewsBundle {
@@ -73,7 +73,7 @@ impl NewsBundle {
         let mut entries: Vec<(String, NewsListKind)> = bundle
             .entries
             .iter()
-            .map(|(name, node)| (name.to_string(), NewsListKind::from(node)))
+            .map(|(name, node)| (name.to_string(), node.list_kind()))
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         Some(entries)

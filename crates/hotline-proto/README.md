@@ -47,10 +47,10 @@ assert_eq!(received.field(FieldId::Data).unwrap().as_string(), "Hello");
   `OutgoingReply`. No other kind of transaction encodes. The `Encode`
   trait writes a value that always encodes, such as a `FieldValue` or a
   `FileNameWithInfo`. Each `Encode` value is also a `TryEncode` value.
-- Each type has one path. The core types, such as `Transaction`,
-  `Field` and `Opcode`, are at the crate root. The other types are in
-  their modules: `consts`, `htxf`, `numbers`, `text_encoding`, `types`
-  and `wire`.
+- Each type has one path. The core types, such as `Transaction`, `Field`
+  and `Opcode`, are at the crate root. The other types are in their
+  modules: `consts`, `htxf`, `text_encoding`, `types` and `wire`. An
+  item that only this crate uses is `pub(crate)`.
 - Every text conversion takes the connection's `Encoding`.
   The default is Mac OS Roman.
 

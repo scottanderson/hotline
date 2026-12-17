@@ -15,7 +15,7 @@ use std::ops::Deref;
 /// on the hot path of encoding a numeric field. Derefs to `&[u8]` for
 /// `Vec<u8>`-like ergonomics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EncodedInt {
+pub(crate) struct EncodedInt {
     bytes: [u8; 4],
     len: u8,
 }
@@ -38,7 +38,7 @@ impl AsRef<[u8]> for EncodedInt {
 
 /// Encode `value` as the smaller of `u16` (2 bytes) or `u32` (4 bytes),
 /// with no heap allocation; see [`EncodedInt`].
-pub const fn encode(value: u32) -> EncodedInt {
+pub(crate) const fn encode(value: u32) -> EncodedInt {
     if value <= u16::MAX as u32 {
         let [a, b] = (value as u16).to_be_bytes();
         EncodedInt {
@@ -55,7 +55,7 @@ pub const fn encode(value: u32) -> EncodedInt {
 
 /// Decode an unsigned integer field body: 1 or 2 bytes, or the first 4
 /// bytes of a body of 4 or more. Any other length decodes as 0.
-pub const fn decode(bytes: &[u8]) -> u32 {
+pub(crate) const fn decode(bytes: &[u8]) -> u32 {
     match *bytes {
         [a] => a as u32,
         [a, b] => u16::from_be_bytes([a, b]) as u32,

@@ -51,7 +51,7 @@ pub struct HtxfHeader {
 impl HtxfHeader {
     /// Wire length in bytes: `magic(4) | reference(4) | len(4) |
     /// transfer_type(2) | reserved(2)`.
-    pub const LEN: usize = 16;
+    pub(crate) const LEN: usize = 16;
 
     /// Encode to the wire format.
     pub fn encode(&self) -> [u8; Self::LEN] {

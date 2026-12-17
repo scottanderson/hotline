@@ -79,7 +79,7 @@ impl Encoding {
     }
 
     /// Append `s` to `out`, encoded as [`Encoding::encode`] does.
-    pub fn encode_into(self, s: &str, out: &mut Vec<u8>) {
+    pub(crate) fn encode_into(self, s: &str, out: &mut Vec<u8>) {
         let mut encoder = self.0.new_encoder();
         let mut remaining = s;
         loop {
@@ -128,7 +128,7 @@ impl Encoding {
     }
 
     /// Append `s` to `out`, encoded as [`Encoding::encode_truncated`] does.
-    pub fn encode_truncated_into(self, s: &str, max: usize, out: &mut Vec<u8>) {
+    pub(crate) fn encode_truncated_into(self, s: &str, max: usize, out: &mut Vec<u8>) {
         self.encode_start_into(s, max, out);
     }
 

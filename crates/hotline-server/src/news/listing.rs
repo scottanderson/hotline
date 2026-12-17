@@ -1,4 +1,4 @@
-use super::{NewsCategorySummary, NewsNode};
+use super::NewsCategorySummary;
 
 /// What kind of item [`NewsBundle::list_dir`](super::NewsBundle::list_dir) found, plus the listing
 /// fields that differ between the two.
@@ -11,20 +11,4 @@ pub enum NewsListKind {
     },
     /// An article thread.
     Category(NewsCategorySummary),
-}
-
-impl From<&NewsNode> for NewsListKind {
-    fn from(node: &NewsNode) -> Self {
-        match node {
-            NewsNode::Bundle(_) => Self::Bundle {
-                count: node.count(),
-            },
-            NewsNode::Category(c) => Self::Category(NewsCategorySummary {
-                count: node.count(),
-                guid: c.guid.into_bytes(),
-                add_sn: c.add_sn,
-                del_sn: c.del_sn,
-            }),
-        }
-    }
 }

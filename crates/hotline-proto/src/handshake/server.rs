@@ -10,7 +10,7 @@ use crate::wire::{ArrayReader, ArrayWriter};
 pub struct ServerHandshake {
     /// `0` means the connection is accepted; any other value is an error
     /// code and the connection should be closed.
-    pub error_code: u32,
+    pub(crate) error_code: u32,
 }
 
 impl ServerHandshake {

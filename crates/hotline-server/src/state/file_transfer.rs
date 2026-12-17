@@ -5,7 +5,7 @@ use crate::state::TransferTarget;
 /// A pending `HTXF` transfer's file identity, from [`crate::FileProvider`],
 /// framed as a flattened file object.
 #[derive(Debug, Clone)]
-pub struct FileTransfer {
+pub(crate) struct FileTransfer {
     /// The file's login and path.
     pub target: TransferTarget,
     /// [`myTran_DownloadFile`] (202) with [`myField_FileXferOptions`] (204)

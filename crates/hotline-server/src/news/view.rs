@@ -5,7 +5,10 @@ use crate::news::NewsArticle;
 ///
 /// [`myTran_GetNewsArtData`]: hotline_proto::Opcode::GetNewsArtData
 pub struct NewsArticleView<'a> {
+    /// The article.
     pub article: &'a NewsArticle,
+    /// The ID of the previous sibling, or `0` for none.
     pub prev_id: u32,
+    /// The ID of the next sibling, or `0` for none.
     pub next_id: u32,
 }

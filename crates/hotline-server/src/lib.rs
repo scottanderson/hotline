@@ -53,13 +53,14 @@ pub use console::{ChatCommandActor, ChatCommandDispatcher, ConsoleReply, Default
 pub use error::{Result, ServerError};
 pub use file::{
     BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, FolderItem,
-    InMemoryFileProvider, ItemTimes, PARTIAL_CREATOR, PARTIAL_SUFFIX, PARTIAL_TYPE,
-    partial_upload_name, type_and_creator_for_name, validate_file_name,
+    InMemoryFileProvider, ItemTimes, PARTIAL_SUFFIX, partial_upload_name,
+    type_and_creator_for_name, validate_file_name,
 };
 pub use flood::{FloodDecision, FloodEvent, FloodPolicy, InMemoryFloodPolicy, NoFloodPolicy};
 pub use news::{
-    FlatNewsProvider, HLNZ_MAGIC, InMemoryNewsProvider, NewsArticle, NewsArticleDetail, NewsBundle,
-    NewsCategory, NewsItemKind, NewsListKind, PostError, ThreadedNewsProvider,
+    FlatNewsProvider, HLNZ_MAGIC, InMemoryNewsProvider, NewsArticle, NewsArticleDetail,
+    NewsArticleView, NewsBundle, NewsCategory, NewsCategorySummary, NewsItemKind, NewsListKind,
+    PostError, ThreadedNewsProvider,
 };
 pub use policy::{ChatRooms, OpenlinePolicy, ServerPolicy, Silent, TakenLogin, TextLimits};
 pub use providers::Providers;
@@ -68,10 +69,7 @@ pub use server::{
     DEFAULT_MAX_DOWNLOADS, DEFAULT_MAX_DOWNLOADS_PER_CLIENT, Server, ServerConfig,
 };
 pub use session::Session;
-pub use state::{
-    FileTransfer, FolderTransfer, PendingTransfer, SharedState, TransferDirection, TransferKind,
-    TransferProgress, TransferReport, TransferSection, UserEntry,
-};
+pub use state::{SharedState, TransferProgress, TransferReport, TransferSection, UserEntry};
 pub use user_list::{InMemoryUserListProvider, UserListProvider};
 
 #[cfg(doctest)]

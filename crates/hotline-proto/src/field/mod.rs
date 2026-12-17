@@ -93,17 +93,15 @@ impl<'a> Field<Built<'a>> {
         Self::new(id, FieldValue::U16(value))
     }
 
-    /// Build the 64-bit [`myField_UserAccess`] (110) bitmask field. Not a "number" in
-    /// the [`Field::u32`] sense (it's a bitmap, not a magnitude), so it
-    /// doesn't go through [`crate::numbers`].
+    /// Build the 64-bit [`myField_UserAccess`] (110) bitmask field. It always
+    /// takes 8 bytes.
     ///
     /// [`myField_UserAccess`]: crate::FieldId::UserAccess
     pub const fn u64(id: FieldId, value: u64) -> Self {
         Self::new(id, FieldValue::U64(value))
     }
 
-    /// Build a generic unsigned integer field, letting
-    /// [`crate::numbers::encode`] pick the smaller of a 2-byte or
+    /// Build a generic unsigned integer field, in the smaller of a 2-byte or
     /// 4-byte representation. Use for anything wider than 16 bits (a
     /// chat/thread ID, a file size, ...); use [`Field::u16`] instead for
     /// a field confirmed fixed at exactly 2 bytes.
@@ -125,7 +123,7 @@ impl<'a> Field<Built<'a>> {
 
     /// This field as a peer reads it after [`Field::try_encode`] with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: Encoding) -> Field<Received> {
+    pub(crate) fn received(&self, encoding: Encoding) -> Field<Received> {
         Field {
             id: self.id,
             state: Received {
@@ -202,7 +200,7 @@ impl Field<Received> {
     }
 
     /// [`Field::as_string`] plus the byte length of the text on the wire.
-    pub fn as_string_len(&self) -> (String, usize) {
+    pub(crate) fn as_string_len(&self) -> (String, usize) {
         (self.as_string(), self.state.bytes.len())
     }
 

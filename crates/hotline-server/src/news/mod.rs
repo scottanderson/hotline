@@ -30,7 +30,7 @@ mod summary;
 mod view;
 
 pub use article::NewsArticle;
-pub use body::{body_from_wire, body_to_wire, body_wire_len};
+pub(crate) use body::{body_from_wire, body_to_wire, body_wire_len};
 pub use bundle::NewsBundle;
 pub use category::NewsCategory;
 pub use detail::NewsArticleDetail;
@@ -38,7 +38,7 @@ pub use hlnz::HLNZ_MAGIC;
 pub use item::NewsItemKind;
 pub use listing::NewsListKind;
 pub use memory::InMemoryNewsProvider;
-pub use node::NewsNode;
+pub(crate) use node::NewsNode;
 pub use post_error::PostError;
 pub use provider::{FlatNewsProvider, ThreadedNewsProvider};
 pub use summary::NewsCategorySummary;

@@ -13,7 +13,7 @@ impl TransCounter {
     }
 
     /// The next `id`.
-    pub const fn next_trans(&mut self) -> u32 {
+    pub(crate) const fn next_trans(&mut self) -> u32 {
         let trans = self.0.get();
         self.0 = match self.0.checked_add(1) {
             Some(next) => next,

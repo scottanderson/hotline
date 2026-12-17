@@ -101,7 +101,7 @@ voice. This applies to replies, comments, docs, and commit messages.
   the crate root, and keep its module private. Keep a type that goes
   with the other items of a public module, such as `wire` or `htxf`,
   only in that module.
-- A fixed-size wire struct has a `pub const LEN`. Read it with
+- A fixed-size wire struct has a `LEN` const. Read it with
   `ArrayReader`. Write it with `ArrayWriter`, or `VecWriter` for a
   variable size.
 - Give a wire struct `pub` fields when no value of it can break the

@@ -19,23 +19,24 @@ mod transfer_target;
 
 use std::borrow::Cow;
 
-pub use access::AccessUpdate;
-pub use console::ConsoleUpdate;
-pub use entry::{IDLE_THRESHOLD, UserEntry};
-pub use file_transfer::FileTransfer;
-pub use folder_transfer::FolderTransfer;
+pub(crate) use access::AccessUpdate;
+pub(crate) use console::ConsoleUpdate;
+pub(crate) use entry::IDLE_THRESHOLD;
+pub use entry::UserEntry;
+pub(crate) use file_transfer::FileTransfer;
+pub(crate) use folder_transfer::FolderTransfer;
 use hotline_proto::consts::Access;
 use hotline_proto::types::HlPath;
 pub(crate) use htxf_miss::HtxfMiss;
 pub(crate) use progress::ProgressGuard;
 pub use progress::{TransferProgress, TransferReport, TransferSection};
 pub(crate) use recipient::{Connection, QUEUE_LEN};
-pub use recipient::{Inbox, RecipientMessage};
+pub(crate) use recipient::{Inbox, RecipientMessage};
 pub(crate) use replaced_account::{NotReplaced, ReplacedAccount};
 pub use shared::SharedState;
-pub use transfer::{PendingTransfer, TransferDirection, TransferKind};
-pub use transfer_ref::TransferRef;
-pub use transfer_target::TransferTarget;
+pub(crate) use transfer::{PendingTransfer, TransferDirection, TransferKind};
+pub(crate) use transfer_ref::TransferRef;
+pub(crate) use transfer_target::TransferTarget;
 
 /// `true` if `dir`'s own name contains "upload" or "drop box"
 /// (case-insensitive), the one place an account without

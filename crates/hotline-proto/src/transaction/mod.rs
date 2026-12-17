@@ -227,8 +227,8 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
         Fields(&self.fields).string(id)
     }
 
-    /// `id`'s field as text plus its byte length, if present.
-    /// See [`Field::as_string_len`].
+    /// `id`'s field as text plus the byte length of the text on the wire, if
+    /// present.
     pub fn string_len(&self, id: FieldId) -> Option<(String, usize)> {
         Fields(&self.fields).string_len(id)
     }
