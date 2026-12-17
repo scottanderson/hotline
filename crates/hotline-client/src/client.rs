@@ -245,6 +245,7 @@ impl HotlineClient {
     }
 
     /// Send a public chat message, [`myTran_ChatSend`] (105).
+    /// The server sends no reply.
     ///
     /// [`myTran_ChatSend`]: hotline_proto::Opcode::ChatSend
     pub async fn send_chat(&self, message: &str) -> Result<()> {
@@ -256,7 +257,7 @@ impl HotlineClient {
     }
 
     /// Send a message to the private chat room `chat_id`,
-    /// [`myTran_ChatSend`] (105).
+    /// [`myTran_ChatSend`] (105). The server sends no reply.
     ///
     /// [`myTran_ChatSend`]: hotline_proto::Opcode::ChatSend
     pub async fn send_room_chat(&self, chat_id: u32, message: &str) -> Result<()> {
@@ -289,7 +290,7 @@ impl HotlineClient {
     }
 
     /// Invite `user_id` to the private chat room `chat_id`,
-    /// [`myTran_InviteToChat`] (113). The call does not wait for a reply.
+    /// [`myTran_InviteToChat`] (113). The server sends no reply.
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
     pub async fn invite_to_chat(&self, chat_id: u32, user_id: u16) -> Result<()> {
@@ -304,7 +305,7 @@ impl HotlineClient {
     }
 
     /// Decline an invitation to the private chat room `chat_id`,
-    /// [`myTran_RejectChatInvite`] (114).
+    /// [`myTran_RejectChatInvite`] (114). The server sends no reply.
     ///
     /// [`myTran_RejectChatInvite`]: hotline_proto::Opcode::RejectChatInvite
     pub async fn reject_chat_invite(&self, chat_id: u32) -> Result<()> {
@@ -333,6 +334,7 @@ impl HotlineClient {
     }
 
     /// Leave the private chat room `chat_id`, [`myTran_LeaveChat`] (116).
+    /// The server sends no reply.
     ///
     /// [`myTran_LeaveChat`]: hotline_proto::Opcode::LeaveChat
     pub async fn leave_chat(&self, chat_id: u32) -> Result<()> {
@@ -344,7 +346,7 @@ impl HotlineClient {
     }
 
     /// Set the subject of the private chat room `chat_id`,
-    /// [`myTran_SetChatSubject`] (120). The call does not wait for a reply.
+    /// [`myTran_SetChatSubject`] (120). The server sends no reply.
     ///
     /// [`myTran_SetChatSubject`]: hotline_proto::Opcode::SetChatSubject
     pub async fn set_chat_subject(&self, chat_id: u32, subject: &str) -> Result<()> {
