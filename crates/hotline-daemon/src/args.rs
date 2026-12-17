@@ -26,8 +26,8 @@ pub struct Args {
     #[arg(long, default_value = "Hotline")]
     pub name: String,
 
-    /// Text encoding of every connection, as a WHATWG label such as
-    /// `macintosh` or `utf-8`.
+    /// Text encoding of every connection and of each tracker beacon, as a
+    /// WHATWG label such as `macintosh` or `utf-8`.
     #[arg(long, default_value = "macintosh", value_parser = Encoding::from_label)]
     pub encoding: Encoding,
 

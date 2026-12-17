@@ -208,6 +208,7 @@ async fn main() -> anyhow::Result<()> {
                 args.name,
                 args.tracker_description,
                 pass_id,
+                args.encoding,
             )
             .await
             {

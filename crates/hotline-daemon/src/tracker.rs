@@ -71,6 +71,7 @@ pub async fn run_beacon(
     name: String,
     description: String,
     pass_id: u32,
+    encoding: text_encoding::Encoding,
 ) -> anyhow::Result<()> {
     let socket = UdpSocket::bind("0.0.0.0:0")
         .await
@@ -80,8 +81,8 @@ pub async fn run_beacon(
         let user_count = u16::try_from(state.connection_count().await).unwrap_or(u16::MAX);
 
         for target in &targets {
-            let payload = beacon(target, &name, &description, port, user_count, pass_id)
-                .encode(text_encoding::DEFAULT);
+            let payload =
+                beacon(target, &name, &description, port, user_count, pass_id).encode(encoding);
             match socket.send_to(&payload, &*target.address).await {
                 Ok(_) => tracing::debug!(target = %target.address, user_count, "beaconed"),
                 Err(error) => {
