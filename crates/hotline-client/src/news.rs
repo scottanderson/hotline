@@ -122,10 +122,7 @@ impl HotlineClient {
             next_id: article_id(FieldId::NewsArtNextArt),
             parent_id: article_id(FieldId::NewsArtParentArt),
             first_child_id: article_id(FieldId::NewsArt1stChildArt),
-            data: reply
-                .field(FieldId::NewsArtData)
-                .map(|f| f.as_bytes().to_vec())
-                .unwrap_or_default(),
+            data: reply.news_article_data().unwrap_or_default(),
         })
     }
 
