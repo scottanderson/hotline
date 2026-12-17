@@ -70,7 +70,7 @@ impl ResumeData {
     }
 
     /// Encode the blob with a `DATA` entry and a `MACR` entry.
-    pub const fn encode(&self) -> [u8; Self::LEN] {
+    pub const fn encode(self) -> [u8; Self::LEN] {
         ArrayWriter::new()
             .bytes(b"RFLT")
             .u16(1) // version

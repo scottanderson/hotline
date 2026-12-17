@@ -1182,11 +1182,7 @@ impl SharedState {
     /// `0` if it is active now.
     ///
     /// [`myField_WaitingCount`]: hotline_proto::FieldId::WaitingCount
-    pub(crate) async fn admit_download(
-        self: &Arc<Self>,
-        reference: TransferRef,
-        user_id: u16,
-    ) -> u32 {
+    pub(crate) fn admit_download(self: &Arc<Self>, reference: TransferRef, user_id: u16) -> u32 {
         let waiting_count = self.download_queue.admit(reference, user_id);
         if waiting_count == 0 {
             self.spawn_download_idle_timeout(reference);
@@ -2086,9 +2082,9 @@ mod tests {
             user_id: 2,
         };
         let first = state.register_transfer(transfer.clone()).await;
-        assert_eq!(state.admit_download(first, 2).await, 0);
+        assert_eq!(state.admit_download(first, 2), 0);
         let second = state.register_transfer(transfer).await;
-        assert_eq!(state.admit_download(second, 2).await, 1);
+        assert_eq!(state.admit_download(second, 2), 1);
 
         let taken = state.take_transfer(second).await.unwrap();
         let _guard = state.start_progress(second, &taken).unwrap();
@@ -2752,11 +2748,11 @@ mod tests {
         };
 
         let abandoned = state.register_transfer(make()).await;
-        assert_eq!(state.admit_download(abandoned, 1).await, 0);
+        assert_eq!(state.admit_download(abandoned, 1), 0);
 
         // The second download queues behind the never-connected first.
         let second = state.register_transfer(make()).await;
-        assert_eq!(state.admit_download(second, 2).await, 1);
+        assert_eq!(state.admit_download(second, 2), 1);
 
         // Let both timeout tasks reach `sleep` before the clock advances.
         tokio::task::yield_now().await;
@@ -2798,9 +2794,9 @@ mod tests {
             user_id: 1,
         };
         let first = state.register_transfer(make()).await;
-        assert_eq!(state.admit_download(first, 1).await, 0);
+        assert_eq!(state.admit_download(first, 1), 0);
         let second = state.register_transfer(make()).await;
-        assert_eq!(state.admit_download(second, 2).await, 1);
+        assert_eq!(state.admit_download(second, 2), 1);
 
         state.kill_download(first, 2).await;
         assert!(state.download_cancel_token(first).is_some());

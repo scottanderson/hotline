@@ -47,7 +47,7 @@ impl FileDownload {
     /// Open the `HTXF` connection and write the file's data fork to `out`.
     /// Returns the number of bytes written. A queued download waits on the
     /// open connection until the server starts it.
-    pub async fn receive<W: AsyncWrite + Unpin>(self, out: &mut W) -> Result<u64> {
+    pub async fn receive(self, out: &mut (impl AsyncWrite + Unpin)) -> Result<u64> {
         let received = self.receive_forks(out, &mut tokio::io::sink()).await?;
         Ok(received.data_len)
     }

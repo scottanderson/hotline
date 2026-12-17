@@ -73,7 +73,7 @@ impl HlDate {
     pub const LEN: usize = 8;
 
     /// Encode as the 8-byte wire representation.
-    pub const fn encode(&self) -> [u8; Self::LEN] {
+    pub const fn encode(self) -> [u8; Self::LEN] {
         ArrayWriter::new()
             .u16(self.year)
             .u16(self.milliseconds)
@@ -163,8 +163,8 @@ impl HlDate {
     }
 
     /// The date and time as `locale` writes them, with `%x %X`.
-    pub fn localized(&self, locale: chrono::Locale) -> impl fmt::Display + use<> {
-        NaiveDateTime::from(*self)
+    pub(crate) fn localized(self, locale: chrono::Locale) -> impl fmt::Display + use<> {
+        NaiveDateTime::from(self)
             .and_utc()
             .format_localized("%x %X", locale)
     }

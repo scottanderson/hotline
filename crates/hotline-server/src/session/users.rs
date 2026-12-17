@@ -557,7 +557,7 @@ mod tests {
         for name in ["first.txt", "second.txt"] {
             let transfer = file_transfer(&state, name, Get, 10).await;
             let reference = state.register_transfer(transfer).await;
-            state.admit_download(reference, 2).await;
+            state.admit_download(reference, 2);
         }
         let request = request(
             Opcode::GetClientInfoText,

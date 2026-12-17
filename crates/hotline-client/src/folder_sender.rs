@@ -78,9 +78,9 @@ impl FolderSender {
 
     /// Send the file data that [`Self::send_item`] asked for: the next
     /// `size` bytes of `data`. Returns the number of bytes sent.
-    pub async fn send_file<R: AsyncRead + Unpin>(
+    pub async fn send_file(
         &mut self,
-        data: &mut R,
+        data: &mut (impl AsyncRead + Unpin),
         size: u64,
     ) -> Result<u64> {
         let too_large = || io::Error::new(io::ErrorKind::InvalidInput, "the file is too large");

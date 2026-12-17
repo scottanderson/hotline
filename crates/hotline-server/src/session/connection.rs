@@ -104,7 +104,7 @@ pub(super) type Reply = std::result::Result<Vec<Outgoing>, Cow<'static, str>>;
 const LOGIN_FAILED_WAIT: Duration = Duration::from_secs(30);
 
 /// Reads and discards `stream` until it ends or `timeout` elapses.
-async fn drain_with_timeout<S: Stream + Unpin>(mut stream: S, timeout: Duration) {
+async fn drain_with_timeout(mut stream: impl Stream + Unpin, timeout: Duration) {
     let _ = tokio::time::timeout(timeout, async { while stream.next().await.is_some() {} }).await;
 }
 

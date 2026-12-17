@@ -1040,7 +1040,7 @@ fn reselect_news_folder(
 /// Keep the thread selection in range, and show that article in the preview.
 fn reselect_news_thread(
     client: &HotlineClient,
-    session: &mut ClientSession,
+    session: &ClientSession,
     view: &mut View,
     tasks: &mut Tasks,
 ) {

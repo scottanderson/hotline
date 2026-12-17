@@ -53,7 +53,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FolderReceiver<S> {
 
     /// Receive the file that [`Self::next_item`] just returned and write its
     /// data fork to `out`. Returns the number of bytes written.
-    pub async fn receive_file<W: AsyncWrite + Unpin>(&mut self, out: &mut W) -> Result<u64> {
+    pub async fn receive_file(&mut self, out: &mut (impl AsyncWrite + Unpin)) -> Result<u64> {
         let action = u16::from(FolderAction::SendFile).to_be_bytes();
         self.request_file(&action, out).await
     }
@@ -61,9 +61,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FolderReceiver<S> {
     /// Receive the file that [`Self::next_item`] just returned from `offset`
     /// on, and write that part of its data fork to `out`. Returns the number
     /// of bytes written.
-    pub async fn resume_file<W: AsyncWrite + Unpin>(
+    pub async fn resume_file(
         &mut self,
-        out: &mut W,
+        out: &mut (impl AsyncWrite + Unpin),
         offset: u32,
     ) -> Result<u64> {
         let resume_data = types::ResumeData {
@@ -80,10 +80,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FolderReceiver<S> {
     }
 
     /// Send `request`, then write the file's data fork to `out`.
-    async fn request_file<W: AsyncWrite + Unpin>(
+    async fn request_file(
         &mut self,
         request: &[u8],
-        out: &mut W,
+        out: &mut (impl AsyncWrite + Unpin),
     ) -> Result<u64> {
         let stream = self
             .stream

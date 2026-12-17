@@ -36,7 +36,7 @@ impl FileUpload {
     /// Open the `HTXF` connection and send `data` as the file's data fork.
     /// `data` must hold the file's bytes from [`Self::offset`] on.
     /// Returns once the server closes the connection.
-    pub async fn send<R: AsyncRead + Unpin>(self, data: &mut R) -> Result<u64> {
+    pub async fn send(self, data: &mut (impl AsyncRead + Unpin)) -> Result<u64> {
         let remaining = self.file_size.saturating_sub(self.offset);
         let header = HtxfHeader {
             reference: self.reference,

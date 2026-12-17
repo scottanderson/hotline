@@ -89,8 +89,8 @@ impl HotlineClient {
     /// background read loop. Returns the client plus a channel that
     /// receives every server-initiated transaction (chat messages, user
     /// list changes, news posts, disconnect notices, etc).
-    pub async fn connect<A: ToSocketAddrs>(
-        addr: A,
+    pub async fn connect(
+        addr: impl ToSocketAddrs,
     ) -> Result<(Self, mpsc::UnboundedReceiver<ClientEvent>)> {
         let mut stream = TcpStream::connect(addr).await?;
         let peer = stream.peer_addr()?;

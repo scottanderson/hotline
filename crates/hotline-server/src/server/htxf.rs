@@ -1107,7 +1107,7 @@ mod tests {
                 user_id: 1,
             })
             .await;
-        assert_eq!(state.admit_download(held, 1).await, 0);
+        assert_eq!(state.admit_download(held, 1), 0);
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1148,7 +1148,7 @@ mod tests {
                 user_id: 2,
             })
             .await;
-        assert_eq!(state.admit_download(second, 2).await, 1);
+        assert_eq!(state.admit_download(second, 2), 1);
         let owner = "10.0.0.1".parse().unwrap();
         assert_eq!(
             state
@@ -1394,11 +1394,11 @@ mod tests {
         let held = state
             .register_transfer(a_txt_transfer(&state, TransferDirection::Get, 1).await)
             .await;
-        assert_eq!(state.admit_download(held, 1).await, 0);
+        assert_eq!(state.admit_download(held, 1), 0);
         let queued = state
             .register_transfer(a_txt_transfer(&state, TransferDirection::Get, 2).await)
             .await;
-        assert_eq!(state.admit_download(queued, 2).await, 1);
+        assert_eq!(state.admit_download(queued, 2), 1);
         let (client, server_stream, peer) = connect_htxf(queued).await;
 
         drop(client);
@@ -1414,7 +1414,7 @@ mod tests {
         let third = state
             .register_transfer(a_txt_transfer(&state, TransferDirection::Get, 3).await)
             .await;
-        assert_eq!(state.admit_download(third, 3).await, 1);
+        assert_eq!(state.admit_download(third, 3), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1454,7 +1454,7 @@ mod tests {
             })
             .await;
         if direction == TransferDirection::Get {
-            state.admit_download(reference, 1).await;
+            state.admit_download(reference, 1);
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap())

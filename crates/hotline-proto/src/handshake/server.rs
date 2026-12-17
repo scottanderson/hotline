@@ -21,7 +21,7 @@ impl ServerHandshake {
     pub const OK: ServerHandshake = ServerHandshake { error_code: 0 };
 
     /// Encode to the wire format: `"TRTP" | error_code`.
-    pub const fn encode(&self) -> [u8; Self::LEN] {
+    pub const fn encode(self) -> [u8; Self::LEN] {
         ArrayWriter::new()
             .bytes(&MAGIC)
             .u32(self.error_code)

@@ -32,7 +32,7 @@ impl ClientHandshake {
     pub const LEN: usize = 12;
 
     /// Encode to the wire format: `"TRTP" | sub_protocol | version | sub_version`.
-    pub const fn encode(&self) -> [u8; Self::LEN] {
+    pub const fn encode(self) -> [u8; Self::LEN] {
         ArrayWriter::new()
             .bytes(&MAGIC)
             .bytes(&self.sub_protocol)
