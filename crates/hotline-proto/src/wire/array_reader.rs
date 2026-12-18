@@ -37,17 +37,12 @@ impl<const N: usize> ArrayReader<N> {
     /// # Panics
     /// Panics if fewer than `L` bytes remain in the buffer.
     #[expect(
-        clippy::indexing_slicing,
         clippy::arithmetic_side_effects,
         reason = "a wire struct reads its own fixed size"
     )]
     pub const fn take<const L: usize>(&mut self) -> [u8; L] {
         let mut out = [0u8; L];
-        let mut i = 0;
-        while i < L {
-            out[i] = self.buf[self.pos + i];
-            i += 1;
-        }
+        out.copy_from_slice(self.buf.split_at(self.pos).1.split_at(L).0);
         self.pos += L;
         out
     }
