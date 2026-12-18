@@ -3,7 +3,7 @@
 use crate::TryEncode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
-use crate::wire::{SliceReader, VecWriter, WithEncoding};
+use crate::wire::{SliceReader, TextWriter, Writer};
 
 /// A file/news path: a sequence of directory-level names from root to leaf.
 /// Wire shape per the older guide: `levels(2)` then, per level,
@@ -74,14 +74,15 @@ impl TryEncode for HlPath {
     }
 
     fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let w = VecWriter::new().with_encoding(encoding).path(self)?;
+        let mut w = Vec::new();
+        w.with_encoding(encoding).path(self)?;
         Ok(w.finish())
     }
 }
 
-impl VecWriter<WithEncoding> {
+impl TextWriter<'_> {
     /// Write `path` in the [`HlPath::try_encode`] form.
-    pub(crate) fn path(self, path: &HlPath) -> Result<Self> {
+    pub(crate) fn path(&mut self, path: &HlPath) -> Result<&mut Self> {
         let count = path.components.len();
         let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
             what: "path components",
@@ -99,6 +100,7 @@ impl VecWriter<WithEncoding> {
 mod tests {
     use super::*;
     use crate::text_encoding;
+    use crate::wire::VecWriter;
 
     #[test]
     fn path_round_trips() {

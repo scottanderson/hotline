@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use crate::Encode;
 use crate::text_encoding::Encoding;
 use crate::types::HlDate;
-use crate::wire::{ArrayReader, VecWriter};
+use crate::wire::{ArrayReader, VecWriter, Writer};
 
 /// The `INFO` fork's data: a file's Finder info, dates, name, and comment.
 #[derive(Debug, Clone, PartialEq, Eq)]

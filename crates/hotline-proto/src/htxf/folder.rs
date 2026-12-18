@@ -11,7 +11,7 @@ use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::HlPath;
-use crate::wire::{ArrayReader, SliceReader, VecWriter};
+use crate::wire::{ArrayReader, SliceReader, Writer};
 
 /// Action a folder transfer's receiver sends to control what the sender
 /// does with the item it was just told about.
@@ -71,8 +71,8 @@ impl TryEncode for FolderItemHeader {
     }
 
     fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let w = VecWriter::new()
-            .with_encoding(encoding)
+        let mut w = Vec::new();
+        w.with_encoding(encoding)
             .len_prefixed_block("folder item", |w| {
                 w.u16(self.is_folder.into()).path(&self.path)
             })?;
@@ -85,6 +85,7 @@ mod tests {
     use super::*;
     use crate::ProtoError;
     use crate::text_encoding;
+    use crate::wire::VecWriter;
 
     #[test]
     fn folder_item_header_round_trips() {

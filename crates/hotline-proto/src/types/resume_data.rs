@@ -91,10 +91,11 @@ impl ResumeData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::VecWriter;
+    use crate::wire::{VecWriter, Writer};
 
     fn build(entries: &[([u8; 4], u32)]) -> Vec<u8> {
         let mut w = VecWriter::with_capacity(PREFIX_LEN + entries.len() * ENTRY_LEN);
+        let mut w = &mut w;
         w = w
             .bytes(b"RFLT")
             .u16(1)

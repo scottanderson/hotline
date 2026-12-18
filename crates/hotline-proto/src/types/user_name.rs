@@ -4,7 +4,7 @@ use crate::Encode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::UserFlags;
-use crate::wire::{ArrayReader, SliceReader, VecWriter};
+use crate::wire::{ArrayReader, SliceReader, VecWriter, Writer};
 
 /// The packed [`myField_UserNameWithInfo`] (300) record from userlist
 /// replies.

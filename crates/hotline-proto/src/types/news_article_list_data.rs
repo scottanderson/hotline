@@ -4,7 +4,7 @@ use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::NewsArticleSummary;
-use crate::wire::{SliceReader, VecWriter};
+use crate::wire::{SliceReader, Writer};
 
 /// The whole [`myField_NewsArtListData`] (321) field: one category's thread,
 /// flattened into listing order.
@@ -40,10 +40,11 @@ impl TryEncode for NewsArticleListData {
     }
 
     fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut w = VecWriter::new()
+        let mut w = Vec::new();
+        let mut w = w.with_encoding(encoding);
+        let mut w = w
             .u32(0) // category ID, unused by the client
             .u32(self.articles.len() as u32)
-            .with_encoding(encoding)
             .pstring("") // name, unused by the client
             .pstring(""); // description, unused by the client
         for article in &self.articles {

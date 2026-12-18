@@ -449,7 +449,7 @@ mod tests {
     use crate::field::FieldId;
     use crate::opcode::Opcode;
     use crate::text_encoding;
-    use crate::wire::VecWriter;
+    use crate::wire::{VecWriter, Writer};
 
     /// A transaction with no fields, decoded from a header with `flag` and
     /// `is_reply` before the 16-bit `opcode`.

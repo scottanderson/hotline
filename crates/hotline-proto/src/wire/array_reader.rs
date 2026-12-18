@@ -75,7 +75,7 @@ impl<const N: usize> ArrayReader<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::{ArrayWriter, VecWriter};
+    use crate::wire::{ArrayWriter, VecWriter, Writer};
 
     #[test]
     fn reads_back_what_was_written() {

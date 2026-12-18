@@ -3,7 +3,7 @@ use num_enum::{FromPrimitive, IntoPrimitive};
 use crate::Encode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
-use crate::wire::{SliceReader, VecWriter};
+use crate::wire::{SliceReader, VecWriter, Writer};
 
 /// The item type in a [`myField_NewsCatListData15`] (323) entry.
 ///

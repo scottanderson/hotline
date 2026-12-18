@@ -3,7 +3,7 @@
 use crate::Encode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
-use crate::wire::{ArrayReader, SliceReader, VecWriter};
+use crate::wire::{ArrayReader, SliceReader, VecWriter, Writer};
 
 /// The type code of a file whose upload has not finished.
 pub const PARTIAL_TYPE: [u8; 4] = *b"HTft";

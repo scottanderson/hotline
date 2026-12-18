@@ -1,6 +1,6 @@
 use hotline_proto::Encode;
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::wire::VecWriter;
+use hotline_proto::wire::{VecWriter, Writer};
 
 /// Message type for a beacon that registers or refreshes a server.
 const TYPE_ADD: u16 = 1;

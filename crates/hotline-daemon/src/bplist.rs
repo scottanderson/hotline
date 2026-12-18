@@ -1,7 +1,7 @@
 //! A binary property list (`bplist00`) that holds one string, as macOS
 //! keeps a Finder comment.
 
-use hotline_proto::wire::VecWriter;
+use hotline_proto::wire::Writer;
 
 /// The magic number and version at the start of the list.
 const MAGIC: &[u8; 8] = b"bplist00";
@@ -11,7 +11,8 @@ const TRAILER_LEN: usize = 32;
 /// `s` as a property list. An ASCII string is one byte for each
 /// character, and another string is UTF-16BE.
 pub fn encode_string(s: &str) -> Vec<u8> {
-    let list = VecWriter::new().bytes(MAGIC);
+    let mut list = Vec::new();
+    let list = list.bytes(MAGIC);
     let list = if s.is_ascii() {
         write_marker(list, 0x50, s.len()).bytes(s.as_bytes())
     } else {
@@ -35,7 +36,7 @@ pub fn encode_string(s: &str) -> Vec<u8> {
 
 /// Write the marker of an object of `kind` with `count` units. A count of
 /// 15 or more follows the marker as an integer object.
-fn write_marker(list: VecWriter, kind: u8, count: usize) -> VecWriter {
+fn write_marker(list: &mut Vec<u8>, kind: u8, count: usize) -> &mut Vec<u8> {
     if count < 15 {
         return list.u8(kind | count as u8);
     }
@@ -115,6 +116,8 @@ fn be_usize(bytes: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use hotline_proto::wire::VecWriter;
+
     use super::*;
 
     #[test]

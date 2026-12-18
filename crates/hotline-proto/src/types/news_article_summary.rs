@@ -2,7 +2,7 @@
 
 use crate::error::{ProtoError, Result};
 use crate::types::HlDate;
-use crate::wire::{SliceReader, VecWriter, WithEncoding};
+use crate::wire::{SliceReader, TextWriter, WithEncoding, Writer};
 
 /// One article summary inside a [`myField_NewsArtListData`] (321) field.
 ///
@@ -36,7 +36,10 @@ pub struct NewsFlavor {
 
 impl NewsArticleSummary {
     /// Write the packed wire representation to `w`.
-    pub(crate) fn write(&self, w: VecWriter<WithEncoding>) -> Result<VecWriter<WithEncoding>> {
+    pub(crate) fn write<'w, 'a>(
+        &self,
+        w: &'w mut TextWriter<'a>,
+    ) -> Result<&'w mut TextWriter<'a>> {
         let flavor_count = u16::try_from(self.flavors.len())
             .map_err(|_| ProtoError::Malformed("too many flavors".to_string()))?;
         let mut w = w
@@ -111,8 +114,9 @@ mod tests {
                 },
             ],
         };
-        let w = VecWriter::new().with_encoding(text_encoding::DEFAULT);
-        let buf = summary.write(w).unwrap().finish();
+        let mut buf = Vec::new();
+        let mut w = buf.with_encoding(text_encoding::DEFAULT);
+        summary.write(&mut w).unwrap();
         // id(4) | date(8) | parent(4) | flags(4) | flavor count(2)
         assert_eq!(&buf[20..22], &[0, 2]);
         let tail: &[u8] = b"\x02Hi\x02al\x0atext/plain\x00\x05\x09image/gif\x01\x2c";

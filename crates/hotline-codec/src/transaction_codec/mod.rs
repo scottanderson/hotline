@@ -228,7 +228,7 @@ mod tests {
     use hotline_proto::Field;
     use hotline_proto::FieldId;
     use hotline_proto::Opcode;
-    use hotline_proto::wire::VecWriter;
+    use hotline_proto::wire::{VecWriter, Writer};
 
     use super::*;
 

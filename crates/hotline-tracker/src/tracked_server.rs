@@ -78,7 +78,7 @@ impl TrackedServer {
 #[cfg(test)]
 mod tests {
     use hotline_proto::text_encoding;
-    use hotline_proto::wire::VecWriter;
+    use hotline_proto::wire::{VecWriter, Writer};
 
     use super::*;
 

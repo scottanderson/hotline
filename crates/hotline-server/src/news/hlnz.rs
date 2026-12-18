@@ -280,7 +280,7 @@ impl NewsCategory {
 mod tests {
     use chrono::{FixedOffset, Utc};
     use hotline_proto::text_encoding;
-    use hotline_proto::wire::{ArrayWriter, VecWriter};
+    use hotline_proto::wire::{ArrayWriter, VecWriter, Writer};
 
     use super::*;
     use crate::news::PostError;

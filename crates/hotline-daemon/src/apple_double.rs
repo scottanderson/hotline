@@ -25,7 +25,7 @@ use std::pin::Pin;
 use std::sync::{Arc, PoisonError};
 use std::task::{Context, Poll, ready};
 
-use hotline_proto::wire::{ArrayWriter, VecWriter};
+use hotline_proto::wire::{ArrayWriter, VecWriter, Writer};
 use hotline_server::{BoxedReader, FinderInfo};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -1539,7 +1539,8 @@ mod tests {
             .sum();
         let data_start = 120 + entries_len;
         let data_len: usize = attrs.iter().map(|(_, value)| value.len()).sum();
-        let mut file = VecWriter::new()
+        let mut file = Vec::new();
+        let mut file = file
             .u32(0x0005_1607)
             .u32(0x0002_0000)
             .bytes(b"Mac OS X        ")

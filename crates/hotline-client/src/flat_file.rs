@@ -88,7 +88,7 @@ where
 mod tests {
     use std::borrow::Cow;
 
-    use hotline_proto::wire::VecWriter;
+    use hotline_proto::wire::{VecWriter, Writer};
     use hotline_proto::{Encode, text_encoding};
 
     use super::*;
@@ -115,7 +115,8 @@ mod tests {
     }
 
     fn flat(forks: &[Vec<u8>]) -> Vec<u8> {
-        let mut w = VecWriter::with_capacity(256)
+        let mut w = Vec::with_capacity(256);
+        let mut w = w
             .bytes(b"FILP")
             .u16(1)
             .bytes(&[0; 16])

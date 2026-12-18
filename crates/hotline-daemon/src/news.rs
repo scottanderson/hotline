@@ -265,7 +265,7 @@ fn read_hlnz(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use hotline_proto::text_encoding;
-    use hotline_proto::wire::VecWriter;
+    use hotline_proto::wire::{VecWriter, Writer};
 
     use super::*;
 

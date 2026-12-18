@@ -97,7 +97,7 @@ impl SliceReader<'_, WithEncoding> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::VecWriter;
+    use crate::wire::{VecWriter, Writer};
 
     #[test]
     fn reads_back_what_a_vec_writer_wrote() {

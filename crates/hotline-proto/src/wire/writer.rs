@@ -3,49 +3,126 @@
 
 use crate::error::{ProtoError, Result};
 use crate::text_encoding;
-use crate::wire::{Fixed, Growable, NoEncoding, Placeholder, Storage, WithEncoding};
+use crate::wire::{Fixed, Placeholder, Storage, TextWriter};
 
-/// A sequential, consuming-builder-style writer: `w.u32(x).u16(y).finish()`
-/// rather than `&mut self` methods, so a chain reads top-to-bottom as the
-/// wire layout itself. Generic over [`Storage`], see the [module
-/// docs](crate::wire) for [`Fixed`] vs. [`Growable`]. The `E` parameter is a
-/// typestate for whether [`Writer::with_encoding`] has run yet, see
-/// the [module docs](crate::wire).
-#[derive(Debug)]
-pub struct Writer<S, E = NoEncoding> {
-    storage: S,
-    encoding: E,
+/// A writer of a `Vec<u8>` in a chain of `&mut` calls:
+/// `VecWriter::new().u32(x).u16(y).finish()`, or `out.u32(x).u16(y)`
+/// to append to `out`.
+pub trait Writer: sealed::Sealed {
+    /// The buffer that this writer appends to.
+    fn vec(&mut self) -> &mut Vec<u8>;
+
+    /// Write a big-endian `u8`.
+    fn u8(&mut self, value: u8) -> &mut Self {
+        self.bytes(&value.to_be_bytes())
+    }
+
+    /// Write a big-endian `u16`.
+    fn u16(&mut self, value: u16) -> &mut Self {
+        self.bytes(&value.to_be_bytes())
+    }
+
+    /// Write a big-endian `u32`.
+    fn u32(&mut self, value: u32) -> &mut Self {
+        self.bytes(&value.to_be_bytes())
+    }
+
+    /// Write a big-endian `u64`.
+    fn u64(&mut self, value: u64) -> &mut Self {
+        self.bytes(&value.to_be_bytes())
+    }
+
+    /// Write raw bytes (e.g. a magic number, or another type's own
+    /// fixed-size `encode()` output).
+    fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
+        self.vec().extend_from_slice(bytes);
+        self
+    }
+
+    /// Write zero bytes up to offset `at`.
+    ///
+    /// # Panics
+    /// If more than `at` bytes are written already.
+    fn pad_to(&mut self, at: usize) -> &mut Self {
+        let out = self.vec();
+        assert!(out.len() <= at, "pad_to went back");
+        out.resize(at, 0);
+        self
+    }
+
+    /// Write zero bytes up to the next multiple of `n` bytes.
+    ///
+    /// # Panics
+    /// If `n` is zero.
+    fn align(&mut self, n: usize) -> &mut Self {
+        let at = self.vec().len().next_multiple_of(n);
+        self.pad_to(at)
+    }
+
+    /// Attach the text encoding `pstring` writes with for the rest of
+    /// this builder's chain.
+    fn with_encoding(&mut self, encoding: text_encoding::Encoding) -> TextWriter<'_>
+    where
+        Self: sealed::Plain,
+    {
+        TextWriter::new(self.vec(), encoding)
+    }
+
+    /// Finish and return the completed buffer.
+    fn finish(&mut self) -> Vec<u8> {
+        std::mem::take(self.vec())
+    }
+
+    /// Write the `u16` byte length of the block that `block` writes, then
+    /// the block.
+    ///
+    /// # Errors
+    ///
+    /// The error of `block`, or [`ProtoError::TooLong`] for `what` if the
+    /// block is longer than `u16::MAX` bytes.
+    fn len_prefixed_block(
+        &mut self,
+        what: &'static str,
+        block: impl FnOnce(&mut Self) -> Result<&mut Self>,
+    ) -> Result<&mut Self> {
+        let prefix = Placeholder::new(self.vec());
+        block(self)?;
+        let len = prefix.body_len(self.vec());
+        let len = u16::try_from(len).map_err(|_| ProtoError::TooLong { what, len })?;
+        prefix.fill(self.vec(), len.to_be_bytes());
+        Ok(self)
+    }
 }
 
-impl<S: Storage, E> Writer<S, E> {
+impl<const N: usize> Fixed<N> {
     /// Write a big-endian `u8`.
     pub fn u8(mut self, value: u8) -> Self {
-        self.storage.append(&value.to_be_bytes());
+        self.append(&value.to_be_bytes());
         self
     }
 
     /// Write a big-endian `u16`.
     pub fn u16(mut self, value: u16) -> Self {
-        self.storage.append(&value.to_be_bytes());
+        self.append(&value.to_be_bytes());
         self
     }
 
     /// Write a big-endian `u32`.
     pub fn u32(mut self, value: u32) -> Self {
-        self.storage.append(&value.to_be_bytes());
+        self.append(&value.to_be_bytes());
         self
     }
 
     /// Write a big-endian `u64`.
     pub fn u64(mut self, value: u64) -> Self {
-        self.storage.append(&value.to_be_bytes());
+        self.append(&value.to_be_bytes());
         self
     }
 
     /// Write raw bytes (e.g. a magic number, or another type's own
     /// fixed-size `encode()` output).
     pub fn bytes(mut self, bytes: &[u8]) -> Self {
-        self.storage.append(bytes);
+        self.append(bytes);
         self
     }
 
@@ -55,9 +132,9 @@ impl<S: Storage, E> Writer<S, E> {
     /// If more than `at` bytes are written already, or past the end of a
     /// fixed buffer.
     pub fn pad_to(mut self, at: usize) -> Self {
-        let written = self.storage.written();
+        let written = self.written();
         assert!(written <= at, "pad_to went back");
-        self.storage.zeros(at.saturating_sub(written));
+        self.zeros(at.saturating_sub(written));
         self
     }
 
@@ -72,7 +149,7 @@ impl<S: Storage, E> Writer<S, E> {
 
     /// The number of bytes written.
     pub fn len(&self) -> usize {
-        self.storage.written()
+        self.written()
     }
 
     /// Whether no byte is written yet.
@@ -81,61 +158,20 @@ impl<S: Storage, E> Writer<S, E> {
     }
 }
 
-impl<S: Storage> Writer<S, NoEncoding> {
-    /// Attach the text encoding `pstring` writes with for the rest of
-    /// this builder's chain.
-    pub fn with_encoding(self, encoding: text_encoding::Encoding) -> Writer<S, WithEncoding> {
-        Writer {
-            storage: self.storage,
-            encoding: WithEncoding(encoding),
-        }
-    }
-}
-
-impl Writer<Growable, WithEncoding> {
-    /// Write a Pascal-style string: a 1-byte length prefix followed by
-    /// `s` encoded as the encoding [`Writer::with_encoding`]
-    /// attached, and cut at a whole character to at most 255 bytes.
-    pub fn pstring(mut self, s: &str) -> Self {
-        let out = &mut self.storage.0;
-        let prefix = Placeholder::new(out);
-        let max = u8::MAX;
-        self.encoding.0.encode_truncated_into(s, max.into(), out);
-        let len = u8::try_from(prefix.body_len(out)).unwrap_or(max);
-        prefix.fill(out, [len]);
-        self
-    }
-
-    /// Write `s` with a 2-byte length prefix, encoded as the encoding
-    /// [`Writer::with_encoding`] attached, and cut at a whole character to
-    /// at most `max` bytes.
-    pub fn wstring(mut self, s: &str, max: u16) -> Self {
-        let out = &mut self.storage.0;
-        let prefix = Placeholder::new(out);
-        self.encoding.0.encode_truncated_into(s, max.into(), out);
-        let len = u16::try_from(prefix.body_len(out)).unwrap_or(max);
-        prefix.fill(out, len.to_be_bytes());
-        self
-    }
-}
-
-/// A [`Writer`] that makes a `[u8; N]`. A write past the end panics.
-pub type ArrayWriter<const N: usize> = Writer<Fixed<N>>;
+/// A writer that makes a `[u8; N]`. A write past the end panics.
+pub type ArrayWriter<const N: usize> = Fixed<N>;
 
 /// A [`Writer`] that makes a `Vec<u8>`, for a buffer of variable size.
-pub type VecWriter<E = NoEncoding> = Writer<Growable, E>;
+pub type VecWriter = Vec<u8>;
 
 impl<const N: usize> ArrayWriter<N> {
     /// Start a new writer over an all-zero `N`-byte buffer.
     pub fn new() -> Self {
-        Self {
-            storage: Fixed::default(),
-            encoding: NoEncoding,
-        }
+        Self::default()
     }
 }
 
-impl<const N: usize, E> Writer<Fixed<N>, E> {
+impl<const N: usize> Fixed<N> {
     /// Finish and return the completed buffer.
     ///
     /// # Panics
@@ -144,70 +180,39 @@ impl<const N: usize, E> Writer<Fixed<N>, E> {
     /// shipping a zero-padded buffer.
     pub fn finish(self) -> [u8; N] {
         debug_assert!(
-            self.storage.pos == N,
+            self.pos == N,
             "ArrayWriter finished after writing fewer than N bytes"
         );
-        self.storage.buf
+        self.buf
     }
 }
 
-impl<const N: usize> Default for ArrayWriter<N> {
-    fn default() -> Self {
-        Self::new()
+impl Writer for Vec<u8> {
+    fn vec(&mut self) -> &mut Vec<u8> {
+        self
     }
 }
 
-impl VecWriter {
-    /// Start a new, empty writer.
-    pub fn new() -> Self {
-        Self {
-            storage: Growable::default(),
-            encoding: NoEncoding,
-        }
-    }
+/// The traits that keep [`Writer`] to the types of this crate.
+mod sealed {
+    use crate::wire::TextWriter;
 
-    /// Start a new writer with room for at least `capacity` bytes
-    /// without reallocating.
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            storage: Growable(Vec::with_capacity(capacity)),
-            encoding: NoEncoding,
-        }
-    }
-}
+    /// A type that implements [`Writer`](super::Writer).
+    pub trait Sealed {}
 
-impl<E> Writer<Growable, E> {
-    /// Finish and return the completed buffer.
-    pub fn finish(self) -> Vec<u8> {
-        self.storage.0
-    }
+    /// A writer with no text encoding.
+    pub trait Plain {}
 
-    /// Write the `u16` byte length of the block that `block` writes, then
-    /// the block.
-    ///
-    /// # Errors
-    ///
-    /// The error of `block`, or [`ProtoError::TooLong`] for `what` if the
-    /// block is longer than `u16::MAX` bytes.
-    pub fn len_prefixed_block(
-        mut self,
-        what: &'static str,
-        block: impl FnOnce(Self) -> Result<Self>,
-    ) -> Result<Self> {
-        let prefix = Placeholder::new(&mut self.storage.0);
-        let mut w = block(self)?;
-        let len = prefix.body_len(&w.storage.0);
-        let len = u16::try_from(len).map_err(|_| ProtoError::TooLong { what, len })?;
-        prefix.fill(&mut w.storage.0, len.to_be_bytes());
-        Ok(w)
-    }
+    impl Sealed for Vec<u8> {}
+    impl Sealed for TextWriter<'_> {}
+    impl Plain for Vec<u8> {}
 }
 
 #[cfg(test)]
 mod tests {
     use crate::ProtoError;
     use crate::text_encoding;
-    use crate::wire::{ArrayWriter, VecWriter};
+    use crate::wire::{ArrayWriter, VecWriter, Writer};
 
     #[test]
     fn writes_fields_in_order() {
@@ -233,7 +238,7 @@ mod tests {
 
     #[test]
     fn len_counts_the_bytes_written() {
-        let w = VecWriter::new();
+        let mut w = Vec::new();
         assert!(w.is_empty());
         let w = w.u8(1).u16(2);
         assert_eq!((w.len(), w.is_empty()), (3, false));
@@ -339,7 +344,8 @@ mod tests {
 
     #[test]
     fn len_prefixed_block_refuses_a_block_too_long_for_a_u16() {
-        let result = VecWriter::new().len_prefixed_block("block", |w| Ok(w.bytes(&[0; 65_536])));
+        let mut w = Vec::new();
+        let result = w.len_prefixed_block("block", |w| Ok(w.bytes(&[0; 65_536])));
         assert!(matches!(
             result,
             Err(ProtoError::TooLong {

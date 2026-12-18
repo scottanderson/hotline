@@ -18,7 +18,7 @@ pub use fork_header::ForkHeader;
 pub use header::{HtxfHeader, HtxfType};
 
 use crate::error::Result;
-use crate::wire::{ArrayReader, ArrayWriter, SliceReader, VecWriter};
+use crate::wire::{ArrayReader, ArrayWriter, SliceReader, VecWriter, Writer};
 
 pub(crate) const MAGIC: &[u8; 4] = b"HTXF";
 
