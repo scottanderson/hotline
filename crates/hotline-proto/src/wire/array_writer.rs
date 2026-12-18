@@ -1,7 +1,7 @@
 //! [`ArrayWriter`]: the writer of an `N`-byte array.
 
-/// A sequential, consuming-builder-style writer of a stack-allocated
-/// `[u8; N]`: `ArrayWriter::new().u32(x).u16(y).finish()`.
+/// A writer of an `N`-byte array in a chain of `&mut` calls:
+/// `ArrayWriter::new().u32(x).u16(y).finish()`.
 #[derive(Debug)]
 pub struct ArrayWriter<const N: usize> {
     buf: [u8; N],
@@ -18,22 +18,22 @@ impl<const N: usize> ArrayWriter<N> {
     }
 
     /// Write a big-endian `u8`.
-    pub fn u8(self, value: u8) -> Self {
+    pub const fn u8(&mut self, value: u8) -> &mut Self {
         self.bytes(&value.to_be_bytes())
     }
 
     /// Write a big-endian `u16`.
-    pub fn u16(self, value: u16) -> Self {
+    pub const fn u16(&mut self, value: u16) -> &mut Self {
         self.bytes(&value.to_be_bytes())
     }
 
     /// Write a big-endian `u32`.
-    pub fn u32(self, value: u32) -> Self {
+    pub const fn u32(&mut self, value: u32) -> &mut Self {
         self.bytes(&value.to_be_bytes())
     }
 
     /// Write a big-endian `u64`.
-    pub fn u64(self, value: u64) -> Self {
+    pub const fn u64(&mut self, value: u64) -> &mut Self {
         self.bytes(&value.to_be_bytes())
     }
 
@@ -42,10 +42,14 @@ impl<const N: usize> ArrayWriter<N> {
     ///
     /// # Panics
     /// Panics if fewer than `bytes.len()` bytes remain in the buffer.
-    pub fn bytes(mut self, bytes: &[u8]) -> Self {
-        let end = self.pos.saturating_add(bytes.len());
-        self.buf[self.pos..end].copy_from_slice(bytes);
-        self.pos = end;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a wire struct writes its own fixed size"
+    )]
+    pub const fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
+        let rest = self.buf.split_at_mut(self.pos).1;
+        rest.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
+        self.pos += bytes.len();
         self
     }
 
@@ -54,7 +58,7 @@ impl<const N: usize> ArrayWriter<N> {
     /// # Panics
     /// If more than `at` bytes are written already, or if `at` is past
     /// the end.
-    pub fn pad_to(mut self, at: usize) -> Self {
+    pub const fn pad_to(&mut self, at: usize) -> &mut Self {
         assert!(self.pos <= at, "pad_to went back");
         assert!(at <= N, "pad_to went past the end");
         self.pos = at;
@@ -67,7 +71,7 @@ impl<const N: usize> ArrayWriter<N> {
     /// In debug builds, panics if fewer than `N` bytes were written -
     /// catching a forgotten field at the call site instead of silently
     /// shipping a zero-padded buffer.
-    pub fn finish(self) -> [u8; N] {
+    pub const fn finish(&mut self) -> [u8; N] {
         debug_assert!(
             self.pos == N,
             "ArrayWriter finished after writing fewer than N bytes"

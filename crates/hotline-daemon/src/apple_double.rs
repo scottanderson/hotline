@@ -93,7 +93,7 @@ impl Entry {
         self.offset.checked_add(self.len)
     }
 
-    fn encode(&self) -> [u8; ENTRY_LEN] {
+    const fn encode(&self) -> [u8; ENTRY_LEN] {
         ArrayWriter::new()
             .u32(self.id)
             .u32(self.offset)
@@ -118,7 +118,7 @@ struct AttrHeader {
 impl AttrHeader {
     const LEN: usize = 36;
 
-    fn encode(&self) -> [u8; Self::LEN] {
+    const fn encode(&self) -> [u8; Self::LEN] {
         ArrayWriter::new()
             .u32(ATTR_MAGIC)
             .u32(self.debug_tag)

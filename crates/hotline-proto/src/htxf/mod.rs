@@ -28,7 +28,7 @@ pub const INFO_DATA_LEN: usize = FlatFileInfo::FIXED_LEN + 2;
 
 /// The `INFO` fork data of [`FlatFileInfo::default`]: platform `AMAC`,
 /// with no type, creator, name, or comment.
-pub fn empty_info() -> [u8; INFO_DATA_LEN] {
+pub const fn empty_info() -> [u8; INFO_DATA_LEN] {
     ArrayWriter::new()
         .bytes(b"AMAC")
         .bytes(&[0; INFO_DATA_LEN - 4])

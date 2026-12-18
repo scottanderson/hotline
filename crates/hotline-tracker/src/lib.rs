@@ -38,7 +38,7 @@ pub fn with_default_port(address: &str, default_port: u16) -> String {
 
 /// The client's initial request to a tracker (version 1, "old protocol":
 /// just the magic + version, no login).
-pub fn encode_client_request_v1() -> [u8; 6] {
+pub const fn encode_client_request_v1() -> [u8; 6] {
     ArrayWriter::new().bytes(MAGIC).u16(1).finish()
 }
 

@@ -73,7 +73,7 @@ impl HlDate {
     pub const LEN: usize = 8;
 
     /// Encode as the 8-byte wire representation.
-    pub fn encode(&self) -> [u8; Self::LEN] {
+    pub const fn encode(&self) -> [u8; Self::LEN] {
         ArrayWriter::new()
             .u16(self.year)
             .u16(self.milliseconds)
