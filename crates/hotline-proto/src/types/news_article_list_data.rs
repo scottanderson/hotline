@@ -34,23 +34,15 @@ impl NewsArticleListData {
 impl TryEncode for NewsArticleListData {
     /// Append the packed wire representation.
     fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let bytes = self.try_encode(encoding)?;
-        out.extend_from_slice(&bytes);
-        Ok(())
-    }
-
-    fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut w = Vec::new();
-        let mut w = w.with_encoding(encoding);
-        let mut w = w
-            .u32(0) // category ID, unused by the client
+        let mut w = out.with_encoding(encoding);
+        w.u32(0) // category ID, unused by the client
             .u32(self.articles.len() as u32)
             .pstring("") // name, unused by the client
             .pstring(""); // description, unused by the client
         for article in &self.articles {
-            w = article.write(w)?;
+            article.write(&mut w)?;
         }
-        Ok(w.finish())
+        Ok(())
     }
 }
 

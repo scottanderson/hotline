@@ -68,15 +68,8 @@ impl TryEncode for HlPath {
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
     fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let bytes = self.try_encode(encoding)?;
-        out.extend_from_slice(&bytes);
+        out.with_encoding(encoding).path(self)?;
         Ok(())
-    }
-
-    fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut w = Vec::new();
-        w.with_encoding(encoding).path(self)?;
-        Ok(w.finish())
     }
 }
 
@@ -88,11 +81,11 @@ impl TextWriter<'_> {
             what: "path components",
             len: count,
         })?;
-        let mut w = self.u16(count);
+        self.u16(count);
         for name in &path.components {
-            w = w.u16(0).pstring(name);
+            self.u16(0).pstring(name);
         }
-        Ok(w)
+        Ok(self)
     }
 }
 

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use crate::Encode;
 use crate::text_encoding::Encoding;
 use crate::types::HlDate;
-use crate::wire::{ArrayReader, VecWriter, Writer};
+use crate::wire::{ArrayReader, Writer};
 
 /// The `INFO` fork's data: a file's Finder info, dates, name, and comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,32 +111,27 @@ impl FlatFileInfo<'_> {
 }
 
 impl Encode for FlatFileInfo<'_> {
+    /// Append as `INFO` fork data.
     fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.encode(encoding));
-    }
-
-    /// Encode as `INFO` fork data.
-    fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        VecWriter::with_capacity(
+        out.reserve(
             self.name
                 .len()
                 .min(Self::MAX_NAME_LEN.into())
                 .saturating_add(self.comment.len().min(Self::MAX_COMMENT_LEN.into()))
                 .saturating_add(Self::FIXED_LEN + 2),
-        )
-        .bytes(&self.platform)
-        .bytes(&self.file_type)
-        .bytes(&self.creator)
-        .u32(0) // flags
-        .u32(self.platform_flags)
-        .bytes(&[0; 32]) // reserved
-        .bytes(&self.created.encode())
-        .bytes(&self.modified.encode())
-        .u16(0) // name script
-        .with_encoding(encoding)
-        .wstring(&self.name, Self::MAX_NAME_LEN)
-        .wstring(&self.comment, Self::MAX_COMMENT_LEN)
-        .finish()
+        );
+        out.bytes(&self.platform)
+            .bytes(&self.file_type)
+            .bytes(&self.creator)
+            .u32(0) // flags
+            .u32(self.platform_flags)
+            .bytes(&[0; 32]) // reserved
+            .bytes(&self.created.encode())
+            .bytes(&self.modified.encode())
+            .u16(0) // name script
+            .with_encoding(encoding)
+            .wstring(&self.name, Self::MAX_NAME_LEN)
+            .wstring(&self.comment, Self::MAX_COMMENT_LEN);
     }
 }
 
@@ -145,6 +140,7 @@ mod tests {
     use super::*;
     use crate::htxf::empty_info;
     use crate::text_encoding::DEFAULT;
+    use crate::wire::VecWriter;
 
     fn sample() -> FlatFileInfo<'static> {
         FlatFileInfo {

@@ -65,18 +65,11 @@ impl TryEncode for FolderItemHeader {
     /// `size` covering everything after itself. Fails if the path does
     /// not encode, or if `size` is over 65535.
     fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let bytes = self.try_encode(encoding)?;
-        out.extend_from_slice(&bytes);
-        Ok(())
-    }
-
-    fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut w = Vec::new();
-        w.with_encoding(encoding)
+        out.with_encoding(encoding)
             .len_prefixed_block("folder item", |w| {
                 w.u16(self.is_folder.into()).path(&self.path)
             })?;
-        Ok(w.finish())
+        Ok(())
     }
 }
 

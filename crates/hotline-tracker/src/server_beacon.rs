@@ -1,6 +1,6 @@
 use hotline_proto::Encode;
 use hotline_proto::text_encoding::Encoding;
-use hotline_proto::wire::{VecWriter, Writer};
+use hotline_proto::wire::Writer;
 
 /// Message type for a beacon that registers or refreshes a server.
 const TYPE_ADD: u16 = 1;
@@ -24,15 +24,10 @@ pub struct ServerBeacon {
 }
 
 impl Encode for ServerBeacon {
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.encode(encoding));
-    }
-
-    /// Encode the UDP payload sent to the tracker. Cuts each of
+    /// Append the UDP payload sent to the tracker. Cuts each of
     /// `name`/`description`/`password` to 255 bytes.
-    fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        VecWriter::new()
-            .u16(TYPE_ADD)
+    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        out.u16(TYPE_ADD)
             .u16(self.port)
             .u16(self.user_count)
             .u16(0) // flags
@@ -40,8 +35,7 @@ impl Encode for ServerBeacon {
             .with_encoding(encoding)
             .pstring(&self.name)
             .pstring(&self.description)
-            .pstring(&self.password)
-            .finish()
+            .pstring(&self.password);
     }
 }
 

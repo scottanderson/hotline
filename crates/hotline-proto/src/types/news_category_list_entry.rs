@@ -3,7 +3,7 @@ use num_enum::{FromPrimitive, IntoPrimitive};
 use crate::Encode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
-use crate::wire::{SliceReader, VecWriter, Writer};
+use crate::wire::{SliceReader, Writer};
 
 /// The item type in a [`myField_NewsCatListData15`] (323) entry.
 ///
@@ -138,35 +138,29 @@ impl NewsCategoryListEntry {
 }
 
 impl Encode for NewsCategoryListEntry {
+    /// Append the packed wire representation.
     fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.encode(encoding));
-    }
-
-    /// Encode to the packed wire representation.
-    fn encode(&self, encoding: Encoding) -> Vec<u8> {
         match self {
-            Self::Bundle { count, name } => VecWriter::new()
+            Self::Bundle { count, name } => out
                 .u16(NewsItemType::Bundle.into())
                 .u16(*count)
                 .with_encoding(encoding)
-                .pstring(name)
-                .finish(),
+                .pstring(name),
             Self::Category {
                 count,
                 guid,
                 add_sn,
                 del_sn,
                 name,
-            } => VecWriter::new()
+            } => out
                 .u16(NewsItemType::Category.into())
                 .u16(*count)
                 .bytes(guid)
                 .u32(*add_sn)
                 .u32(*del_sn)
                 .with_encoding(encoding)
-                .pstring(name)
-                .finish(),
-        }
+                .pstring(name),
+        };
     }
 }
 
@@ -174,6 +168,7 @@ impl Encode for NewsCategoryListEntry {
 mod tests {
     use super::*;
     use crate::text_encoding;
+    use crate::wire::VecWriter;
 
     #[test]
     fn encode_old_round_trips_with_decode_old() {
