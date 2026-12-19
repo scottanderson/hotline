@@ -125,18 +125,12 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
 impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
     /// The body of [`TryEncode::try_encode_into`].
     pub(super) fn write_frame(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let start = out.len();
         let prefix = Placeholder::new(out);
-        Fields(&self.fields)
-            .try_encode_into(encoding, out)
-            .inspect_err(|_| out.truncate(start))?;
+        Fields(&self.fields).try_encode_into(encoding, out)?;
         let len = prefix.body_len(out);
-        let len = u32::try_from(len).map_err(|_| {
-            out.truncate(start);
-            ProtoError::TooLong {
-                what: "fields len",
-                len,
-            }
+        let len = u32::try_from(len).map_err(|_| ProtoError::TooLong {
+            what: "fields len",
+            len,
         })?;
         let header = TransactionHeader {
             is_reply: <K::Type as WireType>::IS_REPLY,
@@ -650,24 +644,6 @@ mod tests {
                 ..
             })
         ));
-    }
-
-    #[test]
-    fn encode_into_keeps_out_when_a_later_field_fails() {
-        let tx = Transaction::request(
-            Opcode::ChatMsg,
-            vec![
-                Field::string(FieldId::UserName, "Alice"),
-                Field::bytes(FieldId::Data, vec![0u8; 65536]),
-            ],
-        )
-        .with_id(0);
-        let mut out = vec![1, 2];
-        assert!(
-            tx.try_encode_into(text_encoding::DEFAULT, &mut out)
-                .is_err()
-        );
-        assert_eq!(out, [1, 2]);
     }
 
     #[test]

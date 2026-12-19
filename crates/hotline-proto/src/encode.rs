@@ -36,8 +36,8 @@ pub trait TryEncode {
     /// `encoding`.
     ///
     /// Fails if a count or a length does not fit its prefix, reachable
-    /// with attacker-controlled input. On `Err`, `out` keeps its length
-    /// from before the call.
+    /// with attacker-controlled input. On `Err`, `out` can end with a part
+    /// of the value, so the caller discards it.
     fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()>;
 
     /// The bytes that [`TryEncode::try_encode_into`] appends, in a new

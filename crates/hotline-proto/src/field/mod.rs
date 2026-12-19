@@ -140,19 +140,14 @@ impl TryEncode for Field<Built<'_>> {
     /// Append `field_id (2) | field_size (2) | data` to `out`.
     ///
     /// Fails if the encoded value is longer than 65535 bytes (the length
-    /// prefix is a `u16`), reachable with attacker-controlled input. On
-    /// `Err`, `out` keeps its length from before the call.
+    /// prefix is a `u16`), reachable with attacker-controlled input.
     fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let start = out.len();
         let prefix = Placeholder::new(out);
         self.state.0.encode_into(encoding, out);
         let len = prefix.body_len(out);
-        let len = u16::try_from(len).map_err(|_| {
-            out.truncate(start);
-            ProtoError::TooLong {
-                what: "field data",
-                len,
-            }
+        let len = u16::try_from(len).map_err(|_| ProtoError::TooLong {
+            what: "field data",
+            len,
         })?;
         let header = ArrayWriter::<PREFIX_LEN>::new()
             .u16(self.id.into())
@@ -305,14 +300,6 @@ mod tests {
         f.try_encode_into(encoding, &mut out).unwrap();
         assert_eq!(out[..2], [1, 2]);
         assert_eq!(out[2..], f.try_encode(encoding).unwrap());
-    }
-
-    #[test]
-    fn encode_into_keeps_out_on_an_error() {
-        let f = Field::bytes(FieldId::Data, vec![0u8; 65536]);
-        let mut out = vec![1, 2];
-        assert!(f.try_encode_into(text_encoding::DEFAULT, &mut out).is_err());
-        assert_eq!(out, [1, 2]);
     }
 
     #[test]

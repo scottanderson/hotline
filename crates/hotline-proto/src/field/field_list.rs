@@ -50,8 +50,7 @@ impl TryEncode for Fields<'_> {
     /// [`myTran_SetUserList`] (349).
     ///
     /// Fails if the field count or any field's data exceeds a `u16`
-    /// (65535), reachable with attacker-controlled input. On `Err`, `out`
-    /// keeps its length from before the call.
+    /// (65535), reachable with attacker-controlled input.
     ///
     /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
@@ -61,12 +60,10 @@ impl TryEncode for Fields<'_> {
             what: "field count",
             len: count,
         })?;
-        let start = out.len();
         out.extend_from_slice(&count.to_be_bytes());
         self.0
             .iter()
             .try_for_each(|field| field.try_encode_into(encoding, out))
-            .inspect_err(|_| out.truncate(start))
     }
 }
 
