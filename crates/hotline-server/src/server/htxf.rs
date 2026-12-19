@@ -413,9 +413,23 @@ async fn copy_fork(
     Ok(())
 }
 
+/// The most bytes of a folder item's path from the root folder, with
+/// [`path_name_len`] bytes for each name.
+const MAX_FOLDER_PATH_LEN: usize = 1018;
+
+/// The bytes of `name` in a path: 2 reserved bytes, a length byte, and
+/// the name.
+fn path_name_len(name: &str, encoding: Encoding) -> usize {
+    encoding
+        .encode_truncated(name, u8::MAX.into())
+        .len()
+        .saturating_add(3)
+}
+
 /// Send a [`myTran_DownloadFldr`] (210) download: the next item's
 /// [`FolderItemHeader`] on each `NextFile`, then a file's size and
-/// flattened object on `SendFile`/`ResumeFile`. Ends once the items run
+/// flattened object on `SendFile`/`ResumeFile`. Skips each item whose
+/// path is longer than [`MAX_FOLDER_PATH_LEN`]. Ends once the items run
 /// out or the client closes.
 ///
 /// [`myTran_DownloadFldr`]: hotline_proto::Opcode::DownloadFldr
@@ -435,13 +449,22 @@ async fn send_folder(
     let store = &*target.store;
     let requester = target.requester();
     let root = folder_root(dir, name);
+    let root_len = path_name_len(name, encoding);
     let mut items = items.iter();
     // The file whose header was just sent, until its data is asked for.
     let mut pending_file = None;
     while let Some(action) = read_folder_action(stream).await? {
         match action {
             FolderAction::NextFile => {
-                let Some(item) = items.next() else {
+                let Some(item) = items.find(|item| {
+                    let len: usize = item
+                        .path
+                        .components
+                        .iter()
+                        .map(|name| path_name_len(name, encoding))
+                        .sum();
+                    root_len.saturating_add(len) <= MAX_FOLDER_PATH_LEN
+                }) else {
                     break;
                 };
                 let header = FolderItemHeader {
@@ -1641,6 +1664,32 @@ mod tests {
         // Skip b.txt's data; the items then run out.
         send_action(&mut client, FolderAction::NextFile).await;
 
+        let mut rest = Vec::new();
+        client.read_to_end(&mut rest).await.unwrap();
+        assert!(rest.is_empty());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn folder_download_skips_an_item_whose_path_is_too_long() {
+        let state = state_with_files(InMemoryFileProvider::default());
+        let long = "x".repeat(255);
+        let item = |last: usize| crate::file::FolderItem {
+            path: HlPath::new([&*long, &*long, &*long, &"x".repeat(last)]),
+            is_folder: true,
+            size: 0,
+        };
+        // "Top" takes 6 bytes, so 1019 bytes of path in all, then 1018.
+        let items = vec![item(236), item(235)];
+        let folder = folder_transfer(&state, "Top", items, 2).await;
+        let (mut client, server) =
+            start_folder_transfer(&state, folder, TransferDirection::Get).await;
+
+        send_action(&mut client, FolderAction::NextFile).await;
+        let header = read_item_header(&mut client).await;
+        assert_eq!(header.path.components[3].len(), 235);
+
+        send_action(&mut client, FolderAction::NextFile).await;
         let mut rest = Vec::new();
         client.read_to_end(&mut rest).await.unwrap();
         assert!(rest.is_empty());

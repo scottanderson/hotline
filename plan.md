@@ -125,8 +125,6 @@ divergence below that names a `Silent` case works this way.
   download it. `hls` refuses both without `VIEW_DROP_BOXES` when the
   source is in a drop box. Delete has no drop box check, as in
   openline. It shows no content of the file.
-- **Folder transfer drops one of openline's safeguards.** No skip for
-  an item whose path is too long for openline's fixed 1024-byte buffer.
 - **Any received byte restarts a folder upload's idle timer.** openline's
   `ProcessFldrUploads` restarts it only while file data arrives, not
   while item headers do.
