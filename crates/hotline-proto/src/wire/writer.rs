@@ -3,7 +3,7 @@
 
 use crate::error::{ProtoError, Result};
 use crate::text_encoding;
-use crate::wire::{Fixed, Placeholder, Storage, TextWriter};
+use crate::wire::{Placeholder, TextWriter};
 
 /// A writer of a `Vec<u8>` in a chain of `&mut` calls:
 /// `VecWriter::new().u32(x).u16(y).finish()`, or `out.u32(x).u16(y)`
@@ -94,98 +94,8 @@ pub trait Writer: sealed::Sealed {
     }
 }
 
-impl<const N: usize> Fixed<N> {
-    /// Write a big-endian `u8`.
-    pub fn u8(mut self, value: u8) -> Self {
-        self.append(&value.to_be_bytes());
-        self
-    }
-
-    /// Write a big-endian `u16`.
-    pub fn u16(mut self, value: u16) -> Self {
-        self.append(&value.to_be_bytes());
-        self
-    }
-
-    /// Write a big-endian `u32`.
-    pub fn u32(mut self, value: u32) -> Self {
-        self.append(&value.to_be_bytes());
-        self
-    }
-
-    /// Write a big-endian `u64`.
-    pub fn u64(mut self, value: u64) -> Self {
-        self.append(&value.to_be_bytes());
-        self
-    }
-
-    /// Write raw bytes (e.g. a magic number, or another type's own
-    /// fixed-size `encode()` output).
-    pub fn bytes(mut self, bytes: &[u8]) -> Self {
-        self.append(bytes);
-        self
-    }
-
-    /// Write zero bytes up to offset `at`.
-    ///
-    /// # Panics
-    /// If more than `at` bytes are written already, or past the end of a
-    /// fixed buffer.
-    pub fn pad_to(mut self, at: usize) -> Self {
-        let written = self.written();
-        assert!(written <= at, "pad_to went back");
-        self.zeros(at.saturating_sub(written));
-        self
-    }
-
-    /// Write zero bytes up to the next multiple of `n` bytes.
-    ///
-    /// # Panics
-    /// If `n` is zero, or past the end of a fixed buffer.
-    pub fn align(self, n: usize) -> Self {
-        let at = self.len().next_multiple_of(n);
-        self.pad_to(at)
-    }
-
-    /// The number of bytes written.
-    pub fn len(&self) -> usize {
-        self.written()
-    }
-
-    /// Whether no byte is written yet.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-}
-
-/// A writer that makes a `[u8; N]`. A write past the end panics.
-pub type ArrayWriter<const N: usize> = Fixed<N>;
-
 /// A [`Writer`] that makes a `Vec<u8>`, for a buffer of variable size.
 pub type VecWriter = Vec<u8>;
-
-impl<const N: usize> ArrayWriter<N> {
-    /// Start a new writer over an all-zero `N`-byte buffer.
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl<const N: usize> Fixed<N> {
-    /// Finish and return the completed buffer.
-    ///
-    /// # Panics
-    /// In debug builds, panics if fewer than `N` bytes were written -
-    /// catching a forgotten field at the call site instead of silently
-    /// shipping a zero-padded buffer.
-    pub fn finish(self) -> [u8; N] {
-        debug_assert!(
-            self.pos == N,
-            "ArrayWriter finished after writing fewer than N bytes"
-        );
-        self.buf
-    }
-}
 
 impl Writer for Vec<u8> {
     fn vec(&mut self) -> &mut Vec<u8> {
@@ -234,14 +144,6 @@ mod tests {
     #[should_panic]
     fn finishing_early_panics_in_debug_builds() {
         let _ = ArrayWriter::<4>::new().u16(1).finish(); // only 2 of 4 bytes written
-    }
-
-    #[test]
-    fn len_counts_the_bytes_written() {
-        let mut w = Vec::new();
-        assert!(w.is_empty());
-        let w = w.u8(1).u16(2);
-        assert_eq!((w.len(), w.is_empty()), (3, false));
     }
 
     #[test]

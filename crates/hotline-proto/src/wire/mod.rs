@@ -12,21 +12,19 @@
 //! borrowed buffer of unknown length, such as one that [`VecWriter`] wrote.
 
 mod array_reader;
-mod fixed;
+mod array_writer;
 mod no_encoding;
 mod placeholder;
 mod slice_reader;
-mod storage;
 mod text_writer;
 mod with_encoding;
 mod writer;
 
 pub use array_reader::ArrayReader;
-pub use fixed::Fixed;
+pub use array_writer::ArrayWriter;
 pub use no_encoding::NoEncoding;
 pub(crate) use placeholder::Placeholder;
 pub use slice_reader::SliceReader;
-pub use storage::Storage;
 pub use text_writer::TextWriter;
 pub use with_encoding::WithEncoding;
-pub use writer::{ArrayWriter, VecWriter, Writer};
+pub use writer::{VecWriter, Writer};
