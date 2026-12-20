@@ -51,23 +51,26 @@ pub trait Writer: sealed::Sealed {
         self.u8(len).bytes(bytes)
     }
 
-    /// Write zero bytes up to offset `at`.
+    /// Write zero bytes up to offset `at`. Write nothing if more than
+    /// `at` bytes are written already.
     ///
     /// # Panics
-    /// If more than `at` bytes are written already.
+    /// In debug builds, panics if more than `at` bytes are written
+    /// already.
     fn pad_to(&mut self, at: usize) -> &mut Self {
         let out = self.vec();
-        assert!(out.len() <= at, "pad_to went back");
-        out.resize(at, 0);
+        debug_assert!(out.len() <= at, "pad_to went back");
+        if out.len() < at {
+            out.resize(at, 0);
+        }
         self
     }
 
-    /// Write zero bytes up to the next multiple of `n` bytes.
-    ///
-    /// # Panics
-    /// If `n` is zero.
+    /// Write zero bytes up to the next multiple of `n` bytes. Write
+    /// nothing if `n` is zero.
     fn align(&mut self, n: usize) -> &mut Self {
-        let at = self.vec().len().next_multiple_of(n);
+        let len = self.vec().len();
+        let at = len.checked_next_multiple_of(n).unwrap_or(len);
         self.pad_to(at)
     }
 
@@ -204,14 +207,16 @@ mod tests {
     }
 
     #[test]
+    #[cfg(debug_assertions)]
     #[should_panic]
-    fn pad_to_panics_when_the_writer_is_past_the_offset() {
+    fn pad_to_panics_in_debug_builds_when_the_writer_is_past_the_offset() {
         let _ = VecWriter::new().u16(1).pad_to(1);
     }
 
     #[test]
+    #[cfg(debug_assertions)]
     #[should_panic]
-    fn pad_to_panics_past_the_end_of_an_array() {
+    fn pad_to_panics_in_debug_builds_past_the_end_of_an_array() {
         let _ = ArrayWriter::<2>::new().pad_to(3);
     }
 
@@ -219,6 +224,12 @@ mod tests {
     fn align_writes_zeros_up_to_a_multiple() {
         let buf = VecWriter::new().u8(1).align(4).u32(2).align(4).finish();
         assert_eq!(buf, [1, 0, 0, 0, 0, 0, 0, 2]);
+    }
+
+    #[test]
+    fn align_to_zero_writes_nothing() {
+        let buf = VecWriter::new().u8(1).align(0).finish();
+        assert_eq!(buf, [1]);
     }
 
     #[test]

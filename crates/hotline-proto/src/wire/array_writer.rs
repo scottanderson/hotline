@@ -62,15 +62,18 @@ impl<const N: usize> ArrayWriter<N> {
         self.bytes(&value.encode())
     }
 
-    /// Write zero bytes up to offset `at`.
+    /// Write zero bytes up to offset `at`. Write nothing if more than
+    /// `at` bytes are written already, or if `at` is past the end.
     ///
     /// # Panics
-    /// If more than `at` bytes are written already, or if `at` is past
-    /// the end.
+    /// In debug builds, panics if more than `at` bytes are written
+    /// already, or if `at` is past the end.
     pub const fn pad_to(&mut self, at: usize) -> &mut Self {
-        assert!(self.pos <= at, "pad_to went back");
-        assert!(at <= N, "pad_to went past the end");
-        self.pos = at;
+        debug_assert!(self.pos <= at, "pad_to went back");
+        debug_assert!(at <= N, "pad_to went past the end");
+        if self.pos < at && at <= N {
+            self.pos = at;
+        }
         self
     }
 
