@@ -27,10 +27,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      - uses: taiki-e/install-action@cargo-hack
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo hack clippy --each-feature --all-targets -- -D warnings
+      - run: cargo check --workspace
       - run: cargo test --workspace
-      - run: cargo doc --workspace --no-deps --document-private-items
+      - run: cargo hack test --each-feature -p hotline-proto
+      - run: cargo hack doc --each-feature --no-deps --document-private-items
         env:
           RUSTDOCFLAGS: -D warnings
 
