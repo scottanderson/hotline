@@ -195,6 +195,7 @@ impl fmt::Display for HlDate {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "chrono")]
     use anyhow::Context;
 
     use super::*;
