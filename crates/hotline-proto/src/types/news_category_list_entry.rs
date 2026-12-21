@@ -3,7 +3,7 @@ use num_enum::{FromPrimitive, IntoPrimitive};
 use crate::Encode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
-use crate::wire::{SliceReader, Writer};
+use crate::wire::{SliceReader, TextWriter, Writer};
 
 /// The item type in a [`myField_NewsCatListData15`] (323) entry.
 ///
@@ -139,26 +139,23 @@ impl NewsCategoryListEntry {
 
 impl Encode for NewsCategoryListEntry {
     /// Append the packed wire representation.
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+    fn encode_into(&self, w: &mut TextWriter<'_>) {
         match self {
-            Self::Bundle { count, name } => out
-                .u16(NewsItemType::Bundle.into())
-                .u16(*count)
-                .with_encoding(encoding)
-                .pstring(name),
+            Self::Bundle { count, name } => {
+                w.u16(NewsItemType::Bundle.into()).u16(*count).pstring(name)
+            }
             Self::Category {
                 count,
                 guid,
                 add_sn,
                 del_sn,
                 name,
-            } => out
+            } => w
                 .u16(NewsItemType::Category.into())
                 .u16(*count)
                 .bytes(guid)
                 .u32(*add_sn)
                 .u32(*del_sn)
-                .with_encoding(encoding)
                 .pstring(name),
         };
     }

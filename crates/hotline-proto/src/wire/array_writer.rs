@@ -1,5 +1,7 @@
 //! [`ArrayWriter`]: the writer of an `N`-byte array.
 
+use crate::wire::FixedEncode;
+
 /// A writer of an `N`-byte array in a chain of `&mut` calls:
 /// `ArrayWriter::new().u32(x).u16(y).finish()`.
 #[derive(Debug)]
@@ -37,8 +39,7 @@ impl<const N: usize> ArrayWriter<N> {
         self.bytes(&value.to_be_bytes())
     }
 
-    /// Write raw bytes, such as a magic number, or another type's own
-    /// fixed-size `encode()` output.
+    /// Write raw bytes, such as a magic number.
     ///
     /// # Panics
     /// Panics if fewer than `bytes.len()` bytes remain in the buffer.
@@ -51,6 +52,14 @@ impl<const N: usize> ArrayWriter<N> {
         rest.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
         self.pos += bytes.len();
         self
+    }
+
+    /// Write the wire bytes of `value`.
+    ///
+    /// # Panics
+    /// Panics if fewer bytes remain in the buffer than `value` encodes to.
+    pub fn put<const LEN: usize>(&mut self, value: &impl FixedEncode<LEN>) -> &mut Self {
+        self.bytes(&value.encode())
     }
 
     /// Write zero bytes up to offset `at`.

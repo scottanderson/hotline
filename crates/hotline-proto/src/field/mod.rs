@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use crate::error::{ProtoError, Result};
 use crate::numbers::decode as decode_number;
 use crate::text_encoding::Encoding;
-use crate::wire::{ArrayReader, ArrayWriter, Placeholder};
+use crate::wire::{ArrayReader, ArrayWriter, Placeholder, TextWriter, Writer};
 use crate::{Encode, TryEncode};
 
 mod field_list;
@@ -135,14 +135,14 @@ impl<'a> Field<Built<'a>> {
 }
 
 impl TryEncode for Field<Built<'_>> {
-    /// Append `field_id (2) | field_size (2) | data` to `out`.
+    /// Append `field_id (2) | field_size (2) | data` to `w`.
     ///
     /// Fails if the encoded value is longer than 65535 bytes (the length
     /// prefix is a `u16`), reachable with attacker-controlled input.
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let prefix = Placeholder::new(out);
-        self.state.0.encode_into(encoding, out);
-        let len = prefix.body_len(out);
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        let prefix = Placeholder::new(w.vec());
+        self.state.0.encode_into(w);
+        let len = prefix.body_len(w.vec());
         let len = u16::try_from(len).map_err(|_| ProtoError::TooLong {
             what: "field data",
             len,
@@ -151,7 +151,7 @@ impl TryEncode for Field<Built<'_>> {
             .u16(self.id.into())
             .u16(len)
             .finish();
-        prefix.fill(out, header);
+        prefix.fill(w.vec(), header);
         Ok(())
     }
 }
@@ -298,7 +298,7 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
         let mut out = vec![1, 2];
-        f.try_encode_into(encoding, &mut out)?;
+        out.with_encoding(encoding).try_put(&f)?;
         assert_eq!(out[..2], [1, 2]);
         assert_eq!(out[2..], f.try_encode(encoding)?);
         Ok(())

@@ -11,7 +11,7 @@ use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::HlPath;
-use crate::wire::{ArrayReader, SliceReader, Writer};
+use crate::wire::{ArrayReader, SliceReader, TextWriter, Writer};
 
 /// Action a folder transfer's receiver sends to control what the sender
 /// does with the item it was just told about.
@@ -64,11 +64,10 @@ impl TryEncode for FolderItemHeader {
     /// Append the full wire form: `size(2) | is_folder(2) | path`,
     /// `size` covering everything after itself. Fails if the path does
     /// not encode, or if `size` is over 65535.
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        out.with_encoding(encoding)
-            .len_prefixed_block("folder item", |w| {
-                w.u16(self.is_folder.into()).path(&self.path)
-            })?;
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        w.len_prefixed_block("folder item", |w| {
+            w.u16(self.is_folder.into()).path(&self.path)
+        })?;
         Ok(())
     }
 }

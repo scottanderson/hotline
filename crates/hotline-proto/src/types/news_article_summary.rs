@@ -3,6 +3,7 @@
 use crate::error::{ProtoError, Result};
 use crate::types::HlDate;
 use crate::wire::{SliceReader, TextWriter, WithEncoding, Writer};
+use crate::{Encode, TryEncode};
 
 /// One article summary inside a [`myField_NewsArtListData`] (321) field.
 ///
@@ -34,28 +35,31 @@ pub struct NewsFlavor {
     pub size: u16,
 }
 
-impl NewsArticleSummary {
-    /// Write the packed wire representation to `w`.
-    pub(crate) fn write<'w, 'a>(
-        &self,
-        w: &'w mut TextWriter<'a>,
-    ) -> Result<&'w mut TextWriter<'a>> {
+impl TryEncode for NewsArticleSummary {
+    /// Append the packed wire representation.
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
         let flavor_count = u16::try_from(self.flavors.len())
             .map_err(|_| ProtoError::Malformed("too many flavors".to_string()))?;
-        let mut w = w
-            .u32(self.id)
-            .bytes(&self.date.encode())
+        w.u32(self.id)
+            .put(&self.date)
             .u32(self.parent_id)
             .u32(self.flags)
             .u16(flavor_count)
             .pstring(&self.title)
-            .pstring(&self.poster);
-        for flavor in &self.flavors {
-            w = w.pstring(&flavor.mime_type).u16(flavor.size);
-        }
-        Ok(w)
+            .pstring(&self.poster)
+            .try_put(&self.flavors)?;
+        Ok(())
     }
+}
 
+impl Encode for NewsFlavor {
+    /// Append the packed wire representation.
+    fn encode_into(&self, w: &mut TextWriter<'_>) {
+        w.pstring(&self.mime_type).u16(self.size);
+    }
+}
+
+impl NewsArticleSummary {
     /// Read one summary from `r`.
     pub(crate) fn read(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
         let id = r.u32()?;
@@ -116,7 +120,7 @@ mod tests {
         };
         let mut buf = Vec::new();
         let mut w = buf.with_encoding(text_encoding::DEFAULT);
-        summary.write(&mut w)?;
+        w.try_put(&summary)?;
         // id(4) | date(8) | parent(4) | flags(4) | flavor count(2)
         assert_eq!(&buf[20..22], &[0, 2]);
         let tail: &[u8] = b"\x02Hi\x02al\x0atext/plain\x00\x05\x09image/gif\x01\x2c";

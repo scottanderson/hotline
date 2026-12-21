@@ -12,6 +12,7 @@ use bytes::{Buf, BytesMut};
 use decode_state::DecodeState;
 pub use error::CodecError;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
+use hotline_proto::wire::Writer;
 use hotline_proto::{
     Incoming, Outgoing, StampedRequest, TransCounter, Transaction, TransactionHeader, TryEncode,
 };
@@ -188,7 +189,7 @@ impl<R: Role> TransactionCodec<R> {
         dst: &mut BytesMut,
     ) -> Result<(), CodecError> {
         self.scratch.clear();
-        item.try_encode_into(self.encoding(), &mut self.scratch)?;
+        self.scratch.with_encoding(self.encoding()).try_put(item)?;
         dst.extend_from_slice(&self.scratch);
         self.scratch.shrink_to(SCRATCH_KEEP);
         Ok(())
@@ -475,7 +476,7 @@ mod tests {
             ..TransactionHeader::decode(whole[..TransactionHeader::LEN].try_into()?)
         };
         let part = VecWriter::with_capacity(TransactionHeader::LEN + part_body.len())
-            .bytes(&header.encode())
+            .put(&header)
             .bytes(part_body)
             .finish();
         Ok(BytesMut::from(Bytes::from(part)))

@@ -713,6 +713,7 @@ mod tests {
     use hotline_proto::htxf::HtxfType;
     use hotline_proto::text_encoding;
     use hotline_proto::types::HlPath;
+    use hotline_proto::wire::Writer;
     use tokio::io::AsyncWriteExt;
     use tokio::task::JoinHandle;
 
@@ -1616,7 +1617,7 @@ mod tests {
             fork_type: *b"MACR",
             data_size: resource.len() as u32,
         };
-        flat.extend_from_slice(&resource_header.encode());
+        flat.put(&resource_header);
         flat.extend_from_slice(resource);
         flat
     }

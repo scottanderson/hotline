@@ -1,5 +1,7 @@
 //! [`TextWriter`]: a [`Writer`] with a text encoding.
 
+use crate::TryEncode;
+use crate::error::Result;
 use crate::text_encoding;
 use crate::wire::{Placeholder, Writer};
 
@@ -17,6 +19,11 @@ impl<'a> TextWriter<'a> {
         Self { out, encoding }
     }
 
+    /// The encoding of each text that this writer writes.
+    pub(crate) const fn encoding(&self) -> text_encoding::Encoding {
+        self.encoding
+    }
+
     /// Write a Pascal-style string: a 1-byte length prefix followed by
     /// `s` encoded as the encoding [`Writer::with_encoding`]
     /// attached, and cut at a whole character to at most 255 bytes.
@@ -28,6 +35,18 @@ impl<'a> TextWriter<'a> {
         let len = u8::try_from(prefix.body_len(out)).unwrap_or(max);
         prefix.fill(out, [len]);
         self
+    }
+
+    /// Write a [`TryEncode`] value, with each text in the encoding
+    /// [`Writer::with_encoding`] attached.
+    ///
+    /// # Errors
+    ///
+    /// The error of [`TryEncode::try_encode_into`]. On `Err`, the buffer
+    /// can end with a part of `value`.
+    pub fn try_put(&mut self, value: &(impl TryEncode + ?Sized)) -> Result<&mut Self> {
+        value.try_encode_into(self)?;
+        Ok(self)
     }
 
     /// Write `s` with a 2-byte length prefix, encoded as the encoding

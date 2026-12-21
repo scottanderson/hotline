@@ -297,6 +297,7 @@ mod tests {
     #[test]
     fn padding_after_a_chunks_entries_is_skipped() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
+        let padding = [0; 3];
         let buf = VecWriter::new()
             .bytes(b"HTRK")
             .u16(1)
@@ -305,7 +306,7 @@ mod tests {
                 Ok(w.u16(2)
                     .u16(1)
                     .bytes(&entries(&[("One", "first")]))
-                    .bytes(&[0; 3])) // padding
+                    .bytes(&padding))
             })?
             .bytes(&chunk(2, &[("Two", "second")])?)
             .finish();

@@ -353,7 +353,7 @@ mod tests {
                 .u32(0)
                 .u32(0)
                 .u32(0)
-                .bytes(&date().encode())
+                .put(&date())
                 .u32(art.id * 10)
                 .bytes(&pfield::<64>(art.title))
                 .bytes(&pfield::<32>(b"bob"))

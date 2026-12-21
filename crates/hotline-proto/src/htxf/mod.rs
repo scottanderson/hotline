@@ -115,9 +115,9 @@ fn flat_header(fork_count: u16, info: &[u8], data_size: u32) -> Vec<u8> {
         .u16(version)
         .bytes(&reserved)
         .u16(fork_count)
-        .bytes(&info_header.encode())
+        .put(&info_header)
         .bytes(info)
-        .bytes(&data_header.encode())
+        .put(&data_header)
         .finish()
 }
 

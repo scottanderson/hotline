@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use super::xor_ff;
 use crate::Encode;
 use crate::numbers::encode;
-use crate::text_encoding::Encoding;
+use crate::wire::{TextWriter, Writer};
 
 /// The value of a [`Built`](super::Built) field, kept as its real type
 /// until [`Field::try_encode`](crate::TryEncode::try_encode).
@@ -29,8 +29,11 @@ pub enum FieldValue<'a> {
 }
 
 impl Encode for FieldValue<'_> {
-    /// Append the wire bytes to `out`; text fields are encoded as `encoding`.
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+    /// Append the wire bytes to `w`; text fields are encoded as the
+    /// encoding of `w`.
+    fn encode_into(&self, w: &mut TextWriter<'_>) {
+        let encoding = w.encoding();
+        let out = w.vec();
         match self {
             Self::Text(s) => encoding.encode_into(s, out),
             Self::ObfuscatedText(s) => {

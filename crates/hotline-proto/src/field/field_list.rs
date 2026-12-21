@@ -9,7 +9,7 @@ use crate::error::{ProtoError, Result};
 use crate::field::id::FieldId;
 use crate::field::{Built, Field, Received};
 use crate::text_encoding::Encoding;
-use crate::wire::ArrayReader;
+use crate::wire::{ArrayReader, TextWriter, Writer};
 
 /// A list of fields: a transaction's body, or the shape of one nested
 /// account record inside [`myTran_GetUserList`] (348) /
@@ -44,7 +44,7 @@ impl Fields<'_> {
 }
 
 impl TryEncode for Fields<'_> {
-    /// Append these fields to `out` as a `count`-prefixed field list: a
+    /// Append these fields to `w` as a `count`-prefixed field list: a
     /// transaction's own body shape, and also the shape of one nested
     /// account record inside [`myTran_GetUserList`] (348) /
     /// [`myTran_SetUserList`] (349).
@@ -54,16 +54,14 @@ impl TryEncode for Fields<'_> {
     ///
     /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
         let count = self.0.len();
         let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
             what: "field count",
             len: count,
         })?;
-        out.extend_from_slice(&count.to_be_bytes());
-        self.0
-            .iter()
-            .try_for_each(|field| field.try_encode_into(encoding, out))
+        w.u16(count).try_put(self.0)?;
+        Ok(())
     }
 }
 

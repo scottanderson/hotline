@@ -25,7 +25,7 @@ use std::pin::Pin;
 use std::sync::{Arc, PoisonError};
 use std::task::{Context, Poll, ready};
 
-use hotline_proto::wire::{ArrayWriter, VecWriter, Writer};
+use hotline_proto::wire::{ArrayWriter, FixedEncode, VecWriter, Writer};
 use hotline_server::{BoxedReader, FinderInfo};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -102,6 +102,12 @@ impl Entry {
     }
 }
 
+impl FixedEncode<ENTRY_LEN> for Entry {
+    fn encode(&self) -> [u8; ENTRY_LEN] {
+        Self::encode(self)
+    }
+}
+
 /// The header of the extended attributes, after the Finder info and 2
 /// bytes of pad. Its offsets count from the start of the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +154,12 @@ impl AttrHeader {
     /// The file offset of the end of the attribute data.
     const fn data_end(&self) -> u64 {
         (self.data_start as u64).saturating_add(self.data_length as u64)
+    }
+}
+
+impl FixedEncode<{ AttrHeader::LEN }> for AttrHeader {
+    fn encode(&self) -> [u8; Self::LEN] {
+        Self::encode(self)
     }
 }
 
@@ -804,10 +816,10 @@ fn new_sidecar(debug_tag: u32) -> [u8; ATTR_BUF_SIZE as usize] {
         .u32(VERSION)
         .bytes(FILLER)
         .u16(2)
-        .bytes(&finder_info.encode())
-        .bytes(&fork.encode())
+        .put(&finder_info)
+        .put(&fork)
         .pad_to(AD_HEADER_END)
-        .bytes(&attrs.encode())
+        .put(&attrs)
         .pad_to(fork_at as usize)
         .bytes(&empty_fork())
         .finish()

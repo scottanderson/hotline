@@ -4,7 +4,7 @@ use crate::Encode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::UserFlags;
-use crate::wire::{ArrayReader, SliceReader, Writer};
+use crate::wire::{ArrayReader, SliceReader, TextWriter, Writer};
 
 /// The packed [`myField_UserNameWithInfo`] (300) record from userlist
 /// replies.
@@ -54,12 +54,11 @@ impl UserNameWithInfo {
 impl Encode for UserNameWithInfo {
     /// Append the packed wire representation. Cuts the name at a whole
     /// character so that the record fits in a field.
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
-        out.reserve(self.name.len().saturating_add(Self::LEN));
-        out.u16(self.user_id)
+    fn encode_into(&self, w: &mut TextWriter<'_>) {
+        w.vec().reserve(self.name.len().saturating_add(Self::LEN));
+        w.u16(self.user_id)
             .u16(self.icon)
             .u16(self.flags.bits())
-            .with_encoding(encoding)
             .wstring(&self.name, Self::MAX_NAME_LEN);
     }
 }

@@ -55,9 +55,8 @@ use crate::error::{ProtoError, Result};
 use crate::field::FieldId;
 use crate::field::{Built, Field, Fields, Received};
 use crate::opcode::Opcode;
-use crate::text_encoding::Encoding;
 use crate::types::{FileNameWithInfo, HlPath, UserFlags, UserNameWithInfo};
-use crate::wire::Placeholder;
+use crate::wire::{Placeholder, TextWriter, Writer};
 
 /// A complete transaction: fixed fields plus its field list. Assumes a
 /// single-part transaction (`total_size == data_size` on the wire); see
@@ -123,10 +122,10 @@ impl<'a> Transaction<OutgoingRequest<'a>> {
 
 impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
     /// The body of [`TryEncode::try_encode_into`].
-    pub(super) fn write_frame(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let prefix = Placeholder::new(out);
-        Fields(&self.fields).try_encode_into(encoding, out)?;
-        let len = prefix.body_len(out);
+    pub(super) fn write_frame(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        let prefix = Placeholder::new(w.vec());
+        Fields(&self.fields).try_encode_into(w)?;
+        let len = prefix.body_len(w.vec());
         let len = u32::try_from(len).map_err(|_| ProtoError::TooLong {
             what: "fields len",
             len,
@@ -139,14 +138,14 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
             total_size: len,
             data_size: len,
         };
-        prefix.fill(out, header.encode());
+        prefix.fill(w.vec(), header.encode());
         Ok(())
     }
 
     /// This transaction as a peer reads it after [`TryEncode::try_encode`]
     /// with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: Encoding) -> Transaction<K::Incoming> {
+    pub fn received(&self, encoding: crate::text_encoding::Encoding) -> Transaction<K::Incoming> {
         Transaction {
             r#type: self.r#type,
             id: self.id.to_wire(),
@@ -499,7 +498,7 @@ mod tests {
                 total_size: 2,
                 data_size: 2,
             };
-            let bytes = VecWriter::new().bytes(&header.encode()).u16(0).finish();
+            let bytes = VecWriter::new().put(&header).u16(0).finish();
             assert!(Incoming::decode(&bytes, encoding)?.is_error());
         }
         Ok(())

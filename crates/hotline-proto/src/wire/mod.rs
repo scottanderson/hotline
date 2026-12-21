@@ -5,14 +5,18 @@
 //! methods, when it is not. A [`Writer`] chain on a `&mut Vec<u8>` appends
 //! to it, and [`Writer::finish`] takes a new buffer out of its chain.
 //!
-//! [`TextWriter::pstring`] exists only after [`Writer::with_encoding`], so a
-//! `pstring` without an encoding does not compile.
+//! [`Writer::put`] and [`ArrayWriter::put`] write a [`FixedEncode`] value.
+//!
+//! [`TextWriter::pstring`] and [`TextWriter::try_put`] exist only after
+//! [`Writer::with_encoding`], so a text without an encoding does not
+//! compile.
 //!
 //! [`ArrayReader`] reads an `N`-byte array. [`SliceReader`] reads a
 //! borrowed buffer of unknown length, such as one that [`VecWriter`] wrote.
 
 mod array_reader;
 mod array_writer;
+mod fixed_encode;
 mod no_encoding;
 mod placeholder;
 mod slice_reader;
@@ -22,6 +26,7 @@ mod writer;
 
 pub use array_reader::ArrayReader;
 pub use array_writer::ArrayWriter;
+pub use fixed_encode::FixedEncode;
 pub use no_encoding::NoEncoding;
 pub(crate) use placeholder::Placeholder;
 pub use slice_reader::SliceReader;

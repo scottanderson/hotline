@@ -3,7 +3,7 @@
 use crate::Encode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
-use crate::wire::{ArrayReader, SliceReader, Writer};
+use crate::wire::{ArrayReader, SliceReader, TextWriter, Writer};
 
 /// The type code of a file whose upload has not finished.
 pub const PARTIAL_TYPE: [u8; 4] = *b"HTft";
@@ -72,16 +72,15 @@ impl FileNameWithInfo {
 impl Encode for FileNameWithInfo {
     /// Append the packed wire representation. Cuts the name at a whole
     /// character to 255 bytes.
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
-        out.reserve(self.name.len().saturating_add(Self::LEN));
+    fn encode_into(&self, w: &mut TextWriter<'_>) {
+        w.vec().reserve(self.name.len().saturating_add(Self::LEN));
         let reserved = 0;
         let name_script = 0;
-        out.bytes(&self.file_type)
+        w.bytes(&self.file_type)
             .bytes(&self.creator)
             .u32(self.size)
             .u32(reserved)
             .u16(name_script)
-            .with_encoding(encoding)
             .wstring(&self.name, Self::MAX_NAME_LEN);
     }
 }

@@ -4,7 +4,7 @@ use crate::TryEncode;
 use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::types::NewsArticleSummary;
-use crate::wire::{SliceReader, Writer};
+use crate::wire::{SliceReader, TextWriter, Writer};
 
 /// The whole [`myField_NewsArtListData`] (321) field: one category's thread,
 /// flattened into listing order.
@@ -33,8 +33,7 @@ impl NewsArticleListData {
 
 impl TryEncode for NewsArticleListData {
     /// Append the packed wire representation.
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        let mut w = out.with_encoding(encoding);
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
         // The client does not use the ID, name and description.
         let category_id = 0;
         let name = "";
@@ -42,10 +41,8 @@ impl TryEncode for NewsArticleListData {
         w.u32(category_id)
             .u32(self.articles.len() as u32)
             .pstring(name)
-            .pstring(description);
-        for article in &self.articles {
-            article.write(&mut w)?;
-        }
+            .pstring(description)
+            .try_put(&self.articles)?;
         Ok(())
     }
 }

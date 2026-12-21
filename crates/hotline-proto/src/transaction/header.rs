@@ -8,7 +8,7 @@ use crate::field::Fields;
 use crate::opcode::Opcode;
 use crate::text_encoding::Encoding;
 use crate::transaction::{Incoming, Transaction};
-use crate::wire::{ArrayReader, ArrayWriter};
+use crate::wire::{ArrayReader, ArrayWriter, FixedEncode};
 
 /// A transaction's raw 20-byte wire prefix, decoded before its fields are
 /// readable.
@@ -94,5 +94,11 @@ impl TransactionHeader {
                 fields,
             })
         })
+    }
+}
+
+impl FixedEncode<{ TransactionHeader::LEN }> for TransactionHeader {
+    fn encode(&self) -> [u8; Self::LEN] {
+        Self::encode(self)
     }
 }

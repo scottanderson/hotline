@@ -1,7 +1,7 @@
 //! [`ForkHeader`]: one fork's header inside a flattened file object.
 
 use crate::error::Result;
-use crate::wire::{ArrayReader, ArrayWriter, SliceReader};
+use crate::wire::{ArrayReader, ArrayWriter, FixedEncode, SliceReader};
 
 /// One fork's header, read between the `FILP` prefix and its data
 /// (`INFO`, `DATA`, or `MACR`). Compression is always `0` (uncompressed)
@@ -44,6 +44,12 @@ impl ForkHeader {
             fork_type,
             data_size,
         })
+    }
+}
+
+impl FixedEncode<{ ForkHeader::LEN }> for ForkHeader {
+    fn encode(&self) -> [u8; Self::LEN] {
+        Self::encode(*self)
     }
 }
 

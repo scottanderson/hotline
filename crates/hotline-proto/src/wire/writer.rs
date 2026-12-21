@@ -3,7 +3,7 @@
 
 use crate::error::{ProtoError, Result};
 use crate::text_encoding;
-use crate::wire::{Placeholder, TextWriter};
+use crate::wire::{FixedEncode, Placeholder, TextWriter};
 
 /// A writer of a `Vec<u8>` in a chain of `&mut` calls:
 /// `VecWriter::new().u32(x).u16(y).finish()`, or `out.u32(x).u16(y)`
@@ -32,11 +32,15 @@ pub trait Writer: sealed::Sealed {
         self.bytes(&value.to_be_bytes())
     }
 
-    /// Write raw bytes (e.g. a magic number, or another type's own
-    /// fixed-size `encode()` output).
+    /// Write raw bytes, such as a magic number.
     fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
         self.vec().extend_from_slice(bytes);
         self
+    }
+
+    /// Write the wire bytes of `value`.
+    fn put<const LEN: usize>(&mut self, value: &impl FixedEncode<LEN>) -> &mut Self {
+        self.bytes(&value.encode())
     }
 
     /// Write a Pascal-style string of `bytes`: a 1-byte length prefix, then
@@ -87,7 +91,8 @@ pub trait Writer: sealed::Sealed {
     /// # Errors
     ///
     /// The error of `block`, or [`ProtoError::TooLong`] for `what` if the
-    /// block is longer than `u16::MAX` bytes.
+    /// block is longer than `u16::MAX` bytes. On `Err`, the buffer can end
+    /// with a part of the block.
     fn len_prefixed_block(
         &mut self,
         what: &'static str,
@@ -129,6 +134,7 @@ mod sealed {
 #[cfg(test)]
 mod tests {
     use crate::ProtoError;
+    use crate::htxf::ForkHeader;
     use crate::text_encoding;
     use crate::wire::{ArrayWriter, VecWriter, Writer};
 
@@ -152,6 +158,20 @@ mod tests {
     #[should_panic]
     fn finishing_early_panics_in_debug_builds() {
         let _ = ArrayWriter::<4>::new().u16(1).finish(); // only 2 of 4 bytes written
+    }
+
+    #[test]
+    fn put_writes_a_fixed_value_on_each_writer() {
+        let header = ForkHeader {
+            fork_type: *b"DATA",
+            data_size: 7,
+        };
+        let fixed: [u8; ForkHeader::LEN] = ArrayWriter::new().put(&header).finish();
+        assert_eq!(fixed, header.encode());
+        assert_eq!(VecWriter::new().put(&header).finish(), fixed);
+        let mut out = VecWriter::new();
+        out.with_encoding(text_encoding::DEFAULT).put(&header);
+        assert_eq!(out, fixed);
     }
 
     #[test]

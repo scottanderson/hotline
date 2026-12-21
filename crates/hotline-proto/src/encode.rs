@@ -2,6 +2,7 @@
 
 use crate::error::Result;
 use crate::text_encoding::Encoding;
+use crate::wire::{TextWriter, Writer};
 
 /// A value that goes on the wire as it is, and always encodes, such as a
 /// [`FieldValue`] or a [`FileNameWithInfo`].
@@ -9,14 +10,14 @@ use crate::text_encoding::Encoding;
 /// [`FieldValue`]: crate::FieldValue
 /// [`FileNameWithInfo`]: crate::types::FileNameWithInfo
 pub trait Encode {
-    /// Append the wire bytes of this value to `out`, with each text in
-    /// `encoding`.
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>);
+    /// Write the wire bytes of this value to `w`, with each text in the
+    /// encoding of `w`.
+    fn encode_into(&self, w: &mut TextWriter<'_>);
 
     /// The bytes that [`Encode::encode_into`] appends, in a new `Vec`.
     fn encode(&self, encoding: Encoding) -> Vec<u8> {
         let mut out = Vec::new();
-        self.encode_into(encoding, &mut out);
+        self.encode_into(&mut out.with_encoding(encoding));
         out
     }
 }
@@ -32,30 +33,44 @@ pub trait Encode {
 /// [`StampedRequest`]: crate::StampedRequest
 /// [`OutgoingReply`]: crate::OutgoingReply
 pub trait TryEncode {
-    /// Append the wire bytes of this value to `out`, with each text in
-    /// `encoding`.
+    /// Write the wire bytes of this value to `w`, with each text in the
+    /// encoding of `w`.
     ///
     /// Fails if a count or a length does not fit its prefix, reachable
-    /// with attacker-controlled input. On `Err`, `out` can end with a part
-    /// of the value, so the caller discards it.
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()>;
+    /// with attacker-controlled input. On `Err`, the buffer of `w` can end
+    /// with a part of the value, so the caller discards it.
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()>;
 
     /// The bytes that [`TryEncode::try_encode_into`] appends, in a new
     /// `Vec`.
     fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         let mut out = Vec::new();
-        self.try_encode_into(encoding, &mut out)?;
+        self.try_encode_into(&mut out.with_encoding(encoding))?;
         Ok(out)
     }
 }
 
 impl<T: Encode + ?Sized> TryEncode for T {
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        self.encode_into(encoding, out);
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        self.encode_into(w);
         Ok(())
     }
 
     fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
         Ok(self.encode(encoding))
+    }
+}
+
+/// Writes each item in order, with no count.
+impl<T: TryEncode> TryEncode for [T] {
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        self.iter().try_for_each(|item| item.try_encode_into(w))
+    }
+}
+
+/// Writes each item in order, with no count.
+impl<T: TryEncode> TryEncode for Vec<T> {
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        self.as_slice().try_encode_into(w)
     }
 }

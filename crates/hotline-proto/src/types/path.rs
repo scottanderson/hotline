@@ -64,8 +64,8 @@ impl TryEncode for HlPath {
     ///
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
-    fn try_encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) -> Result<()> {
-        out.with_encoding(encoding).path(self)?;
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        w.path(self)?;
         Ok(())
     }
 }

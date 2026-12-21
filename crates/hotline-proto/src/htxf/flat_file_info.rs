@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use crate::Encode;
 use crate::text_encoding::Encoding;
 use crate::types::HlDate;
-use crate::wire::{ArrayReader, Writer};
+use crate::wire::{ArrayReader, TextWriter, Writer};
 
 /// The `INFO` fork's data: a file's Finder info, dates, name, and comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,8 +112,8 @@ impl FlatFileInfo<'_> {
 
 impl Encode for FlatFileInfo<'_> {
     /// Append as `INFO` fork data.
-    fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
-        out.reserve(
+    fn encode_into(&self, w: &mut TextWriter<'_>) {
+        w.vec().reserve(
             self.name
                 .len()
                 .min(Self::MAX_NAME_LEN.into())
@@ -123,16 +123,15 @@ impl Encode for FlatFileInfo<'_> {
         let flags = 0;
         let reserved = [0; 32];
         let name_script = 0;
-        out.bytes(&self.platform)
+        w.bytes(&self.platform)
             .bytes(&self.file_type)
             .bytes(&self.creator)
             .u32(flags)
             .u32(self.platform_flags)
             .bytes(&reserved)
-            .bytes(&self.created.encode())
-            .bytes(&self.modified.encode())
+            .put(&self.created)
+            .put(&self.modified)
             .u16(name_script)
-            .with_encoding(encoding)
             .wstring(&self.name, Self::MAX_NAME_LEN)
             .wstring(&self.comment, Self::MAX_COMMENT_LEN);
     }
