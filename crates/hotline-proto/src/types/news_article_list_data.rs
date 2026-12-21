@@ -1,7 +1,7 @@
 //! [`NewsArticleListData`]: the whole `myField_NewsArtListData` (321) field.
 
 use crate::TryEncode;
-use crate::error::Result;
+use crate::error::{ProtoError, Result};
 use crate::text_encoding::Encoding;
 use crate::types::NewsArticleSummary;
 use crate::wire::{SliceReader, TextWriter, Writer};
@@ -34,12 +34,14 @@ impl NewsArticleListData {
 impl TryEncode for NewsArticleListData {
     /// Append the packed wire representation.
     fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
+        let article_count = u32::try_from(self.articles.len())
+            .map_err(|_| ProtoError::Malformed("too many articles".to_string()))?;
         // The client does not use the ID, name and description.
         let category_id = 0;
         let name = "";
         let description = "";
         w.u32(category_id)
-            .u32(self.articles.len() as u32)
+            .u32(article_count)
             .pstring(name)
             .pstring(description)
             .try_put(&self.articles)?;
