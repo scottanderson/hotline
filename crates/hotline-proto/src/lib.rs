@@ -8,6 +8,7 @@
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 pub mod consts;
+mod decode;
 mod encode;
 mod error;
 mod field;
@@ -22,6 +23,7 @@ mod transaction;
 pub mod types;
 pub mod wire;
 
+pub use decode::Decode;
 pub use encode::{Encode, TryEncode};
 pub use error::{ProtoError, Result};
 pub use field::{Built, Field, FieldId, FieldValue, Fields, Received};

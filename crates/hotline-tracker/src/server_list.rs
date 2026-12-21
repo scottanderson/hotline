@@ -97,11 +97,10 @@ pub fn decode_server_list(buf: &[u8], encoding: Encoding) -> Result<ServerList> 
 
         let mut r = SliceReader::new(entries).with_encoding(encoding);
         for _ in 0..header.chunk_servers {
-            let server =
-                TrackedServer::decode(&mut r).map_err(|_| TrackerError::MalformedChunk {
-                    declared: header.data_size,
-                    servers: header.chunk_servers,
-                })?;
+            let server = r.get().map_err(|_| TrackerError::MalformedChunk {
+                declared: header.data_size,
+                servers: header.chunk_servers,
+            })?;
             servers.push(server);
         }
         offset = end;

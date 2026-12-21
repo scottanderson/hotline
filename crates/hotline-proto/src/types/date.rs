@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 #[cfg(feature = "chrono")]
 use chrono::{DateTime, Datelike, Days, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
 
-use crate::wire::{ArrayReader, ArrayWriter, FixedEncode};
+use crate::wire::{ArrayReader, ArrayWriter, FixedDecode, FixedEncode};
 
 /// A Hotline date: `year(2) | milliseconds(2) | seconds-since-midnight(4)`.
 /// Used by [`myField_FileCreateDate`] (208), [`myField_FileModifyDate`] (209),
@@ -97,6 +97,14 @@ impl HlDate {
 impl FixedEncode<{ HlDate::LEN }> for HlDate {
     fn encode(&self) -> [u8; Self::LEN] {
         Self::encode(*self)
+    }
+}
+
+impl FixedDecode for HlDate {
+    type Bytes = [u8; Self::LEN];
+
+    fn from_bytes(bytes: Self::Bytes) -> Self {
+        Self::decode(bytes)
     }
 }
 

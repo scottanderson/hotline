@@ -1,5 +1,5 @@
-use hotline_proto::Result;
 use hotline_proto::wire::{SliceReader, WithEncoding};
+use hotline_proto::{Decode, Result};
 
 /// One entry in a tracker's server list reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,9 +16,9 @@ pub struct TrackedServer {
     pub description: Box<str>,
 }
 
-impl TrackedServer {
+impl Decode<WithEncoding> for TrackedServer {
     /// Read one entry of a tracker's server list from `r`.
-    pub fn decode(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
+    fn decode_from(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
         let ip = r.array()?;
         let port = r.u16()?;
         let user_count = r.u16()?;
@@ -57,7 +57,7 @@ mod tests {
             .finish();
 
         let mut r = SliceReader::new(&buf).with_encoding(encoding);
-        let server = TrackedServer::decode(&mut r)?;
+        let server = r.get::<TrackedServer>()?;
         assert_eq!(r.u8()?, 9);
         assert_eq!(server.ip, [127, 0, 0, 1]);
         assert_eq!(server.port, 5500);

@@ -3,7 +3,7 @@
 use crate::error::{ProtoError, Result};
 use crate::types::HlDate;
 use crate::wire::{SliceReader, TextWriter, WithEncoding, Writer};
-use crate::{Encode, TryEncode};
+use crate::{Decode, Encode, TryEncode};
 
 /// One article summary inside a [`myField_NewsArtListData`] (321) field.
 ///
@@ -59,24 +59,17 @@ impl Encode for NewsFlavor {
     }
 }
 
-impl NewsArticleSummary {
+impl Decode<WithEncoding> for NewsArticleSummary {
     /// Read one summary from `r`.
-    pub(crate) fn read(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
+    fn decode_from(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
         let id = r.u32()?;
-        let date = r.array().map(HlDate::decode)?;
+        let date = r.get()?;
         let parent_id = r.u32()?;
         let flags = r.u32()?;
         let flavor_count = r.u16()?;
         let title = r.pstring()?.into_boxed_str();
         let poster = r.pstring()?.into_boxed_str();
-        let flavors = (0..flavor_count)
-            .map(|_| {
-                Ok(NewsFlavor {
-                    mime_type: r.pstring()?.into_boxed_str(),
-                    size: r.u16()?,
-                })
-            })
-            .collect::<Result<_>>()?;
+        let flavors = (0..flavor_count).map(|_| r.get()).collect::<Result<_>>()?;
         Ok(Self {
             id,
             date,
@@ -85,6 +78,16 @@ impl NewsArticleSummary {
             title,
             poster,
             flavors,
+        })
+    }
+}
+
+impl Decode<WithEncoding> for NewsFlavor {
+    /// Read one flavor from `r`.
+    fn decode_from(r: &mut SliceReader<'_, WithEncoding>) -> Result<Self> {
+        Ok(Self {
+            mime_type: r.pstring()?.into_boxed_str(),
+            size: r.u16()?,
         })
     }
 }
@@ -127,7 +130,7 @@ mod tests {
         assert_eq!(&buf[22..], tail);
 
         let mut r = SliceReader::new(&buf).with_encoding(text_encoding::DEFAULT);
-        assert_eq!(NewsArticleSummary::read(&mut r)?, summary);
+        assert_eq!(r.get::<NewsArticleSummary>()?, summary);
         Ok(())
     }
 }

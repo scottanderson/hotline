@@ -1,5 +1,7 @@
 //! [`ArrayReader`]: the reader of an `N`-byte array.
 
+use crate::wire::FixedDecode;
+
 /// A reader over an `N`-byte array, such as bytes read from a socket.
 pub struct ArrayReader<const N: usize> {
     buf: [u8; N],
@@ -47,6 +49,14 @@ impl<const N: usize> ArrayReader<N> {
         out
     }
 
+    /// Read a [`FixedDecode`] value.
+    ///
+    /// # Panics
+    /// Panics if fewer than `L` bytes remain in the buffer.
+    pub fn get<T: FixedDecode<Bytes = [u8; L]>, const L: usize>(&mut self) -> T {
+        T::from_bytes(self.take())
+    }
+
     /// Bytes consumed so far.
     pub const fn position(&self) -> usize {
         self.pos
@@ -67,6 +77,7 @@ impl<const N: usize> ArrayReader<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::HlDate;
     use crate::wire::{ArrayWriter, VecWriter, Writer};
 
     #[test]
@@ -83,6 +94,20 @@ mod tests {
         let c = r.u32();
         assert_eq!((a, b, c), (0x1234, 0x5678, 0x9abc_def0));
         assert_eq!(r.position(), 8);
+        r.finish();
+    }
+
+    #[test]
+    fn get_reads_a_fixed_value() {
+        let date = HlDate {
+            year: 2026,
+            milliseconds: 5,
+            seconds: 60,
+        };
+        let mut r = ArrayReader::new(ArrayWriter::<10>::new().put(&date).u16(7).finish());
+        let got: HlDate = r.get();
+        assert_eq!(got, date);
+        assert_eq!(r.u16(), 7);
         r.finish();
     }
 

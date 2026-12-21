@@ -40,6 +40,6 @@ fn decoders_reject_garbage_without_panicking() {
         let _ = decode_reply_header(&buf);
         let _ = decode_server_list(&buf, DEFAULT);
         let mut r = SliceReader::new(&buf).with_encoding(DEFAULT);
-        let _ = TrackedServer::decode(&mut r);
+        let _ = r.get::<TrackedServer>();
     }
 }

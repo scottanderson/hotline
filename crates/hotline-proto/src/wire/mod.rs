@@ -13,9 +13,14 @@
 //!
 //! [`ArrayReader`] reads an `N`-byte array. [`SliceReader`] reads a
 //! borrowed buffer of unknown length, such as one that [`VecWriter`] wrote.
+//!
+//! [`SliceReader::get`] reads a [`Decode`](crate::Decode) value, and
+//! [`ArrayReader::get`] reads a [`FixedDecode`] value. A value with text
+//! needs [`SliceReader::with_encoding`] first.
 
 mod array_reader;
 mod array_writer;
+mod fixed_decode;
 mod fixed_encode;
 mod no_encoding;
 mod placeholder;
@@ -26,6 +31,7 @@ mod writer;
 
 pub use array_reader::ArrayReader;
 pub use array_writer::ArrayWriter;
+pub use fixed_decode::FixedDecode;
 pub use fixed_encode::FixedEncode;
 pub use no_encoding::NoEncoding;
 pub(crate) use placeholder::Placeholder;

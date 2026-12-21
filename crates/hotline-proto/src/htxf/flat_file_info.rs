@@ -74,8 +74,8 @@ impl FlatFileInfo<'_> {
         let _flags = r.u32();
         let platform_flags = r.u32();
         let _reserved = r.take::<32>();
-        let created = HlDate::decode(r.take());
-        let modified = HlDate::decode(r.take());
+        let created = r.get();
+        let modified = r.get();
         let _name_script = r.u16();
         let name_size = r.u16() as usize;
         r.finish();

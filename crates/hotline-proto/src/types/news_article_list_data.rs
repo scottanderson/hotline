@@ -25,7 +25,7 @@ impl NewsArticleListData {
         let _name = r.pstring()?;
         let _description = r.pstring()?;
         let articles = (0..count)
-            .map(|_| NewsArticleSummary::read(&mut r))
+            .map(|_| r.get::<NewsArticleSummary>())
             .collect::<Result<_>>()?;
         Ok(Self { articles })
     }

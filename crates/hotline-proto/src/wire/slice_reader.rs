@@ -1,5 +1,6 @@
 //! [`SliceReader`]: the read side of [`crate::wire::VecWriter`].
 
+use crate::Decode;
 use crate::error::{ProtoError, Result};
 use crate::text_encoding;
 use crate::wire::{NoEncoding, WithEncoding};
@@ -70,6 +71,18 @@ impl<'a, E> SliceReader<'a, E> {
         self.array().map(u32::from_be_bytes)
     }
 
+    /// Read a [`Decode`] value.
+    ///
+    /// A value with text needs [`SliceReader::with_encoding`] first:
+    ///
+    /// ```compile_fail,E0277
+    /// # use hotline_proto::{types::NewsArticleSummary, wire::SliceReader};
+    /// SliceReader::new(&[]).get::<NewsArticleSummary>();
+    /// ```
+    pub fn get<T: Decode<E>>(&mut self) -> Result<T> {
+        T::decode_from(self)
+    }
+
     /// Read the bytes of a Pascal-style string: a 1-byte length, then that
     /// many bytes.
     pub fn pstring_bytes(&mut self) -> Result<&'a [u8]> {
@@ -103,6 +116,7 @@ impl SliceReader<'_, WithEncoding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::HlDate;
     use crate::wire::{VecWriter, Writer};
 
     #[test]
@@ -123,6 +137,22 @@ mod tests {
         assert_eq!(r.u32()?, 0x9abc_def0);
         assert_eq!(r.pstring()?, "caf\u{e9}");
         assert_eq!(r.array::<2>()?, *b"xy");
+        assert!(r.rest().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn get_reads_a_fixed_value_with_or_without_an_encoding() -> anyhow::Result<()> {
+        let date = HlDate {
+            year: 2026,
+            milliseconds: 5,
+            seconds: 60,
+        };
+        let buf = VecWriter::new().put(&date).put(&date).finish();
+        let mut r = SliceReader::new(&buf);
+        assert_eq!(r.get::<HlDate>()?, date);
+        let mut r = r.with_encoding(text_encoding::DEFAULT);
+        assert_eq!(r.get::<HlDate>()?, date);
         assert!(r.rest().is_empty());
         Ok(())
     }
