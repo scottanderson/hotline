@@ -108,10 +108,12 @@ fn flat_header(fork_count: u16, info: &[u8], data_size: u32) -> Vec<u8> {
         fork_type: *b"DATA",
         data_size,
     };
+    let version = 1;
+    let reserved = [0; 16];
     VecWriter::with_capacity(flat_file_header_len(info.len()))
         .bytes(b"FILP")
-        .u16(1) // version
-        .bytes(&[0; 16]) // reserved
+        .u16(version)
+        .bytes(&reserved)
         .u16(fork_count)
         .bytes(&info_header.encode())
         .bytes(info)

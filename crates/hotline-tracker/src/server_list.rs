@@ -378,9 +378,12 @@ mod tests {
             let mut buf = b"HTRK\x00\x01".to_vec();
             for _ in 0..=(next() % 3) {
                 buf.extend([0, 1]); // a chunk this decoder accepts
-                buf.extend([next() % 2, next()]); // data_size
-                buf.extend([next() % 2, next()]); // total_servers
-                buf.extend([0, next() % 4]); // chunk_servers
+                let data_size = [next() % 2, next()];
+                let total_servers = [next() % 2, next()];
+                let chunk_servers = [0, next() % 4];
+                buf.extend(data_size);
+                buf.extend(total_servers);
+                buf.extend(chunk_servers);
                 buf.extend((0..next() % 32).map(|_| next()));
             }
             let _ = decode_server_list(&buf, encoding);

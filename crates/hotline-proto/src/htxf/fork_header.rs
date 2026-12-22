@@ -21,10 +21,12 @@ impl ForkHeader {
 
     /// Encode one fork header, uncompressed.
     pub const fn encode(self) -> [u8; Self::LEN] {
+        let compression_type = 0;
+        let reserved = 0;
         ArrayWriter::new()
             .bytes(&self.fork_type)
-            .u32(0) // compression type
-            .u32(0) // reserved
+            .u32(compression_type)
+            .u32(reserved)
             .u32(self.data_size)
             .finish()
     }

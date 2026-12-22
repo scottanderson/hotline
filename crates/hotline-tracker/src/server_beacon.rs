@@ -27,10 +27,11 @@ impl Encode for ServerBeacon {
     /// Append the UDP payload sent to the tracker. Cuts each of
     /// `name`/`description`/`password` to 255 bytes.
     fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
+        let flags = 0;
         out.u16(TYPE_ADD)
             .u16(self.port)
             .u16(self.user_count)
-            .u16(0) // flags
+            .u16(flags)
             .u32(self.pass_id)
             .with_encoding(encoding)
             .pstring(&self.name)

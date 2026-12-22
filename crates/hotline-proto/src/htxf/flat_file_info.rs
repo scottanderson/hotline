@@ -120,15 +120,18 @@ impl Encode for FlatFileInfo<'_> {
                 .saturating_add(self.comment.len().min(Self::MAX_COMMENT_LEN.into()))
                 .saturating_add(Self::FIXED_LEN + 2),
         );
+        let flags = 0;
+        let reserved = [0; 32];
+        let name_script = 0;
         out.bytes(&self.platform)
             .bytes(&self.file_type)
             .bytes(&self.creator)
-            .u32(0) // flags
+            .u32(flags)
             .u32(self.platform_flags)
-            .bytes(&[0; 32]) // reserved
+            .bytes(&reserved)
             .bytes(&self.created.encode())
             .bytes(&self.modified.encode())
-            .u16(0) // name script
+            .u16(name_script)
             .with_encoding(encoding)
             .wstring(&self.name, Self::MAX_NAME_LEN)
             .wstring(&self.comment, Self::MAX_COMMENT_LEN);

@@ -74,11 +74,13 @@ impl Encode for FileNameWithInfo {
     /// character to 255 bytes.
     fn encode_into(&self, encoding: Encoding, out: &mut Vec<u8>) {
         out.reserve(self.name.len().saturating_add(Self::LEN));
+        let reserved = 0;
+        let name_script = 0;
         out.bytes(&self.file_type)
             .bytes(&self.creator)
             .u32(self.size)
-            .u32(0) // reserved
-            .u16(0) // name script
+            .u32(reserved)
+            .u16(name_script)
             .with_encoding(encoding)
             .wstring(&self.name, Self::MAX_NAME_LEN);
     }

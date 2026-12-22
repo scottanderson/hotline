@@ -134,6 +134,7 @@ mod tests {
             .len_prefixed_block("chunk", |w| {
                 let count = names.len() as u16; // len_prefixed_block fails before this wraps
                 let mut w = w.u16(total).u16(count);
+                let description = "";
                 for name in names {
                     w = w
                         .bytes(&[10, 0, 0, 1])
@@ -141,7 +142,7 @@ mod tests {
                         .u16(0)
                         .u16(0)
                         .pstring(name)
-                        .pstring(""); // empty description
+                        .pstring(description);
                 }
                 Ok(w)
             })?;

@@ -134,6 +134,9 @@ voice. This applies to replies, comments, docs, and commit messages.
 - State each fact once. Leave out "since X" and "not Y" clauses, and
   reasons for a signature's shape. Put the reasons in the commit
   message.
+- Name a value that a reader or a writer handles with a `let`, not with
+  a comment, as in `let reserved = [0; 16];` and `.bytes(&reserved)`. A
+  value that is read and not used is `let _reserved = r.take::<16>();`.
 - Change a comment only with the code it describes.
 
 ## Logging

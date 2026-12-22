@@ -71,19 +71,21 @@ impl ResumeData {
 
     /// Encode the blob with a `DATA` entry and a `MACR` entry.
     pub const fn encode(self) -> [u8; Self::LEN] {
+        let version = 1;
+        let reserved = [0; 34];
+        let fork_count = 2;
+        let entry_reserved = [0; 8];
         ArrayWriter::new()
             .bytes(b"RFLT")
-            .u16(1) // version
-            .bytes(&[0; 34]) // reserved
-            .u16(2) // fork count
+            .u16(version)
+            .bytes(&reserved)
+            .u16(fork_count)
             .bytes(b"DATA")
             .u32(self.data)
-            .u32(0) // reserved
-            .u32(0) // reserved
+            .bytes(&entry_reserved)
             .bytes(b"MACR")
             .u32(self.resource)
-            .u32(0) // reserved
-            .u32(0) // reserved
+            .bytes(&entry_reserved)
             .finish()
     }
 }
