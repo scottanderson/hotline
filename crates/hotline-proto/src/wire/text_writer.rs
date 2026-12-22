@@ -1,7 +1,7 @@
 //! [`TextWriter`]: a [`Writer`] with a text encoding.
 
 use crate::TryEncode;
-use crate::error::Result;
+use crate::error::{ProtoError, Result};
 use crate::text_encoding;
 use crate::wire::{Placeholder, Writer};
 
@@ -49,6 +49,23 @@ impl<'a> TextWriter<'a> {
         Ok(self)
     }
 
+    /// Write the `u16` count of `items`, then each item.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::TooLong`] for `what` if there are more than
+    /// `u16::MAX` items, or the error of an item. On `Err`, the buffer can
+    /// end with a part of the list.
+    pub fn count_prefixed(
+        &mut self,
+        what: &'static str,
+        items: &[impl TryEncode],
+    ) -> Result<&mut Self> {
+        let len = items.len();
+        let count = u16::try_from(len).map_err(|_| ProtoError::TooLong { what, len })?;
+        self.u16(count).try_put(items)
+    }
+
     /// Write `s` with a 2-byte length prefix, encoded as the encoding
     /// [`Writer::with_encoding`] attached, and cut at a whole character to
     /// at most `max` bytes.
@@ -65,5 +82,31 @@ impl<'a> TextWriter<'a> {
 impl Writer for TextWriter<'_> {
     fn vec(&mut self) -> &mut Vec<u8> {
         self.out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::text_encoding;
+    use crate::types::NewsFlavor;
+    use crate::wire::Writer;
+
+    #[test]
+    fn count_prefixed_writes_the_count_then_each_item() -> anyhow::Result<()> {
+        let flavors = [
+            NewsFlavor {
+                mime_type: "a".into(),
+                size: 1,
+            },
+            NewsFlavor {
+                mime_type: "bc".into(),
+                size: 2,
+            },
+        ];
+        let mut buf = Vec::new();
+        buf.with_encoding(text_encoding::DEFAULT)
+            .count_prefixed("flavors", &flavors)?;
+        assert_eq!(buf, b"\x00\x02\x01a\x00\x01\x02bc\x00\x02");
+        Ok(())
     }
 }

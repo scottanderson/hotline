@@ -105,6 +105,27 @@ pub trait Writer: sealed::Sealed {
         prefix.fill(self.vec(), len.to_be_bytes());
         Ok(self)
     }
+
+    /// Write the `u16` count of `items`, then each item with `item`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtoError::TooLong`] for `what` if there are more than
+    /// `u16::MAX` items.
+    fn count_prefixed_with<T>(
+        &mut self,
+        what: &'static str,
+        items: &[T],
+        mut item: impl for<'w> FnMut(&'w mut Self, &T) -> &'w mut Self,
+    ) -> Result<&mut Self> {
+        let len = items.len();
+        let count = u16::try_from(len).map_err(|_| ProtoError::TooLong { what, len })?;
+        self.u16(count);
+        for i in items {
+            item(self, i);
+        }
+        Ok(self)
+    }
 }
 
 /// A [`Writer`] that makes a `Vec<u8>`, for a buffer of variable size.
@@ -249,6 +270,15 @@ mod tests {
             .wstring("a\u{e9}", 2)
             .finish();
         assert_eq!(buf, [0, 1, b'a']);
+        Ok(())
+    }
+
+    #[test]
+    fn count_prefixed_with_writes_the_count_then_each_item() -> anyhow::Result<()> {
+        let buf = VecWriter::new()
+            .count_prefixed_with("items", &[7u8, 9], |w, &i| w.u8(i))?
+            .finish();
+        assert_eq!(buf, [0, 2, 7, 9]);
         Ok(())
     }
 

@@ -9,7 +9,7 @@ use crate::error::{ProtoError, Result};
 use crate::field::id::FieldId;
 use crate::field::{Built, Field, Received};
 use crate::text_encoding::Encoding;
-use crate::wire::{ArrayReader, TextWriter, Writer};
+use crate::wire::{ArrayReader, TextWriter};
 
 /// A list of fields: a transaction's body, or the shape of one nested
 /// account record inside [`myTran_GetUserList`] (348) /
@@ -55,12 +55,7 @@ impl TryEncode for Fields<'_> {
     /// [`myTran_GetUserList`]: crate::Opcode::GetUserList
     /// [`myTran_SetUserList`]: crate::Opcode::SetUserList
     fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
-        let count = self.0.len();
-        let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
-            what: "field count",
-            len: count,
-        })?;
-        w.u16(count).try_put(self.0)?;
+        w.count_prefixed("field count", self.0)?;
         Ok(())
     }
 }

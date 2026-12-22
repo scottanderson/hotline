@@ -73,16 +73,9 @@ impl TryEncode for HlPath {
 impl TextWriter<'_> {
     /// Write `path` in the [`HlPath::try_encode`] form.
     pub(crate) fn path(&mut self, path: &HlPath) -> Result<&mut Self> {
-        let count = path.components.len();
-        let count = u16::try_from(count).map_err(|_| ProtoError::TooLong {
-            what: "path components",
-            len: count,
-        })?;
-        self.u16(count);
-        for name in &path.components {
-            self.u16(0).pstring(name);
-        }
-        Ok(self)
+        self.count_prefixed_with("path components", &path.components, |w, name| {
+            w.u16(0).pstring(name)
+        })
     }
 }
 
