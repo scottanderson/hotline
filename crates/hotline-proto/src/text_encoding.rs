@@ -66,6 +66,9 @@ impl Encoding {
     /// The longest start of `s` that encodes to at most `max` bytes, cut
     /// at a character boundary.
     pub fn cut(self, s: &str, max: usize) -> &str {
+        if self.always_fits(s, max) {
+            return s;
+        }
         self.encode_start_into(s, max, &mut Vec::new())
     }
 
@@ -78,8 +81,24 @@ impl Encoding {
         out
     }
 
+    /// Whether the UTF-8 bytes of `s` are also its bytes in this encoding.
+    fn is_verbatim(self, s: &str) -> bool {
+        self.0 == encoding_rs::UTF_8 || (self.0.is_ascii_compatible() && s.is_ascii())
+    }
+
+    /// Whether each text as long as `s` encodes to at most `max` bytes.
+    fn always_fits(self, s: &str, max: usize) -> bool {
+        let encoder = self.0.new_encoder();
+        let len = encoder.max_buffer_length_from_utf8_without_replacement(s.len());
+        self.0.is_ascii_compatible() && len.is_some_and(|len| len <= max)
+    }
+
     /// Append `s` to `out`, encoded as [`Encoding::encode`] does.
     pub(crate) fn encode_into(self, s: &str, out: &mut Vec<u8>) {
+        if self.is_verbatim(s) {
+            out.extend_from_slice(s.as_bytes());
+            return;
+        }
         let mut encoder = self.0.new_encoder();
         let mut remaining = s;
         loop {
@@ -102,6 +121,9 @@ impl Encoding {
 
     /// The length of `s` encoded as [`Encoding::encode`] does.
     pub fn encoded_len(self, s: &str) -> usize {
+        if self.is_verbatim(s) {
+            return s.len();
+        }
         let mut encoder = self.0.new_encoder();
         let mut buf = [0; 256];
         let mut len: usize = 0;
@@ -135,6 +157,11 @@ impl Encoding {
     /// Append the bytes of the longest start of `s` that encodes to at most
     /// `max` bytes to `out`, and give that start.
     fn encode_start_into<'s>(self, s: &'s str, max: usize, out: &mut Vec<u8>) -> &'s str {
+        let start = s.get(..max).unwrap_or(s);
+        if self.0.is_ascii_compatible() && start.is_ascii() {
+            out.extend_from_slice(start.as_bytes());
+            return start;
+        }
         let base = out.len();
         let mut encoder = self.0.new_encoder();
         let len = encoder.max_buffer_length_from_utf8_without_replacement(s.len());
@@ -438,6 +465,46 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn ascii_text_encodes_as_encoding_rs_encodes_it() {
+        let ascii: String = (0..=0x7F_u8).map(char::from).collect();
+        for encoding in [
+            encoding_rs::MACINTOSH,
+            encoding_rs::SHIFT_JIS,
+            encoding_rs::EUC_JP,
+            encoding_rs::EUC_KR,
+            encoding_rs::BIG5,
+            encoding_rs::GB18030,
+            encoding_rs::WINDOWS_1252,
+            encoding_rs::KOI8_R,
+            encoding_rs::UTF_8,
+        ]
+        .map(Encoding)
+        {
+            let (expected, ..) = encoding.0.encode(&ascii);
+            assert_eq!(encoding.encode(&ascii), *expected);
+            assert_eq!(encoding.encoded_len(&ascii), expected.len());
+            assert_eq!(encoding.encode_truncated(&ascii, 100), expected[..100]);
+        }
+        assert!(!Encoding(encoding_rs::ISO_2022_JP).is_verbatim("a"));
+    }
+
+    #[test]
+    fn utf8_text_encodes_as_it_is() {
+        let utf8 = Encoding(encoding_rs::UTF_8);
+        let s = "caf\u{e9} \u{1f389}";
+        assert_eq!(utf8.encode(s), s.as_bytes());
+        assert_eq!(utf8.encoded_len(s), s.len());
+        assert_eq!(utf8.cut(s, 8), "caf\u{e9} ");
+        assert_eq!(utf8.cut(s, s.len()), s);
+    }
+
+    #[test]
+    fn encode_truncated_cuts_before_a_wide_character_past_the_limit() {
+        assert_eq!(DEFAULT.encode_truncated("cafe\u{e9}", 4), b"cafe");
+        assert_eq!(DEFAULT.encode_truncated("cafe\u{e9}", 5), b"cafe\x8e");
     }
 
     #[test]
