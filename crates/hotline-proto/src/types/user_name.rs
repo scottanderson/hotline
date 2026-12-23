@@ -55,7 +55,6 @@ impl Encode for UserNameWithInfo {
     /// Append the packed wire representation. Cuts the name at a whole
     /// character so that the record fits in a field.
     fn encode_into(&self, w: &mut TextWriter<'_>) {
-        w.vec().reserve(self.name.len().saturating_add(Self::LEN));
         w.u16(self.user_id)
             .u16(self.icon)
             .u16(self.flags.bits())

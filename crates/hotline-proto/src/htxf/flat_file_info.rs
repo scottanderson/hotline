@@ -113,13 +113,6 @@ impl FlatFileInfo<'_> {
 impl Encode for FlatFileInfo<'_> {
     /// Append as `INFO` fork data.
     fn encode_into(&self, w: &mut TextWriter<'_>) {
-        w.vec().reserve(
-            self.name
-                .len()
-                .min(Self::MAX_NAME_LEN.into())
-                .saturating_add(self.comment.len().min(Self::MAX_COMMENT_LEN.into()))
-                .saturating_add(Self::FIXED_LEN + 2),
-        );
         let flags = 0;
         let reserved = [0; 32];
         let name_script = 0;

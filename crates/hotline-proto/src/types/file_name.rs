@@ -73,7 +73,6 @@ impl Encode for FileNameWithInfo {
     /// Append the packed wire representation. Cuts the name at a whole
     /// character to 255 bytes.
     fn encode_into(&self, w: &mut TextWriter<'_>) {
-        w.vec().reserve(self.name.len().saturating_add(Self::LEN));
         let reserved = 0;
         let name_script = 0;
         w.bytes(&self.file_type)

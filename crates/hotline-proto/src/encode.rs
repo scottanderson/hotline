@@ -4,6 +4,12 @@ use crate::error::Result;
 use crate::text_encoding::Encoding;
 use crate::wire::{TextWriter, Writer};
 
+/// The room to start a buffer for `value` with: 3 times its size in
+/// memory, which holds most texts. A longer value grows the buffer.
+const fn room(value: &impl ?Sized) -> usize {
+    size_of_val(value).saturating_mul(3)
+}
+
 /// A value that goes on the wire as it is, and always encodes, such as a
 /// [`FieldValue`] or a [`FileNameWithInfo`].
 ///
@@ -16,7 +22,7 @@ pub trait Encode {
 
     /// The bytes that [`Encode::encode_into`] appends, in a new `Vec`.
     fn encode(&self, encoding: Encoding) -> Vec<u8> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(room(self));
         self.encode_into(&mut out.with_encoding(encoding));
         out
     }
@@ -44,7 +50,7 @@ pub trait TryEncode {
     /// The bytes that [`TryEncode::try_encode_into`] appends, in a new
     /// `Vec`.
     fn try_encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(room(self));
         self.try_encode_into(&mut out.with_encoding(encoding))?;
         Ok(out)
     }
