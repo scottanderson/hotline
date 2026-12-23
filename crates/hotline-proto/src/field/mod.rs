@@ -121,6 +121,16 @@ impl<'a> Field<Built<'a>> {
         Self::new(id, FieldValue::ObfuscatedText(value.into()))
     }
 
+    /// The bytes before `len` bytes of data: `field_id (2) | field_size (2)`.
+    fn header(&self, len: usize) -> Result<[u8; PREFIX_LEN]> {
+        let size = u16::try_from(len).map_err(|_| ProtoError::TooLong {
+            what: "field data",
+            len,
+        })?;
+        let header = ArrayWriter::new().u16(self.id.into()).u16(size).finish();
+        Ok(header)
+    }
+
     /// This field as a peer reads it after [`Field::try_encode`] with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn received(&self, encoding: Encoding) -> Field<Received> {
@@ -140,18 +150,26 @@ impl TryEncode for Field<Built<'_>> {
     /// Fails if the encoded value is longer than 65535 bytes (the length
     /// prefix is a `u16`), reachable with attacker-controlled input.
     fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
-        let prefix = Placeholder::new(w.vec());
-        self.state.0.encode_into(w);
-        let len = prefix.body_len(w.vec());
-        let len = u16::try_from(len).map_err(|_| ProtoError::TooLong {
-            what: "field data",
-            len,
-        })?;
-        let header = ArrayWriter::<PREFIX_LEN>::new()
-            .u16(self.id.into())
-            .u16(len)
-            .finish();
-        prefix.fill(w.vec(), header);
+        match &self.state.0 {
+            FieldValue::U16(value) => {
+                let header = self.header(size_of_val(value))?;
+                w.bytes(&header).u16(*value);
+            }
+            FieldValue::Bytes(data) => {
+                let header = self.header(data.len())?;
+                w.bytes(&header).bytes(data);
+            }
+            FieldValue::Text(text) if w.encoding().is_verbatim(text) => {
+                let header = self.header(text.len())?;
+                w.bytes(&header).bytes(text.as_bytes());
+            }
+            value => {
+                let prefix = Placeholder::new(w.vec());
+                value.encode_into(w);
+                let header = self.header(prefix.body_len(w.vec()))?;
+                prefix.fill(w.vec(), header);
+            }
+        }
         Ok(())
     }
 }

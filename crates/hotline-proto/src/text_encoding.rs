@@ -82,7 +82,7 @@ impl Encoding {
     }
 
     /// Whether the UTF-8 bytes of `s` are also its bytes in this encoding.
-    fn is_verbatim(self, s: &str) -> bool {
+    pub(crate) fn is_verbatim(self, s: &str) -> bool {
         self.0 == encoding_rs::UTF_8 || (self.0.is_ascii_compatible() && s.is_ascii())
     }
 
