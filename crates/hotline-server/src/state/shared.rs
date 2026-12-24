@@ -767,7 +767,7 @@ impl SharedState {
     /// `dir`/`name`: create a missing folder, or pick where a file's data
     /// starts. `Some` byte offset to resume a file's upload from (`0` for a
     /// new file); `None` to skip the item, including a finished file
-    /// already there and any `dir` that isn't a folder.
+    /// already there.
     ///
     /// [`myTran_UploadFldr`]: hotline_proto::Opcode::UploadFldr
     pub async fn prepare_folder_upload_item(
@@ -778,7 +778,6 @@ impl SharedState {
         name: &str,
         is_folder: bool,
     ) -> Option<u64> {
-        files.list(requester, dir).await?;
         if is_folder {
             if !files.exists(requester, dir, name).await {
                 // A failed folder still moves on to the next item.
