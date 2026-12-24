@@ -155,9 +155,10 @@ impl FileProvider for DiskFileProvider {
                     name: name.into(),
                 }
             } else {
-                let stored = self.fork_store.finder_info(&entry.path()).await;
+                let sidecar = self.fork_store.read(&entry.path()).await;
+                let stored = sidecar.finder_info();
                 let (file_type, creator) = file_type_and_creator(stored, &name);
-                let resource_size = self.fork_store.resource_fork_size(&entry.path()).await;
+                let resource_size = sidecar.resource_fork_len();
                 FileNameWithInfo {
                     file_type,
                     creator,
@@ -270,7 +271,7 @@ impl FileProvider for DiskFileProvider {
         let Some(path) = self.resolve_file(dir, name) else {
             return 0;
         };
-        self.fork_store.resource_fork_size(&path).await
+        self.fork_store.read(&path).await.resource_fork_len()
     }
 
     async fn open_resource_read(
@@ -315,9 +316,10 @@ impl FileProvider for DiskFileProvider {
                 name: name.into(),
             });
         }
-        let stored = self.fork_store.finder_info(&path).await;
+        let sidecar = self.fork_store.read(&path).await;
+        let stored = sidecar.finder_info();
         let (file_type, creator) = file_type_and_creator(stored, name);
-        let resource_size = self.fork_store.resource_fork_size(&path).await;
+        let resource_size = sidecar.resource_fork_len();
         Some(FileNameWithInfo {
             file_type,
             creator,
@@ -334,7 +336,7 @@ impl FileProvider for DiskFileProvider {
     ) -> Option<FinderInfo> {
         let path = self.resolve_file(dir, name)?;
         let metadata = tokio::fs::metadata(&path).await.ok()?;
-        let stored = self.fork_store.finder_info(&path).await;
+        let stored = self.fork_store.read(&path).await.finder_info();
         let (file_type, creator) = if metadata.is_dir() {
             (*b"fldr", *b"\0\0\0\0")
         } else {
@@ -478,7 +480,7 @@ impl FileProvider for DiskFileProvider {
         name: &str,
     ) -> Option<String> {
         let path = self.resolve_file(dir, name)?;
-        self.fork_store.comment(&path).await
+        self.fork_store.read(&path).await.comment
     }
 
     async fn set_comment(

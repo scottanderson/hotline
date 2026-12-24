@@ -28,20 +28,14 @@ pub trait ForkStore: Send + Sync {
         name
     }
 
-    /// The stored Finder info, zero when there is none.
-    async fn finder_info(&self, item: &Path) -> FinderInfo;
+    /// The stored data of `item`, empty when there is none.
+    async fn read(&self, item: &Path) -> Sidecar;
 
     /// Store the Finder info of `item`, which exists.
     async fn set_finder_info(&self, item: &Path, info: FinderInfo) -> io::Result<()>;
 
-    /// The stored comment, `None` when there is none.
-    async fn comment(&self, item: &Path) -> Option<String>;
-
     /// Store the comment of `item`, which exists.
     async fn set_comment(&self, item: &Path, comment: &str) -> io::Result<()>;
-
-    /// The byte length of the resource fork.
-    async fn resource_fork_size(&self, item: &Path) -> u64;
 
     /// Read the resource fork from `at` onward.
     async fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader>;
@@ -129,9 +123,8 @@ impl ForkStore for AppleDoubleStore {
         name
     }
 
-    async fn finder_info(&self, item: &Path) -> FinderInfo {
-        let sidecar = apple_double::read(item).await;
-        sidecar.unwrap_or_default().finder_info()
+    async fn read(&self, item: &Path) -> Sidecar {
+        apple_double::read(item).await.unwrap_or_default()
     }
 
     async fn set_finder_info(&self, item: &Path, info: FinderInfo) -> io::Result<()> {
@@ -139,20 +132,9 @@ impl ForkStore for AppleDoubleStore {
             .await
     }
 
-    async fn comment(&self, item: &Path) -> Option<String> {
-        apple_double::read(item).await.ok()?.comment
-    }
-
     async fn set_comment(&self, item: &Path, comment: &str) -> io::Result<()> {
         self.update(item, || apple_double::set_comment(item, comment))
             .await
-    }
-
-    async fn resource_fork_size(&self, item: &Path) -> u64 {
-        apple_double::read(item)
-            .await
-            .as_ref()
-            .map_or(0, Sidecar::resource_fork_len)
     }
 
     async fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader> {
@@ -198,24 +180,16 @@ pub struct NoForkStore;
 
 #[async_trait]
 impl ForkStore for NoForkStore {
-    async fn finder_info(&self, _item: &Path) -> FinderInfo {
-        FinderInfo::default()
+    async fn read(&self, _item: &Path) -> Sidecar {
+        Sidecar::default()
     }
 
     async fn set_finder_info(&self, _item: &Path, _info: FinderInfo) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 
-    async fn comment(&self, _item: &Path) -> Option<String> {
-        None
-    }
-
     async fn set_comment(&self, _item: &Path, _comment: &str) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
-    }
-
-    async fn resource_fork_size(&self, _item: &Path) -> u64 {
-        0
     }
 
     async fn open_resource_read(&self, _item: &Path, _at: u64) -> io::Result<BoxedReader> {
