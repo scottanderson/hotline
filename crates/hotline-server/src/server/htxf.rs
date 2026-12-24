@@ -587,9 +587,8 @@ async fn receive_folder(
 
 /// Receive one folder upload item. Asks for a file's data with
 /// `SendFile`, or `ResumeFile` for an unfinished upload, unless
-/// [`SharedState::prepare_folder_upload_item`] skips the item. Skips an
-/// unfinished upload larger than 4 GiB. `true` once a file's data is
-/// received.
+/// [`SharedState::prepare_folder_upload_item`] skips the item. `true` once
+/// a file's data is received.
 #[allow(clippy::too_many_arguments)]
 async fn receive_folder_item(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
@@ -601,19 +600,14 @@ async fn receive_folder_item(
     encoding: Encoding,
     state: &SharedState,
 ) -> Result<bool> {
-    let Some(resume_offset) = state
+    let Some(ResumeData { data, resource }) = state
         .prepare_folder_upload_item(store, requester, dir, name, is_folder)
         .await
     else {
         return Ok(false);
     };
-    let resource_offset = state
-        .partial_resource_fork_size(store, requester, dir, name)
-        .await;
-    let (Ok(data), Ok(resource)) = (u32::try_from(resume_offset), u32::try_from(resource_offset))
-    else {
-        return Ok(false);
-    };
+    let resume_offset = u64::from(data);
+    let resource_offset = u64::from(resource);
     let resume = resume_offset > 0 || resource_offset > 0;
     let opened = if resume {
         store

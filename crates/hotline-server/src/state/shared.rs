@@ -15,7 +15,7 @@ use hotline_proto::htxf::{FlatFileInfo, HtxfType};
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types::{
     FileNameWithInfo, HlDate, HlPath, NewsArticleListData, NewsArticleSummary,
-    NewsCategoryListEntry, NewsFlavor,
+    NewsCategoryListEntry, NewsFlavor, ResumeData,
 };
 use hotline_proto::{Encode, Field, FieldId, Opcode, OutgoingRequest, Transaction};
 use tokio::sync::{Mutex, RwLock};
@@ -765,9 +765,9 @@ impl SharedState {
 
     /// Prepare one item of a [`myTran_UploadFldr`] (213) upload at
     /// `dir`/`name`: create a missing folder, or pick where a file's data
-    /// starts. `Some` byte offset to resume a file's upload from (`0` for a
-    /// new file); `None` to skip the item, including a finished file
-    /// already there.
+    /// starts. `Some` bytes of each fork that a file's unfinished upload
+    /// has (0 for a new file); `None` to skip the item, including a finished
+    /// file already there and an unfinished upload larger than 4 GiB.
     ///
     /// [`myTran_UploadFldr`]: hotline_proto::Opcode::UploadFldr
     pub async fn prepare_folder_upload_item(
@@ -777,7 +777,7 @@ impl SharedState {
         dir: &HlPath,
         name: &str,
         is_folder: bool,
-    ) -> Option<u64> {
+    ) -> Option<ResumeData> {
         if is_folder {
             if !files.exists(requester, dir, name).await {
                 // A failed folder still moves on to the next item.
@@ -788,9 +788,13 @@ impl SharedState {
             return None;
         }
         if let Some(offset) = files.partial_upload_size(requester, dir, name).await {
-            return Some(offset);
+            let partial = partial_upload_name(name);
+            let resource = files.resource_fork_size(requester, dir, &partial).await;
+            let data = u32::try_from(offset).ok()?;
+            let resource = u32::try_from(resource).ok()?;
+            return Some(ResumeData { data, resource });
         }
-        (!files.exists(requester, dir, name).await).then_some(0)
+        (!files.exists(requester, dir, name).await).then(ResumeData::default)
     }
 
     /// The byte length of the resource fork of `name`'s in-progress upload.
