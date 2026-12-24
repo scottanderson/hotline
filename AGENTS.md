@@ -30,6 +30,27 @@ voice. This applies to replies, comments, docs, and commit messages.
   a boundary.
 - Ask when a behavior is unclear.
 
+## Changes
+
+- Put a refactor in its own commit: a move, a rename, a reflow, an
+  inline or a cleanup. It can be in the same stack as a feature or a
+  fix. It does not change the behavior, and its message says why the new
+  form is better.
+- Each other commit is the smallest change that does all of its task. It
+  keeps each line that can stay as it is. It does not edit a test that
+  still compiles and still tests the same behavior.
+- Show the user the code of each option before you add or change a type,
+  a trait or a `pub` signature. Measure or build a prototype first when
+  that helps the choice.
+- Add a trait, a generic parameter or a helper only when two callers
+  use it now.
+- Each commit stands alone. It adds no code that only a later commit
+  uses, and its message does not name a later commit or a review.
+- A commit for speed gives a measurement and each loss in its message.
+  Measure it again after a rebase onto a change to the same path.
+- Do not make a release build slower for style.
+- Write test data in its plainest form, as in `vec![1, 2]`.
+
 ## Naming
 
 - An `Opcode` or `FieldId` variant is the exact tail of its
@@ -86,7 +107,7 @@ voice. This applies to replies, comments, docs, and commit messages.
   with `?`, and a privilege check returns its text with `Err(reason)?`.
   `Session::handle` makes the error reply.
 - Make a `Cow<'static, str>` error with `?` from a `&'static str` or a
-  `String`. Do not write `Cow::Borrowed` or `Cow::Owned`.
+  `String`. Do not write `Cow::Borrowed` or `Cow::Owned` for an error.
 - Convert an error with `?`, not with `map_err(E::from)` or `.into()`.
   Return an error with `Err(e)?`. A method chain can go on after a `?`,
   as in `r.pstring()?.into_boxed_str()`. In production code, prefer to
