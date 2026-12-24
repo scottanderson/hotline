@@ -32,8 +32,8 @@ use crate::console::fields::{
 };
 use crate::date;
 use crate::file::{
-    BoxedReader, FileProvider, FileRequester, FinderInfo, FolderItem, PARTIAL_TYPE, is_link_name,
-    partial_upload_name,
+    BoxedReader, FileProvider, FileRequester, FinderInfo, FolderItem, ItemDetails, PARTIAL_TYPE,
+    is_link_name, partial_upload_name,
 };
 use crate::flood::{FloodDecision, FloodEvent, FloodPolicy};
 use crate::news::{
@@ -1271,23 +1271,20 @@ impl SharedState {
         }
     }
 
-    /// The `INFO` fork data of the file `dir`/`name`, for a download.
-    pub async fn info_fork(
-        &self,
-        files: &dyn FileProvider,
-        requester: FileRequester<'_>,
-        dir: &HlPath,
-        name: &str,
-        encoding: Encoding,
-    ) -> Vec<u8> {
-        let finder_info = files.finder_info(requester, dir, name).await;
+    /// The `INFO` fork data of a file `name` with `details`, for a
+    /// download.
+    pub fn info_fork(&self, details: ItemDetails, name: &str, encoding: Encoding) -> Vec<u8> {
+        let ItemDetails {
+            finder_info,
+            times,
+            comment,
+            ..
+        } = details;
         let FinderInfo {
             file_type,
             creator,
             flags,
-        } = finder_info.unwrap_or_default();
-        let times = files.times(requester, dir, name).await;
-        let comment = files.comment(requester, dir, name).await;
+        } = finder_info;
         FlatFileInfo {
             file_type,
             creator,

@@ -138,7 +138,8 @@ impl Session {
         // `myField_FileXferOptions` (204) == 2 requests the raw file bytes with
         // no resume support.
         let raw = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(2);
-        let resource_fork_size = store.resource_fork_size(requester, &dir, &name).await;
+        let details = store.details(requester, &dir, &name).await;
+        let resource_fork_size = details.resource_fork_size;
         // The size of both forks, in the low 32 bits of the sum.
         let file_size = data_size.wrapping_add(resource_fork_size) as u32;
         if raw && file_size == 0 {
@@ -149,9 +150,7 @@ impl Session {
         let info = if raw {
             Vec::new()
         } else {
-            state
-                .info_fork(&*store, requester, &dir, &name, self.encoding())
-                .await
+            state.info_fork(details, &name, self.encoding())
         };
         let resource_size = if raw { 0 } else { resource_fork_size };
         let (data, resource) = match tx.field(FieldId::FileResumeData) {

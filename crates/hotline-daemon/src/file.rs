@@ -13,8 +13,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use hotline_proto::types::{FileNameWithInfo, HlPath};
 use hotline_server::{
-    BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, FolderItem, ItemTimes,
-    partial_upload_name, type_and_creator_for_name, validate_file_name,
+    BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, FolderItem, ItemDetails,
+    ItemTimes, partial_upload_name, type_and_creator_for_name, validate_file_name,
 };
 
 use crate::fork_store::{ForkStore, ForkStoreKind};
@@ -458,6 +458,42 @@ impl FileProvider for DiskFileProvider {
             creator,
             flags: stored.flags,
         })
+    }
+
+    async fn details(
+        &self,
+        _requester: FileRequester<'_>,
+        dir: &HlPath,
+        name: &str,
+    ) -> ItemDetails {
+        let Some(path) = self.resolve_file(dir, name) else {
+            return ItemDetails::default();
+        };
+        let name = name.to_string();
+        let read = self.blocking(move |this| {
+            let metadata = std::fs::metadata(&path)?;
+            let sidecar = this.fork_store.read(&path);
+            let stored = sidecar.finder_info();
+            let (file_type, creator) = if metadata.is_dir() {
+                (*b"fldr", *b"\0\0\0\0")
+            } else {
+                file_type_and_creator(stored, &name)
+            };
+            Ok(ItemDetails {
+                finder_info: FinderInfo {
+                    file_type,
+                    creator,
+                    flags: stored.flags,
+                },
+                times: ItemTimes {
+                    created: metadata.created().ok(),
+                    modified: metadata.modified().ok(),
+                },
+                resource_fork_size: sidecar.resource_fork_len(),
+                comment: sidecar.comment,
+            })
+        });
+        read.await.unwrap_or_default()
     }
 
     async fn set_finder_info(
@@ -1511,6 +1547,39 @@ mod tests {
             .context("the file does not exist")?;
         assert_eq!(&info.file_type, b"TEXT");
         assert_eq!(&info.creator, b"ttxt");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn details_match_the_method_for_each_one() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
+        tokio::fs::write(dir.path().join("plain.gif"), b"hi").await?;
+        tokio::fs::create_dir(dir.path().join("Folder")).await?;
+        let root = HlPath::default();
+        let info = FinderInfo {
+            file_type: *b"TEXT",
+            creator: *b"R*ch",
+            flags: 0x4000,
+        };
+        provider
+            .set_finder_info(requester(), &root, "a.txt", info)
+            .await?;
+        provider
+            .set_comment(requester(), &root, "a.txt", "a note")
+            .await?;
+        for name in ["a.txt", "plain.gif", "Folder", "missing", "../a.txt"] {
+            let finder_info = provider.finder_info(requester(), &root, name).await;
+            let expected = ItemDetails {
+                finder_info: finder_info.unwrap_or_default(),
+                times: provider.times(requester(), &root, name).await,
+                comment: provider.comment(requester(), &root, name).await,
+                resource_fork_size: provider.resource_fork_size(requester(), &root, name).await,
+            };
+            let details = provider.details(requester(), &root, name).await;
+            assert_eq!(details, expected, "{name}");
+        }
         Ok(())
     }
 

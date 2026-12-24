@@ -34,7 +34,7 @@ pub use name::validate_file_name;
 use node::Node;
 pub use provider::FileProvider;
 pub use requester::FileRequester;
-pub use times::ItemTimes;
+pub use times::{ItemDetails, ItemTimes};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 /// A boxed, already-open async byte source, as [`FileProvider::open_read`]

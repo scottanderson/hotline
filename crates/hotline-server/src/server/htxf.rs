@@ -526,10 +526,9 @@ async fn send_folder(
                 let reader = store
                     .open_read(requester, &dir, name, data.offset())
                     .await?;
-                let info = state
-                    .info_fork(store, requester, &dir, name, encoding)
-                    .await;
-                let resource_size = store.resource_fork_size(requester, &dir, name).await;
+                let details = store.details(requester, &dir, name).await;
+                let resource_size = details.resource_fork_size;
+                let info = state.info_fork(details, name, encoding);
                 let resource = ResumedFork::new(resource_size, resume.resource.into());
                 let resource_reader = open_resource(store, requester, &dir, name, resource).await?;
                 let header_len =
@@ -1007,15 +1006,8 @@ mod tests {
         receive_file(&mut server_stream, &file, &transfer, &state).await?;
 
         let root = HlPath::default();
-        let stored = state
-            .info_fork(
-                &*file.target.store,
-                requester,
-                &root,
-                "a.txt",
-                text_encoding::DEFAULT,
-            )
-            .await;
+        let details = file.target.store.details(requester, &root, "a.txt").await;
+        let stored = state.info_fork(details, "a.txt", text_encoding::DEFAULT);
         let stored = FlatFileInfo::decode(&stored, text_encoding::DEFAULT);
         assert_eq!(&stored.file_type, b"TEXT");
         assert_eq!(&stored.creator, b"R*ch");

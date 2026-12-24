@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use hotline_proto::types::{FileNameWithInfo, HlPath};
 
 use super::{
-    BoxedReader, BoxedWriter, FileRequester, FinderInfo, FolderItem, ItemTimes,
+    BoxedReader, BoxedWriter, FileRequester, FinderInfo, FolderItem, ItemDetails, ItemTimes,
     partial_upload_name, validate_file_name,
 };
 
@@ -199,6 +199,20 @@ pub trait FileProvider: Send + Sync {
             creator: info.creator,
             flags: 0,
         })
+    }
+
+    /// The details of `dir`/`name`, from the methods for each one by
+    /// default.
+    async fn details(&self, requester: FileRequester<'_>, dir: &HlPath, name: &str) -> ItemDetails {
+        ItemDetails {
+            finder_info: self
+                .finder_info(requester, dir, name)
+                .await
+                .unwrap_or_default(),
+            times: self.times(requester, dir, name).await,
+            comment: self.comment(requester, dir, name).await,
+            resource_fork_size: self.resource_fork_size(requester, dir, name).await,
+        }
     }
 
     /// Store the Finder info of `dir`/`name`. A stored zero type reads back
