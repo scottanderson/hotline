@@ -692,6 +692,8 @@ impl HotlineClient {
 /// Connect to the `HTXF` address `addr` and send `header`.
 pub(crate) async fn open_transfer(addr: SocketAddr, header: HtxfHeader) -> Result<TcpStream> {
     let mut stream = TcpStream::connect(addr).await?;
+    // Avoids Nagle delaying small writes behind the server's ACKs.
+    let _ = stream.set_nodelay(true);
     stream.write_all(&header.encode()).await?;
     Ok(stream)
 }

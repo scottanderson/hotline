@@ -146,6 +146,13 @@ divergence below that names a `Silent` case works this way.
   asks for. A folder upload skips an item whose resume is past 4 GiB.
   The folder `TransferSize` keeps the low 32 bits of the total, as in
   openline.
+- **`hls` and the client library set `TCP_NODELAY`.** openline leaves
+  Nagle's algorithm on, so a small write waits until the peer
+  acknowledges the one before it. Each small file in a folder transfer
+  can then wait 40 ms or more. The server sets the option on the main
+  connection and on the transfer connection, and the client library
+  sets it on the transfer connection. The bytes on the wire do not
+  change.
 - **Connection limits count from accept.** openline counts a
   connection against `nMaxConnectionsIP` only after its handshake, and
   it closes an over-limit connection after it accepts the handshake.

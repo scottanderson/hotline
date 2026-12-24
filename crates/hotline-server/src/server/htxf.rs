@@ -48,6 +48,10 @@ pub(crate) async fn run_htxf_listener(listener: TcpListener, state: Arc<SharedSt
             tracing::debug!(%peer, "htxf: rejected connection from banned address");
             continue;
         }
+        // Avoids Nagle delaying small writes behind the peer's ACKs.
+        if let Err(e) = stream.set_nodelay(true) {
+            tracing::debug!(%peer, error = %e, "failed to set TCP_NODELAY");
+        }
         let state = state.clone();
         tokio::spawn(async move {
             if let Err(e) = handle_htxf_connection(stream, peer, &state).await {
