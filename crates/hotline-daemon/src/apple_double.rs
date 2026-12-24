@@ -673,7 +673,6 @@ async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
     {
         return Ok(None);
     }
-    let item_metadata = tokio::fs::metadata(item).await.ok();
     let mut file = match (access, &existing) {
         (Access::Create, _) => {
             OpenOptions::new()
@@ -693,6 +692,7 @@ async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
         }
         (_, None) => return Ok(None),
     };
+    let item_metadata = tokio::fs::metadata(item).await.ok();
     if existing.is_none()
         && let Some(item_metadata) = &item_metadata
     {
