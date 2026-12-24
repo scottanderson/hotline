@@ -86,6 +86,11 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Each arm of a `select!` is one expression: a value or a handler
   call. In a loop, each arm gives a `ControlFlow`, and a `match` after
   the `select!` acts on each variant.
+- In a loop with a `select!`, pin a timer or a cancellation future
+  before the loop, and `reset` the timer. Do not make a new one in an
+  arm.
+- Use `biased;` where one arm of a `select!` can drop the data that
+  another arm has ready. Put the arm with the data first.
 - Make a new privilege bit part of a `bitflags!` type, not a lone
   `bool`.
 - Prefer named concrete helpers to one generic helper with a trait
@@ -126,6 +131,11 @@ voice. This applies to replies, comments, docs, and commit messages.
   the crate root, and keep its module private. Keep a type that goes
   with the other items of a public module, such as `wire` or `htxf`,
   only in that module.
+- Write each part of a message straight into the buffer that is sent. Do
+  not make a `Vec` for each part. Give the buffer its full size at the
+  start when that size is known without an encode.
+- `hlc` draws the screen again after each key and event. Give a widget
+  only the lines on screen, and do not wrap or format the others.
 - A fixed-size wire struct has a `LEN` const. Read it with
   `ArrayReader`. Write it with `ArrayWriter`, or `VecWriter` for a
   variable size.
