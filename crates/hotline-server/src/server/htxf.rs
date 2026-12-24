@@ -10,7 +10,7 @@ use hotline_proto::htxf::{
 };
 use hotline_proto::text_encoding::Encoding;
 use hotline_proto::types::{HlPath, ResumeData};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::error::Result;
@@ -208,7 +208,7 @@ async fn send_banner(
 ) -> Result<()> {
     if size > 0 {
         let reader = state.open_banner_read().await?;
-        tokio::io::copy(&mut reader.take(size), stream).await?;
+        copy(reader, size, stream).await?;
     }
     drain_stream(stream).await
 }
@@ -254,7 +254,7 @@ async fn send_file(
     let requester = target.requester();
     let mut reader = store.open_read(requester, dir, name).await?;
     if *raw {
-        tokio::io::copy(&mut reader, stream).await?;
+        copy(reader, u64::MAX, stream).await?;
     } else {
         let data = ResumedFork::new(transfer.size, transfer.resume_offset);
         let resource = ResumedFork::new(*resource_size, *resource_offset);
@@ -406,13 +406,28 @@ async fn receive_flat_file(
     Ok(info)
 }
 
+/// The most bytes that one read of [`copy`] takes.
+const COPY_BUF_LEN: usize = 32 * 1024;
+
+/// Copy at most `len` bytes of `reader` to `out`, and give the number of
+/// bytes copied.
+async fn copy(
+    reader: impl AsyncRead + Unpin,
+    len: u64,
+    out: &mut (impl AsyncWrite + Unpin),
+) -> io::Result<u64> {
+    let capacity = len.clamp(1, COPY_BUF_LEN as u64) as usize;
+    let mut reader = BufReader::with_capacity(capacity, reader.take(len));
+    tokio::io::copy_buf(&mut reader, out).await
+}
+
 /// Copy exactly `len` bytes of `stream` to `out`.
 async fn copy_fork(
     stream: &mut (impl AsyncRead + Unpin),
     len: u64,
     out: &mut (impl AsyncWrite + Unpin),
 ) -> Result<()> {
-    let copied = tokio::io::copy(&mut stream.take(len), out).await?;
+    let copied = copy(stream, len, out).await?;
     if copied != len {
         Err(io::Error::from(io::ErrorKind::UnexpectedEof))?;
     }
