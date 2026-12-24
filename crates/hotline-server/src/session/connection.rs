@@ -300,6 +300,8 @@ impl Session {
         tokio::pin!(idle_sleep);
         let login_sleep = tokio::time::sleep_until(login_deadline);
         tokio::pin!(login_sleep);
+        let ended = rx.ended();
+        tokio::pin!(ended);
 
         loop {
             let flow = tokio::select! {
@@ -322,7 +324,7 @@ impl Session {
                 () = &mut login_sleep, if !rx.is_ended() && session.may_time_out() => {
                     session.handle_login_timeout()
                 }
-                () = rx.ended() => ControlFlow::Break(session.take_until_kick(rx, None)),
+                () = &mut ended => ControlFlow::Break(session.take_until_kick(rx, None)),
                 msg = rx.recv(), if !rx.is_ended() => {
                     session.handle_message(msg, writer, rx, state).await?
                 }
