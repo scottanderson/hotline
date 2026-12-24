@@ -4,9 +4,10 @@
 //! A [`ForkStore`] keeps each item's Finder info, comment, and resource
 //! fork. Listings hide the names that it keeps for itself.
 
-use std::io;
+use std::fs::{DirEntry, File, Metadata};
+use std::io::{self, Seek};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
 use hotline_proto::types::{FileNameWithInfo, HlPath};
@@ -14,14 +15,14 @@ use hotline_server::{
     BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, ItemTimes,
     partial_upload_name, type_and_creator_for_name, validate_file_name,
 };
-use tokio::io::AsyncSeekExt;
 
 use crate::fork_store::{ForkStore, ForkStoreKind};
 
 /// Serves one directory on disk, the same for every login.
+#[derive(Clone)]
 pub struct DiskFileProvider {
-    root: RwLock<PathBuf>,
-    fork_store: Box<dyn ForkStore>,
+    root: Arc<RwLock<PathBuf>>,
+    fork_store: Arc<dyn ForkStore>,
 }
 
 impl DiskFileProvider {
@@ -35,8 +36,8 @@ impl DiskFileProvider {
     /// Serve `root`, a folder that exists.
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
-            root: RwLock::new(root.into()),
-            fork_store: ForkStoreKind::AppleDouble.store(),
+            root: Arc::new(RwLock::new(root.into())),
+            fork_store: ForkStoreKind::AppleDouble.store().into(),
         }
     }
 
@@ -47,7 +48,7 @@ impl DiskFileProvider {
 
     /// Keep each item's Mac metadata in `fork_store`.
     pub fn with_fork_store(mut self, fork_store: Box<dyn ForkStore>) -> Self {
-        self.fork_store = fork_store;
+        self.fork_store = fork_store.into();
         self
     }
 
@@ -91,25 +92,61 @@ impl DiskFileProvider {
 
     /// The name of `entry` if a listing shows it: UTF-8 and not kept by the
     /// fork store.
-    fn listed_name(&self, entry: &tokio::fs::DirEntry) -> Option<String> {
+    fn listed_name(&self, entry: &DirEntry) -> Option<String> {
         let name = entry.file_name().into_string().ok()?;
         (!self.fork_store.is_reserved(&name)).then_some(name)
     }
 
     /// How many entries a listing of the folder at `path` shows. 0 when it
     /// cannot be read.
-    async fn count_entries(&self, path: &Path) -> u32 {
-        let Ok(mut read_dir) = tokio::fs::read_dir(path).await else {
+    fn count_entries(&self, path: &Path) -> u32 {
+        let Ok(mut read_dir) = std::fs::read_dir(path) else {
             return 0;
         };
         let mut count = 0_u32;
-        while let Ok(Some(entry)) = read_dir.next_entry().await {
+        while let Some(Ok(entry)) = read_dir.next() {
             if self.listed_name(&entry).is_some() {
                 count = count.saturating_add(1);
             }
         }
         count
     }
+
+    /// The entries of the folder at `path` that a listing shows, by name.
+    fn read_folder(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        let mut entries: Vec<_> = std::fs::read_dir(path)?
+            .map_while(Result::ok)
+            .filter_map(|entry| {
+                let name = self.listed_name(&entry)?;
+                let path = entry.path();
+                let metadata = std::fs::metadata(&path).or_else(|_| entry.metadata());
+                Some(Entry {
+                    name,
+                    path,
+                    metadata: metadata.ok()?,
+                })
+            })
+            .collect();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
+    }
+
+    /// Run `work` on a thread that can block on the disk.
+    async fn blocking<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Self) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
+        let provider = self.clone();
+        tokio::task::spawn_blocking(move || work(&provider)).await?
+    }
+}
+
+/// An entry that a listing shows.
+struct Entry {
+    name: String,
+    path: PathBuf,
+    /// The metadata of the target, or of the link if it has no target.
+    metadata: Metadata,
 }
 
 /// The type and creator of the file `name`: the stored ones, or those for
@@ -134,41 +171,37 @@ impl FileProvider for DiskFileProvider {
         dir: &HlPath,
     ) -> Option<Vec<FileNameWithInfo>> {
         let path = self.resolve_dir(dir)?;
-        let mut read_dir = tokio::fs::read_dir(&path).await.ok()?;
-        let mut entries = Vec::new();
-        while let Ok(Some(entry)) = read_dir.next_entry().await {
-            let Some(name) = self.listed_name(&entry) else {
-                continue;
-            };
-            let metadata = match tokio::fs::metadata(entry.path()).await {
-                Ok(metadata) => metadata,
-                Err(_) => match entry.metadata().await {
-                    Ok(metadata) => metadata,
-                    Err(_) => continue,
-                },
-            };
-            entries.push(if metadata.is_dir() {
-                FileNameWithInfo {
-                    file_type: *b"fldr",
-                    creator: *b"\0\0\0\0",
-                    size: self.count_entries(&entry.path()).await,
-                    name: name.into(),
-                }
-            } else {
-                let sidecar = self.fork_store.read(&entry.path()).await;
-                let stored = sidecar.finder_info();
-                let (file_type, creator) = file_type_and_creator(stored, &name);
-                let resource_size = sidecar.resource_fork_len();
-                FileNameWithInfo {
-                    file_type,
-                    creator,
-                    size: metadata.len().wrapping_add(resource_size) as u32,
-                    name: name.into(),
-                }
-            });
-        }
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
-        Some(entries)
+        let listed = self.blocking(move |this| {
+            let mut entries = Vec::new();
+            for entry in this.read_folder(&path)? {
+                let Entry {
+                    name,
+                    path,
+                    metadata,
+                } = entry;
+                entries.push(if metadata.is_dir() {
+                    FileNameWithInfo {
+                        file_type: *b"fldr",
+                        creator: *b"\0\0\0\0",
+                        size: this.count_entries(&path),
+                        name: name.into(),
+                    }
+                } else {
+                    let sidecar = this.fork_store.read(&path);
+                    let stored = sidecar.finder_info();
+                    let (file_type, creator) = file_type_and_creator(stored, &name);
+                    let resource_size = sidecar.resource_fork_len();
+                    FileNameWithInfo {
+                        file_type,
+                        creator,
+                        size: metadata.len().wrapping_add(resource_size) as u32,
+                        name: name.into(),
+                    }
+                });
+            }
+            Ok(entries)
+        });
+        listed.await.ok()
     }
 
     async fn size(&self, _requester: FileRequester<'_>, dir: &HlPath, name: &str) -> Option<u64> {
@@ -204,10 +237,14 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        let mut file = tokio::fs::File::open(path).await?;
-        if at > 0 {
-            file.seek(io::SeekFrom::Start(at)).await?;
-        }
+        let opened = self.blocking(move |_| {
+            let mut file = File::open(path)?;
+            if at > 0 {
+                file.seek(io::SeekFrom::Start(at))?;
+            }
+            Ok(tokio::fs::File::from_std(file))
+        });
+        let file = opened.await?;
         Ok(Box::new(file))
     }
 
@@ -220,8 +257,12 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, &partial_upload_name(name))
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        let file = tokio::fs::File::create(&path).await?;
-        self.fork_store.clear(&path).await?;
+        let created = self.blocking(move |this| {
+            let file = File::create(&path)?;
+            this.fork_store.clear(&path)?;
+            Ok(tokio::fs::File::from_std(file))
+        });
+        let file = created.await?;
         Ok(Box::new(file))
     }
 
@@ -232,13 +273,17 @@ impl FileProvider for DiskFileProvider {
         name: &str,
         at: u64,
     ) -> io::Result<BoxedWriter> {
-        use tokio::io::AsyncSeekExt;
-
         let path = self
             .resolve_file(dir, &partial_upload_name(name))
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        let mut file = tokio::fs::OpenOptions::new().write(true).open(path).await?;
-        let current_len = file.metadata().await?.len();
+        let opened = self.blocking(move |_| {
+            let mut file = File::options().write(true).open(path)?;
+            let current_len = file.metadata()?.len();
+            file.set_len(at)?;
+            file.seek(io::SeekFrom::Start(at))?;
+            Ok((tokio::fs::File::from_std(file), current_len))
+        });
+        let (file, current_len) = opened.await?;
         if current_len != at {
             tracing::debug!(
                 name,
@@ -247,8 +292,6 @@ impl FileProvider for DiskFileProvider {
                 "resuming upload: on-disk length didn't match the negotiated offset"
             );
         }
-        file.set_len(at).await?;
-        file.seek(io::SeekFrom::Start(at)).await?;
         Ok(Box::new(file))
     }
 
@@ -271,7 +314,9 @@ impl FileProvider for DiskFileProvider {
         let Some(path) = self.resolve_file(dir, name) else {
             return 0;
         };
-        self.fork_store.read(&path).await.resource_fork_len()
+        self.blocking(move |this| Ok(this.fork_store.read(&path).resource_fork_len()))
+            .await
+            .unwrap_or_default()
     }
 
     async fn open_resource_read(
@@ -284,7 +329,8 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        self.fork_store.open_resource_read(&path, at).await
+        self.blocking(move |this| this.fork_store.open_resource_read(&path, at))
+            .await
     }
 
     async fn open_resource_write(
@@ -297,7 +343,8 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, &partial_upload_name(name))
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        self.fork_store.open_resource_write(&path, at).await
+        self.blocking(move |this| this.fork_store.open_resource_write(&path, at))
+            .await
     }
 
     async fn info(
@@ -307,7 +354,12 @@ impl FileProvider for DiskFileProvider {
         name: &str,
     ) -> Option<FileNameWithInfo> {
         let path = self.resolve_file(dir, name)?;
-        let metadata = tokio::fs::metadata(&path).await.ok()?;
+        let read = self.blocking(move |this| {
+            let metadata = std::fs::metadata(&path)?;
+            let sidecar = (!metadata.is_dir()).then(|| this.fork_store.read(&path));
+            Ok((metadata, sidecar.unwrap_or_default()))
+        });
+        let (metadata, sidecar) = read.await.ok()?;
         if metadata.is_dir() {
             return Some(FileNameWithInfo {
                 file_type: *b"fldr",
@@ -316,7 +368,6 @@ impl FileProvider for DiskFileProvider {
                 name: name.into(),
             });
         }
-        let sidecar = self.fork_store.read(&path).await;
         let stored = sidecar.finder_info();
         let (file_type, creator) = file_type_and_creator(stored, name);
         let resource_size = sidecar.resource_fork_len();
@@ -335,8 +386,11 @@ impl FileProvider for DiskFileProvider {
         name: &str,
     ) -> Option<FinderInfo> {
         let path = self.resolve_file(dir, name)?;
-        let metadata = tokio::fs::metadata(&path).await.ok()?;
-        let stored = self.fork_store.read(&path).await.finder_info();
+        let read = self.blocking(move |this| {
+            let metadata = std::fs::metadata(&path)?;
+            Ok((metadata, this.fork_store.read(&path).finder_info()))
+        });
+        let (metadata, stored) = read.await.ok()?;
         let (file_type, creator) = if metadata.is_dir() {
             (*b"fldr", *b"\0\0\0\0")
         } else {
@@ -359,7 +413,8 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        self.fork_store.set_finder_info(&path, info).await
+        self.blocking(move |this| this.fork_store.set_finder_info(&path, info))
+            .await
     }
 
     #[cfg(unix)]
@@ -395,7 +450,8 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        self.fork_store.remove(&path, is_dir).await
+        self.blocking(move |this| this.fork_store.remove(&path, is_dir))
+            .await
     }
 
     async fn mkdir(
@@ -423,10 +479,13 @@ impl FileProvider for DiskFileProvider {
         let new_path = self
             .resolve_file(dir, new_name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        if tokio::fs::metadata(&new_path).await.is_ok() {
-            Err(io::ErrorKind::AlreadyExists)?;
-        }
-        self.fork_store.rename(&old_path, &new_path).await
+        self.blocking(move |this| {
+            if std::fs::metadata(&new_path).is_ok() {
+                Err(io::ErrorKind::AlreadyExists)?;
+            }
+            this.fork_store.rename(&old_path, &new_path)
+        })
+        .await
     }
 
     async fn r#move(
@@ -442,10 +501,13 @@ impl FileProvider for DiskFileProvider {
         let new_path = self
             .resolve_file(to_dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        if tokio::fs::metadata(&new_path).await.is_ok() {
-            Err(io::ErrorKind::AlreadyExists)?;
-        }
-        self.fork_store.rename(&old_path, &new_path).await
+        self.blocking(move |this| {
+            if std::fs::metadata(&new_path).is_ok() {
+                Err(io::ErrorKind::AlreadyExists)?;
+            }
+            this.fork_store.rename(&old_path, &new_path)
+        })
+        .await
     }
 
     async fn symlink(
@@ -480,7 +542,9 @@ impl FileProvider for DiskFileProvider {
         name: &str,
     ) -> Option<String> {
         let path = self.resolve_file(dir, name)?;
-        self.fork_store.read(&path).await.comment
+        self.blocking(move |this| Ok(this.fork_store.read(&path).comment))
+            .await
+            .ok()?
     }
 
     async fn set_comment(
@@ -493,7 +557,9 @@ impl FileProvider for DiskFileProvider {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        self.fork_store.set_comment(&path, comment).await
+        let comment = comment.to_string();
+        self.blocking(move |this| this.fork_store.set_comment(&path, &comment))
+            .await
     }
 }
 
@@ -952,8 +1018,7 @@ mod tests {
         let root = HlPath::default();
         let mut writer = provider
             .fork_store
-            .open_resource_write(&dir.path().join("a.txt"), 0)
-            .await?;
+            .open_resource_write(&dir.path().join("a.txt"), 0)?;
         writer.write_all(b"rsrc").await?;
         writer.shutdown().await?;
 

@@ -1,12 +1,10 @@
 //! Where a [`DiskFileProvider`](crate::file::DiskFileProvider) keeps each
 //! item's Finder info, comment, and resource fork.
 
-use std::future::Future;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use clap::ValueEnum;
 use hotline_server::{BoxedReader, BoxedWriter, FinderInfo};
 
@@ -14,8 +12,8 @@ use crate::apple_double::{self, Sidecar, Sidecars};
 
 /// Stores the Mac metadata of the items on disk. Each `item` is the path
 /// of a file or folder. A store that cannot keep the Finder info or the
-/// comment returns `Unsupported` when it is set.
-#[async_trait]
+/// comment returns `Unsupported` when it is set. A call blocks on the
+/// disk.
 pub trait ForkStore: Send + Sync {
     /// Whether the store keeps `name` for itself. A listing hides it, and
     /// a path cannot name it.
@@ -29,31 +27,31 @@ pub trait ForkStore: Send + Sync {
     }
 
     /// The stored data of `item`, empty when there is none.
-    async fn read(&self, item: &Path) -> Sidecar;
+    fn read(&self, item: &Path) -> Sidecar;
 
     /// Store the Finder info of `item`, which exists.
-    async fn set_finder_info(&self, item: &Path, info: FinderInfo) -> io::Result<()>;
+    fn set_finder_info(&self, item: &Path, info: FinderInfo) -> io::Result<()>;
 
     /// Store the comment of `item`, which exists.
-    async fn set_comment(&self, item: &Path, comment: &str) -> io::Result<()>;
+    fn set_comment(&self, item: &Path, comment: &str) -> io::Result<()>;
 
     /// Read the resource fork from `at` onward.
-    async fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader>;
+    fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader>;
 
     /// Write the resource fork from `at` onward, and cut it to `at`.
-    async fn open_resource_write(&self, item: &Path, at: u64) -> io::Result<BoxedWriter>;
+    fn open_resource_write(&self, item: &Path, at: u64) -> io::Result<BoxedWriter>;
 
     /// Drop the stored data of `item`, for a new file there.
-    async fn clear(&self, item: &Path) -> io::Result<()>;
+    fn clear(&self, item: &Path) -> io::Result<()>;
 
     /// Delete `item` and its stored data.
-    async fn remove(&self, item: &Path, is_dir: bool) -> io::Result<()> {
-        remove_item(item, is_dir).await
+    fn remove(&self, item: &Path, is_dir: bool) -> io::Result<()> {
+        remove_item(item, is_dir)
     }
 
     /// Move `from` and its stored data to `to`.
-    async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        tokio::fs::rename(from, to).await
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::rename(from, to)
     }
 }
 
@@ -78,11 +76,11 @@ impl ForkStoreKind {
 }
 
 /// Delete the file or folder at `item`.
-async fn remove_item(item: &Path, is_dir: bool) -> io::Result<()> {
+fn remove_item(item: &Path, is_dir: bool) -> io::Result<()> {
     if is_dir {
-        tokio::fs::remove_dir_all(item).await
+        std::fs::remove_dir_all(item)
     } else {
-        tokio::fs::remove_file(item).await
+        std::fs::remove_file(item)
     }
 }
 
@@ -96,21 +94,16 @@ impl AppleDoubleStore {
     /// Hold the lock, and run `change` on the sidecar of `item`. `NotFound`
     /// if the item does not exist, and `ResourceBusy` while an upload
     /// writes its resource fork.
-    async fn update<F: Future<Output = io::Result<()>>>(
-        &self,
-        item: &Path,
-        change: impl FnOnce() -> F,
-    ) -> io::Result<()> {
-        tokio::fs::symlink_metadata(item).await?;
-        let _sidecars = self.sidecars.lock().await;
+    fn update(&self, item: &Path, change: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        std::fs::symlink_metadata(item)?;
+        let _sidecars = self.sidecars.lock();
         if self.sidecars.contains(&apple_double::path_of(item)) {
             Err(io::ErrorKind::ResourceBusy)?;
         }
-        change().await
+        change()
     }
 }
 
-#[async_trait]
 impl ForkStore for AppleDoubleStore {
     fn is_reserved(&self, name: &str) -> bool {
         name.starts_with(apple_double::PREFIX)
@@ -123,54 +116,52 @@ impl ForkStore for AppleDoubleStore {
         name
     }
 
-    async fn read(&self, item: &Path) -> Sidecar {
-        apple_double::read(item).await.unwrap_or_default()
+    fn read(&self, item: &Path) -> Sidecar {
+        apple_double::read(item).unwrap_or_default()
     }
 
-    async fn set_finder_info(&self, item: &Path, info: FinderInfo) -> io::Result<()> {
+    fn set_finder_info(&self, item: &Path, info: FinderInfo) -> io::Result<()> {
         self.update(item, || apple_double::set_finder_info(item, info))
-            .await
     }
 
-    async fn set_comment(&self, item: &Path, comment: &str) -> io::Result<()> {
+    fn set_comment(&self, item: &Path, comment: &str) -> io::Result<()> {
         self.update(item, || apple_double::set_comment(item, comment))
-            .await
     }
 
-    async fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader> {
-        apple_double::open_resource_read(item, at).await
+    fn open_resource_read(&self, item: &Path, at: u64) -> io::Result<BoxedReader> {
+        apple_double::open_resource_read(item, at)
     }
 
-    async fn open_resource_write(&self, item: &Path, at: u64) -> io::Result<BoxedWriter> {
-        tokio::fs::symlink_metadata(item).await?;
-        let _sidecars = self.sidecars.lock().await;
+    fn open_resource_write(&self, item: &Path, at: u64) -> io::Result<BoxedWriter> {
+        std::fs::symlink_metadata(item)?;
+        let _sidecars = self.sidecars.lock();
         let path = apple_double::path_of(item);
         let claim = self
             .sidecars
             .claim(&path)
             .ok_or_else(|| io::Error::from(io::ErrorKind::ResourceBusy))?;
-        let writer = apple_double::open_resource_write(item, at, claim).await?;
+        let writer = apple_double::open_resource_write(item, at, claim)?;
         Ok(Box::new(writer))
     }
 
-    async fn clear(&self, item: &Path) -> io::Result<()> {
-        let _sidecars = self.sidecars.lock().await;
-        apple_double::remove(&apple_double::path_of(item)).await
+    fn clear(&self, item: &Path) -> io::Result<()> {
+        let _sidecars = self.sidecars.lock();
+        apple_double::remove(&apple_double::path_of(item))
     }
 
-    async fn remove(&self, item: &Path, is_dir: bool) -> io::Result<()> {
-        let _sidecars = self.sidecars.lock().await;
-        remove_item(item, is_dir).await?;
-        if let Err(error) = apple_double::remove(&apple_double::path_of(item)).await {
+    fn remove(&self, item: &Path, is_dir: bool) -> io::Result<()> {
+        let _sidecars = self.sidecars.lock();
+        remove_item(item, is_dir)?;
+        if let Err(error) = apple_double::remove(&apple_double::path_of(item)) {
             tracing::debug!(%error, ?item, "could not remove the sidecar of a deleted entry");
         }
         Ok(())
     }
 
-    async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        let _sidecars = self.sidecars.lock().await;
-        tokio::fs::rename(from, to).await?;
-        apple_double::rename(&apple_double::path_of(from), &apple_double::path_of(to)).await
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let _sidecars = self.sidecars.lock();
+        std::fs::rename(from, to)?;
+        apple_double::rename(&apple_double::path_of(from), &apple_double::path_of(to))
     }
 }
 
@@ -178,29 +169,28 @@ impl ForkStore for AppleDoubleStore {
 /// and a written resource fork is discarded.
 pub struct NoForkStore;
 
-#[async_trait]
 impl ForkStore for NoForkStore {
-    async fn read(&self, _item: &Path) -> Sidecar {
+    fn read(&self, _item: &Path) -> Sidecar {
         Sidecar::default()
     }
 
-    async fn set_finder_info(&self, _item: &Path, _info: FinderInfo) -> io::Result<()> {
+    fn set_finder_info(&self, _item: &Path, _info: FinderInfo) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 
-    async fn set_comment(&self, _item: &Path, _comment: &str) -> io::Result<()> {
+    fn set_comment(&self, _item: &Path, _comment: &str) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 
-    async fn open_resource_read(&self, _item: &Path, _at: u64) -> io::Result<BoxedReader> {
+    fn open_resource_read(&self, _item: &Path, _at: u64) -> io::Result<BoxedReader> {
         Ok(Box::new(tokio::io::empty()))
     }
 
-    async fn open_resource_write(&self, _item: &Path, _at: u64) -> io::Result<BoxedWriter> {
+    fn open_resource_write(&self, _item: &Path, _at: u64) -> io::Result<BoxedWriter> {
         Ok(Box::new(tokio::io::sink()))
     }
 
-    async fn clear(&self, _item: &Path) -> io::Result<()> {
+    fn clear(&self, _item: &Path) -> io::Result<()> {
         Ok(())
     }
 }

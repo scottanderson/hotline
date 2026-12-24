@@ -17,19 +17,17 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs::Metadata;
+use std::fs::{File, Metadata, OpenOptions};
 use std::future::Future;
-use std::io::{self, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, ready};
 
 use hotline_proto::wire::{ArrayWriter, FixedEncode, VecWriter, Writer};
 use hotline_server::{BoxedReader, FinderInfo};
-use tokio::fs::{File, OpenOptions};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::bplist;
 
@@ -249,7 +247,7 @@ impl Info {
     }
 
     /// The value of the attribute `entry`.
-    async fn attr_value(&mut self, entry: &AttrEntry) -> io::Result<Vec<u8>> {
+    fn attr_value(&mut self, entry: &AttrEntry) -> io::Result<Vec<u8>> {
         let start = entry.offset as usize;
         let end = start.saturating_add(entry.len as usize);
         if end < ATTR_MAX_HDR_SIZE as usize {
@@ -261,7 +259,6 @@ impl Info {
             u64::from(entry.offset),
             u64::from(entry.len),
         )
-        .await
     }
 
     /// The Finder info, or `None` if there is none or it is all zero.
@@ -308,16 +305,15 @@ impl Info {
 
     /// Write the entry table, the [`AttrHeader`], and the rest of the
     /// first `len` bytes of `buf` to the file.
-    async fn write(&mut self, len: usize) -> io::Result<()> {
+    fn write(&mut self, len: usize) -> io::Result<()> {
         let table: Vec<u8> = self.entries.iter().flat_map(Entry::encode).collect();
         put(&mut self.buf, HEADER_LEN, &table)?;
         if let Some(attrs) = self.attrs {
             put(&mut self.buf, AD_HEADER_END, &attrs.encode())?;
         }
         let bytes = self.buf.get(..len).ok_or_else(out_of_range)?;
-        self.file.seek(SeekFrom::Start(0)).await?;
-        self.file.write_all(bytes).await?;
-        self.file.flush().await?;
+        self.file.seek(SeekFrom::Start(0))?;
+        self.file.write_all(bytes)?;
         self.file_len = self.file_len.max(len as u64);
         Ok(())
     }
@@ -368,13 +364,13 @@ fn finder_info_of(bytes: &[u8; FINDER_INFO_LEN as usize]) -> FinderInfo {
 #[derive(Debug, Default)]
 pub struct Sidecars {
     changing: Mutex<()>,
-    open: std::sync::Mutex<HashSet<PathBuf>>,
+    open: Mutex<HashSet<PathBuf>>,
 }
 
 impl Sidecars {
     /// Hold the lock while a sidecar changes or moves.
-    pub async fn lock(&self) -> MutexGuard<'_, ()> {
-        self.changing.lock().await
+    pub fn lock(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `true` if the sidecar at `path` has an open fork writer.
@@ -391,7 +387,7 @@ impl Sidecars {
         })
     }
 
-    fn paths(&self) -> std::sync::MutexGuard<'_, HashSet<PathBuf>> {
+    fn paths(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -418,11 +414,11 @@ pub fn path_of(item: &Path) -> PathBuf {
 
 /// Read the sidecar of `item`. Empty if there is none, or if it fails a
 /// check.
-pub async fn read(item: &Path) -> io::Result<Sidecar> {
-    let Some(file) = open_sidecar(item, Access::Read).await? else {
+pub fn read(item: &Path) -> io::Result<Sidecar> {
+    let Some(file) = open_sidecar(item, Access::Read)? else {
         return Ok(Sidecar::default());
     };
-    let Some(mut info) = get_info(file, false).await? else {
+    let Some(mut info) = get_info(file, false)? else {
         tracing::debug!(item = %item.display(), "a sidecar is not a valid AppleDouble file");
         return Ok(Sidecar::default());
     };
@@ -435,7 +431,7 @@ pub async fn read(item: &Path) -> io::Result<Sidecar> {
         });
     let comment = match info.find_attr(&nul_terminated(COMMENT_NAME))?.0 {
         Some(entry) => {
-            let plist = info.attr_value(&entry).await?;
+            let plist = info.attr_value(&entry)?;
             bplist::decode_string(&plist)
         }
         None => None,
@@ -449,8 +445,8 @@ pub async fn read(item: &Path) -> io::Result<Sidecar> {
 
 /// Set the type, creator, and flags in the Finder info of `item`, and keep
 /// the rest of its Finder info. A Finder info of all zero removes it.
-pub async fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
-    let mut bytes = read(item).await?.finder_info;
+pub fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
+    let mut bytes = read(item)?.finder_info;
     let fields = ArrayWriter::<10>::new()
         .bytes(&info.file_type)
         .bytes(&info.creator)
@@ -458,40 +454,38 @@ pub async fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
         .finish();
     put(&mut bytes, 0, &fields)?;
     if bytes == [0; FINDER_INFO_LEN as usize] {
-        return ignore_no_attr(remove_attr(item, AttrName::FinderInfo).await);
+        return ignore_no_attr(remove_attr(item, AttrName::FinderInfo));
     }
-    let file = open_sidecar(item, Access::Create)
-        .await?
-        .ok_or_else(no_attr)?;
-    let mut info = get_info(file, true).await?.ok_or_else(no_attr)?;
+    let file = open_sidecar(item, Access::Create)?.ok_or_else(no_attr)?;
+    let mut info = get_info(file, true)?.ok_or_else(no_attr)?;
     let index = info.finder_info.ok_or_else(no_attr)?;
     let entry = info.entries.get(index).ok_or_else(out_of_range)?;
     let offset = entry.offset as usize;
     put(&mut info.buf, offset, &bytes)?;
     let end = offset.saturating_add(FINDER_INFO_LEN as usize);
-    info.write(end.max(ATTR_HEADER_END as usize)).await?;
-    touch(item).await;
+    info.write(end.max(ATTR_HEADER_END as usize))?;
+    touch(item);
     Ok(())
 }
 
 /// Set the comment of `item`. An empty comment removes it.
-pub async fn set_comment(item: &Path, comment: &str) -> io::Result<()> {
+pub fn set_comment(item: &Path, comment: &str) -> io::Result<()> {
     if comment.is_empty() {
-        return ignore_no_attr(remove_attr(item, AttrName::Other(COMMENT_NAME)).await);
+        return ignore_no_attr(remove_attr(item, AttrName::Other(COMMENT_NAME)));
     }
-    set_attr(item, COMMENT_NAME, &bplist::encode_string(comment)).await
+    set_attr(item, COMMENT_NAME, &bplist::encode_string(comment))
 }
 
 /// Open the resource fork of `item` for reading from `at` onward. Empty if
 /// there is no fork.
-pub async fn open_resource_read(item: &Path, at: u64) -> io::Result<BoxedReader> {
-    let Span { offset, len } = read(item).await?.resource_fork;
+pub fn open_resource_read(item: &Path, at: u64) -> io::Result<BoxedReader> {
+    let Span { offset, len } = read(item)?.resource_fork;
     if at >= len {
         return Ok(Box::new(tokio::io::empty()));
     }
-    let mut file = File::open(path_of(item)).await?;
-    file.seek(SeekFrom::Start(offset.saturating_add(at)))
-        .await?;
+    let mut file = File::open(path_of(item))?;
+    file.seek(SeekFrom::Start(offset.saturating_add(at)))?;
+    let file = tokio::fs::File::from_std(file);
     Ok(Box::new(file.take(len.saturating_sub(at))))
 }
 
@@ -500,26 +494,24 @@ pub async fn open_resource_read(item: &Path, at: u64) -> io::Result<BoxedReader>
 /// longer than `at` is cut to `at`. `PermissionDenied` if another entry
 /// starts after the fork. Call with the [`Sidecars`] lock held. The writer
 /// keeps `claim` until it drops.
-pub async fn open_resource_write(
+pub fn open_resource_write(
     item: &Path,
     at: u64,
     claim: ForkClaim,
 ) -> io::Result<ResourceForkWriter> {
-    let metadata = tokio::fs::metadata(item).await?;
+    let metadata = std::fs::metadata(item)?;
     if !metadata.is_file() {
         Err(io::ErrorKind::PermissionDenied)?;
     }
-    let is_last = fork_is_last(item).await?;
+    let is_last = fork_is_last(item)?;
     if !is_last {
         Err(io::ErrorKind::PermissionDenied)?;
     }
     if at == 0 {
-        ignore_no_attr(remove_attr(item, AttrName::ResourceFork).await)?;
+        ignore_no_attr(remove_attr(item, AttrName::ResourceFork))?;
     }
-    let file = open_sidecar(item, Access::Create)
-        .await?
-        .ok_or_else(no_attr)?;
-    let mut info = get_info(file, true).await?.ok_or_else(no_attr)?;
+    let file = open_sidecar(item, Access::Create)?.ok_or_else(no_attr)?;
+    let mut info = get_info(file, true)?.ok_or_else(no_attr)?;
     let index = info.fork.ok_or_else(no_attr)?;
     let entry = info.entries.get(index).copied().ok_or_else(out_of_range)?;
     let fork_at = u64::from(entry.offset)
@@ -527,16 +519,16 @@ pub async fn open_resource_write(
         .ok_or_else(out_of_range)?;
     if at < u64::from(entry.len) {
         if entry.end().map(u64::from) == Some(info.file_len) {
-            info.file.set_len(fork_at).await?;
+            info.file.set_len(fork_at)?;
         }
         info.entry_mut(index)?.len = wire_u32(at)?;
-        info.write(ATTR_HEADER_END as usize).await?;
+        info.write(ATTR_HEADER_END as usize)?;
     }
     let mut file = info.file;
-    file.seek(SeekFrom::Start(fork_at)).await?;
+    file.seek(SeekFrom::Start(fork_at))?;
     let end = wire_u32(at)?;
     Ok(ResourceForkWriter {
-        file: Some(file),
+        file: Some(file.into()),
         end: at,
         entry: Entry {
             len: entry.len.min(end),
@@ -551,11 +543,11 @@ pub async fn open_resource_write(
 
 /// `true` if the sidecar of `item` is missing, fails a check, or has no
 /// entry after its resource fork.
-async fn fork_is_last(item: &Path) -> io::Result<bool> {
-    let Some(file) = open_sidecar(item, Access::Read).await? else {
+fn fork_is_last(item: &Path) -> io::Result<bool> {
+    let Some(file) = open_sidecar(item, Access::Read)? else {
         return Ok(true);
     };
-    let info = get_info(file, false).await?;
+    let info = get_info(file, false)?;
     Ok(info.as_ref().is_none_or(Info::fork_is_last))
 }
 
@@ -563,7 +555,7 @@ async fn fork_is_last(item: &Path) -> io::Result<bool> {
 /// longer length into the fork's entry, with the [`Sidecars`] lock held,
 /// and then [`touch`]es the item.
 pub struct ResourceForkWriter {
-    file: Option<File>,
+    file: Option<tokio::fs::File>,
     /// The end of the bytes written, from the start of the fork.
     end: u64,
     /// The fork's entry, as it was when the writer opened.
@@ -577,7 +569,7 @@ pub struct ResourceForkWriter {
 }
 
 impl ResourceForkWriter {
-    fn file(&mut self) -> io::Result<&mut File> {
+    fn file(&mut self) -> io::Result<&mut tokio::fs::File> {
         self.file
             .as_mut()
             .ok_or_else(|| io::Error::other("resource fork writer is closed"))
@@ -618,14 +610,18 @@ impl AsyncWrite for ResourceForkWriter {
             let item = self.item.clone();
             let sidecars = Arc::clone(&self.claim.sidecars);
             Box::pin(async move {
-                let _sidecars = sidecars.lock().await;
-                if let Some(entry) = entry {
-                    file.seek(SeekFrom::Start(entry_at)).await?;
-                    file.write_all(&entry.encode()).await?;
-                }
-                file.shutdown().await?;
-                touch(&item).await;
-                Ok(())
+                file.flush().await?;
+                let mut file = file.into_std().await;
+                let closed = tokio::task::spawn_blocking(move || {
+                    let _sidecars = sidecars.lock();
+                    if let Some(entry) = entry {
+                        file.seek(SeekFrom::Start(entry_at))?;
+                        file.write_all(&entry.encode())?;
+                    }
+                    touch(&item);
+                    Ok(())
+                });
+                closed.await?
             })
         };
         self.closing.insert(closing).as_mut().poll(cx)
@@ -633,17 +629,17 @@ impl AsyncWrite for ResourceForkWriter {
 }
 
 /// Remove the sidecar at `path`, if there is one.
-pub async fn remove(path: &Path) -> io::Result<()> {
-    match tokio::fs::remove_file(path).await {
+pub fn remove(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
 }
 
 /// Move the sidecar at `from` to `to`, replacing any sidecar at `to`.
-pub async fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    match tokio::fs::rename(from, to).await {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => remove(to).await,
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    match std::fs::rename(from, to) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => remove(to),
         result => result,
     }
 }
@@ -660,9 +656,9 @@ enum Access {
 
 /// Open the sidecar of `item` for `access`. `None` if it is missing, if it
 /// is not a regular file, or if its owner is not the owner of `item`.
-async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
+fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
     let path = path_of(item);
-    let existing = match tokio::fs::symlink_metadata(&path).await {
+    let existing = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => Some(metadata),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
@@ -674,35 +670,29 @@ async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
         return Ok(None);
     }
     let mut file = match (access, &existing) {
-        (Access::Create, _) => {
-            OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(&path)
-                .await?
-        }
-        (_, Some(_)) => {
-            OpenOptions::new()
-                .read(true)
-                .write(access == Access::Write)
-                .open(&path)
-                .await?
-        }
+        (Access::Create, _) => OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)?,
+        (_, Some(_)) => OpenOptions::new()
+            .read(true)
+            .write(access == Access::Write)
+            .open(&path)?,
         (_, None) => return Ok(None),
     };
-    let item_metadata = tokio::fs::metadata(item).await.ok();
+    let item_metadata = std::fs::metadata(item).ok();
     if existing.is_none()
         && let Some(item_metadata) = &item_metadata
     {
-        set_new_owner(&file, item_metadata).await;
+        set_new_owner(&file, item_metadata);
     }
-    let metadata = file.metadata().await?;
+    let metadata = file.metadata()?;
     let owner = item_metadata.as_ref().and_then(owner_of);
     if owner.is_some() && owner != owner_of(&metadata) {
         if existing.is_none() {
-            remove(&path).await?;
+            remove(&path)?;
         }
         return Ok(None);
     }
@@ -710,8 +700,7 @@ async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
         if link_count(&metadata) > 1 {
             Err(io::ErrorKind::PermissionDenied)?;
         }
-        file.write_all(&new_sidecar(file_id(&metadata))).await?;
-        file.flush().await?;
+        file.write_all(&new_sidecar(file_id(&metadata)))?;
     }
     Ok(Some(file))
 }
@@ -720,12 +709,10 @@ async fn open_sidecar(item: &Path, access: Access) -> io::Result<Option<File>> {
 /// of the item with `item_metadata`. A change that the user may not make
 /// does not occur.
 #[cfg(unix)]
-async fn set_new_owner(file: &File, item_metadata: &Metadata) {
+fn set_new_owner(file: &File, item_metadata: &Metadata) {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let mode = item_metadata.permissions().mode() & 0o666;
-    let mode_set = file
-        .set_permissions(std::fs::Permissions::from_mode(mode))
-        .await;
+    let mode_set = file.set_permissions(std::fs::Permissions::from_mode(mode));
     let (uid, gid) = (item_metadata.uid(), item_metadata.gid());
     let owner_set = std::os::unix::fs::fchown(file, Some(uid), Some(gid))
         .or_else(|_| std::os::unix::fs::fchown(file, Some(uid), None));
@@ -737,7 +724,7 @@ async fn set_new_owner(file: &File, item_metadata: &Metadata) {
 /// Give a new sidecar the owner, the group, and the read and write bits
 /// of the item with `item_metadata`.
 #[cfg(not(unix))]
-async fn set_new_owner(_file: &File, _item_metadata: &Metadata) {}
+fn set_new_owner(_file: &File, _item_metadata: &Metadata) {}
 
 /// The user ID of the owner of a file.
 #[cfg(unix)]
@@ -752,15 +739,13 @@ const fn owner_of(_metadata: &Metadata) -> Option<u32> {
 }
 
 /// Write the modify time of `item` back to it, which sets its change time.
-async fn touch(item: &Path) {
-    let item = item.to_path_buf();
-    let touched = tokio::task::spawn_blocking(move || {
-        let file = std::fs::File::open(&item)?;
+fn touch(item: &Path) {
+    let touch = || {
+        let file = File::open(item)?;
         let modified = file.metadata()?.modified()?;
         file.set_modified(modified)
-    })
-    .await;
-    if let Ok(Err(e)) = touched {
+    };
+    if let Err(e) = touch() {
         tracing::debug!(error = %e, "the change time of an item did not change");
     }
 }
@@ -855,8 +840,8 @@ fn empty_fork() -> [u8; EMPTY_FORK_LEN as usize] {
 /// Read and check the sidecar in `file`. `None` if it fails a check. When
 /// `setting`, the result can be changed, and a sidecar with the Finder
 /// info at 50 and the fork second gets room for the attributes first.
-async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
-    let metadata = file.metadata().await?;
+fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
+    let metadata = file.metadata()?;
     let mut file_len = metadata.len();
     let read_len = if setting {
         ATTR_MAX_HDR_SIZE as usize
@@ -867,11 +852,8 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
         return Ok(None);
     }
     let mut buf = Vec::with_capacity(read_len);
-    file.seek(SeekFrom::Start(0)).await?;
-    (&mut file)
-        .take(read_len as u64)
-        .read_to_end(&mut buf)
-        .await?;
+    file.seek(SeekFrom::Start(0))?;
+    (&mut file).take(read_len as u64).read_to_end(&mut buf)?;
     let raw_len = buf.len();
     buf.resize(read_len, 0);
     let Some(mut entries) = check_header(&buf, raw_len, file_len) else {
@@ -896,7 +878,7 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
         if entry.id == RESOURCE_FORK_ID {
             if !setting
                 && (entry.len == 0
-                    || entry.len == EMPTY_FORK_LEN && is_empty_fork(&mut file, entry).await)
+                    || entry.len == EMPTY_FORK_LEN && is_empty_fork(&mut file, entry))
             {
                 continue;
             }
@@ -924,8 +906,7 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
                 u64::from(second.offset),
                 u64::from(second.len),
                 u64::from(delta),
-            )
-            .await?;
+            )?;
             let fork_end = u64::from(moved_offset).saturating_add(u64::from(second.len));
             file_len = file_len.max(fork_end);
             write_len = ATTR_HEADER_END as usize;
@@ -934,7 +915,7 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
                 return Ok(None);
             }
             file_len = u64::from(moved_offset);
-            file.set_len(file_len).await?;
+            file.set_len(file_len)?;
             delta = delta.saturating_sub(EMPTY_FORK_LEN);
             let pad = (FINDER_INFO_AT + FINDER_INFO_LEN) as usize;
             buf.get_mut(pad..pad.saturating_add(delta as usize))
@@ -961,10 +942,9 @@ async fn get_info(mut file: File, setting: bool) -> io::Result<Option<Info>> {
         let table: Vec<u8> = entries.iter().flat_map(Entry::encode).collect();
         put(&mut buf, HEADER_LEN, &table)?;
         put(&mut buf, AD_HEADER_END, &attrs.encode())?;
-        file.seek(SeekFrom::Start(0)).await?;
+        file.seek(SeekFrom::Start(0))?;
         let bytes = buf.get(..write_len).ok_or_else(out_of_range)?;
-        file.write_all(bytes).await?;
-        file.flush().await?;
+        file.write_all(bytes)?;
         file_len = file_len.max(write_len as u64);
     }
 
@@ -1035,24 +1015,23 @@ fn check_header(buf: &[u8], raw_len: usize, file_len: u64) -> Option<Vec<Entry>>
 
 /// `true` if the fork of `entry` is the empty fork of a new sidecar, or
 /// cannot be read.
-async fn is_empty_fork(file: &mut File, entry: &Entry) -> bool {
+fn is_empty_fork(file: &mut File, entry: &Entry) -> bool {
     let mut system_data = [0; 64];
-    let read = async {
-        file.seek(SeekFrom::Start(u64::from(entry.offset) + 16))
-            .await?;
+    let mut read = || {
+        file.seek(SeekFrom::Start(u64::from(entry.offset) + 16))?;
         let mut filled = 0;
         while let Some(rest) = system_data
             .get_mut(filled..)
             .filter(|rest| !rest.is_empty())
         {
-            match file.read(rest).await? {
+            match file.read(rest)? {
                 0 => break,
                 n => filled = filled.saturating_add(n),
             }
         }
         io::Result::Ok(())
     };
-    read.await.is_err() || system_data.starts_with(EMPTY_FORK_TAG)
+    read().is_err() || system_data.starts_with(EMPTY_FORK_TAG)
 }
 
 /// The [`AttrHeader`] in `buf`, of which `raw_len` bytes came from the
@@ -1111,23 +1090,21 @@ enum AttrName<'a> {
 /// Removing the last attribute removes the sidecar. An error of kind
 /// `InvalidData` if there is no such attribute. A sidecar with no
 /// attributes is removed, and the call fails.
-async fn remove_attr(item: &Path, name: AttrName<'_>) -> io::Result<()> {
-    remove_attr_from_sidecar(item, name).await?;
-    touch(item).await;
+fn remove_attr(item: &Path, name: AttrName<'_>) -> io::Result<()> {
+    remove_attr_from_sidecar(item, name)?;
+    touch(item);
     Ok(())
 }
 
 /// Remove the attribute `name` of `item`, as [`remove_attr`] does, but
 /// leave the times of `item`.
-async fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result<()> {
-    let file = open_sidecar(item, Access::Write)
-        .await?
-        .ok_or_else(no_attr)?;
-    let mut info = get_info(file, false).await?.ok_or_else(no_attr)?;
+fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result<()> {
+    let file = open_sidecar(item, Access::Write)?.ok_or_else(no_attr)?;
+    let mut info = get_info(file, false)?.ok_or_else(no_attr)?;
     if info.attr_count() == 0 {
-        remove(&path_of(item)).await?;
+        remove(&path_of(item))?;
         if matches!(name, AttrName::ResourceFork) {
-            let metadata = tokio::fs::metadata(item).await?;
+            let metadata = std::fs::metadata(item)?;
             if !metadata.is_file() {
                 Err(io::ErrorKind::PermissionDenied)?;
             }
@@ -1140,16 +1117,16 @@ async fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result
             let index = info.finder_info.filter(|_| !info.empty_finder_info);
             let index = index.ok_or_else(no_attr)?;
             if last {
-                return remove(&path_of(item)).await;
+                return remove(&path_of(item));
             }
             let entry = info.entries.get(index).ok_or_else(out_of_range)?;
             let offset = entry.offset as usize;
             put(&mut info.buf, offset, &[0; FINDER_INFO_LEN as usize])?;
             let len = info.buf.len();
-            info.write(len).await
+            info.write(len)
         }
         AttrName::ResourceFork => {
-            let metadata = tokio::fs::metadata(item).await?;
+            let metadata = std::fs::metadata(item)?;
             if !metadata.is_file() {
                 Err(io::ErrorKind::PermissionDenied)?;
             }
@@ -1159,14 +1136,14 @@ async fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result
                 return Err(no_attr());
             }
             if last {
-                return remove(&path_of(item)).await;
+                return remove(&path_of(item));
             }
             if entry.end().map(u64::from) == Some(info.file_len) {
                 info.file_len = u64::from(entry.offset);
-                info.file.set_len(info.file_len).await?;
+                info.file.set_len(info.file_len)?;
             }
             info.entry_mut(index)?.len = 0;
-            info.write(ATTR_HEADER_END as usize).await
+            info.write(ATTR_HEADER_END as usize)
         }
         AttrName::Other(name) => {
             let header = info.attrs.ok_or_else(no_attr)?;
@@ -1175,16 +1152,16 @@ async fn remove_attr_from_sidecar(item: &Path, name: AttrName<'_>) -> io::Result
                 return Err(no_attr());
             };
             if last {
-                return remove(&path_of(item)).await;
+                return remove(&path_of(item));
             }
-            remove_attr_entry(&mut info, header, &entry, name.len(), is_last).await
+            remove_attr_entry(&mut info, header, &entry, name.len(), is_last)
         }
     }
 }
 
 /// Remove the attribute `entry`, with a name of `name_len` bytes and its
 /// NUL, from `info`. `is_last` is `true` for the last entry.
-async fn remove_attr_entry(
+fn remove_attr_entry(
     info: &mut Info,
     mut header: AttrHeader,
     entry: &AttrEntry,
@@ -1208,7 +1185,7 @@ async fn remove_attr_entry(
     let write_len = if split {
         let delta = entry_len as u64;
         let data_before = data_at.checked_sub(data_start).ok_or_else(out_of_range)?;
-        shift_up(&mut info.file, data_start as u64, data_before as u64, delta).await?;
+        shift_up(&mut info.file, data_start as u64, data_before as u64, delta)?;
         if !is_last {
             let after = data_at.saturating_add(data_len) as u64;
             let data_after = (data_end as u64)
@@ -1219,8 +1196,7 @@ async fn remove_attr_entry(
                 after,
                 data_after,
                 data_len.saturating_add(entry_len) as u64,
-            )
-            .await?;
+            )?;
         }
         data_start.checked_sub(entry_len).ok_or_else(out_of_range)?
     } else {
@@ -1269,22 +1245,22 @@ async fn remove_attr_entry(
         put(&mut info.buf, at, &offset.to_be_bytes())?;
         at = at.saturating_add(attr_entry_len(moved.name_len) as usize);
     }
-    info.write(write_len).await
+    info.write(write_len)
 }
 
 /// Set the attribute `name` of `item` to `value`, and then [`touch`]
 /// `item`. Create the sidecar if missing. A value of a new length removes
 /// the attribute and adds it again at the end. `PermissionDenied` if the
 /// attributes must grow over an entry that is not the resource fork.
-async fn set_attr(item: &Path, name: &str, value: &[u8]) -> io::Result<()> {
-    set_attr_in_sidecar(item, name, value).await?;
-    touch(item).await;
+fn set_attr(item: &Path, name: &str, value: &[u8]) -> io::Result<()> {
+    set_attr_in_sidecar(item, name, value)?;
+    touch(item);
     Ok(())
 }
 
 /// Set the attribute `name` of `item`, as [`set_attr`] does, but leave the
 /// times of `item` to the caller.
-async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Result<()> {
+fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Result<()> {
     if value.len() > ATTR_MAX_SIZE {
         Err(io::ErrorKind::InvalidInput)?;
     }
@@ -1294,10 +1270,8 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
     let entry_len = attr_entry_len(name_len);
     let value_len = wire_u32(value.len() as u64)?;
     loop {
-        let file = open_sidecar(item, Access::Create)
-            .await?
-            .ok_or_else(no_attr)?;
-        let mut info = get_info(file, true).await?.ok_or_else(no_attr)?;
+        let file = open_sidecar(item, Access::Create)?.ok_or_else(no_attr)?;
+        let mut info = get_info(file, true)?.ok_or_else(no_attr)?;
         let mut header = info.attrs.ok_or_else(no_attr)?;
         let split = header
             .data_end()
@@ -1308,19 +1282,16 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
         if let Some(entry) = found {
             if entry.len != value_len {
                 drop(info);
-                remove_attr(item, AttrName::Other(name_str(&name))).await?;
+                remove_attr(item, AttrName::Other(name_str(&name)))?;
                 continue;
             }
             if split {
-                info.file
-                    .seek(SeekFrom::Start(u64::from(entry.offset)))
-                    .await?;
-                info.file.write_all(value).await?;
-                return info.file.flush().await;
+                info.file.seek(SeekFrom::Start(u64::from(entry.offset)))?;
+                return info.file.write_all(value);
             }
             put(&mut info.buf, entry.offset as usize, value)?;
             let len = header.data_end() as usize;
-            return info.write(len).await;
+            return info.write(len);
         }
         if !info.attr_valid(slot) || header.data_start.saturating_add(entry_len) > ATTR_MAX_HDR_SIZE
         {
@@ -1350,7 +1321,7 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
                 .file_len
                 .checked_add(u64::from(grow))
                 .ok_or_else(out_of_range)?;
-            info.file.set_len(info.file_len).await?;
+            info.file.set_len(info.file_len)?;
             if let Some(index) = info.fork {
                 let fork = info.entry_mut(index)?;
                 let (offset, len) = (fork.offset, fork.len);
@@ -1361,8 +1332,7 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
                         u64::from(offset),
                         u64::from(len),
                         u64::from(grow),
-                    )
-                    .await?;
+                    )?;
                 }
             }
             let index = info.finder_info.ok_or_else(no_attr)?;
@@ -1382,8 +1352,7 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
                 data_start as u64,
                 u64::from(header.data_length),
                 u64::from(entry_len),
-            )
-            .await?;
+            )?;
         } else {
             copy_within(
                 &mut info.buf,
@@ -1407,9 +1376,8 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
         }
         let value_at = wire_u32(header.data_end())?;
         if split {
-            info.file.seek(SeekFrom::Start(u64::from(value_at))).await?;
-            info.file.write_all(value).await?;
-            info.file.flush().await?;
+            info.file.seek(SeekFrom::Start(u64::from(value_at)))?;
+            info.file.write_all(value)?;
         } else {
             put(&mut info.buf, value_at as usize, value)?;
         }
@@ -1432,12 +1400,12 @@ async fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Resul
         } else {
             wire_u32(header.data_end())?
         };
-        return info.write(len as usize).await;
+        return info.write(len as usize);
     }
 }
 
 /// Move `len` bytes of `file` at `start` to `start + delta`.
-async fn shift_down(file: &mut File, start: u64, len: u64, delta: u64) -> io::Result<()> {
+fn shift_down(file: &mut File, start: u64, len: u64, delta: u64) -> io::Result<()> {
     if delta == 0 || len == 0 {
         return Ok(());
     }
@@ -1445,17 +1413,15 @@ async fn shift_down(file: &mut File, start: u64, len: u64, delta: u64) -> io::Re
     while end > start {
         let chunk = end.saturating_sub(start).min(u64::from(ATTR_BUF_SIZE));
         end = end.saturating_sub(chunk);
-        let bytes = read_at(file, end, chunk).await?;
-        file.seek(SeekFrom::Start(end.saturating_add(delta)))
-            .await?;
-        file.write_all(&bytes).await?;
-        file.flush().await?;
+        let bytes = read_at(file, end, chunk)?;
+        file.seek(SeekFrom::Start(end.saturating_add(delta)))?;
+        file.write_all(&bytes)?;
     }
     Ok(())
 }
 
 /// Move `len` bytes of `file` at `start` to `start - delta`.
-async fn shift_up(file: &mut File, start: u64, len: u64, delta: u64) -> io::Result<()> {
+fn shift_up(file: &mut File, start: u64, len: u64, delta: u64) -> io::Result<()> {
     if delta == 0 || len == 0 {
         return Ok(());
     }
@@ -1463,11 +1429,10 @@ async fn shift_up(file: &mut File, start: u64, len: u64, delta: u64) -> io::Resu
     let mut at = start;
     while at < end {
         let chunk = end.saturating_sub(at).min(u64::from(ATTR_BUF_SIZE));
-        let bytes = read_at(file, at, chunk).await?;
+        let bytes = read_at(file, at, chunk)?;
         let to = at.checked_sub(delta).ok_or_else(out_of_range)?;
-        file.seek(SeekFrom::Start(to)).await?;
-        file.write_all(&bytes).await?;
-        file.flush().await?;
+        file.seek(SeekFrom::Start(to))?;
+        file.write_all(&bytes)?;
         at = at.saturating_add(chunk);
     }
     Ok(())
@@ -1546,10 +1511,10 @@ fn copy_within(buf: &mut [u8], src: std::ops::Range<usize>, dest: usize) -> io::
 }
 
 /// Read `len` bytes of `file` from `offset`.
-async fn read_at(file: &mut File, offset: u64, len: u64) -> io::Result<Vec<u8>> {
-    file.seek(SeekFrom::Start(offset)).await?;
+fn read_at(file: &mut File, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(offset))?;
     let mut buf = vec![0u8; len as usize];
-    file.read_exact(&mut buf).await?;
+    file.read_exact(&mut buf)?;
     Ok(buf)
 }
 
@@ -1661,7 +1626,7 @@ mod tests {
 
     async fn fork_of(item: &Path) -> anyhow::Result<Vec<u8>> {
         let mut fork = Vec::new();
-        let mut reader = open_resource_read(item, 0).await?;
+        let mut reader = open_resource_read(item, 0)?;
         reader.read_to_end(&mut fork).await?;
         Ok(fork)
     }
@@ -1673,7 +1638,7 @@ mod tests {
     }
 
     async fn write_fork(item: &Path, at: u64, bytes: &[u8]) -> anyhow::Result<()> {
-        let mut writer = open_resource_write(item, at, claim(item)?).await?;
+        let mut writer = open_resource_write(item, at, claim(item)?)?;
         writer.write_all(bytes).await?;
         writer.shutdown().await?;
 
@@ -1691,16 +1656,16 @@ mod tests {
     #[tokio::test]
     async fn read_of_a_missing_or_empty_file_is_empty() -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        assert_eq!(read(&item).await?, Sidecar::default());
+        assert_eq!(read(&item)?, Sidecar::default());
         std::fs::write(path_of(&item), b"")?;
-        assert_eq!(read(&item).await?, Sidecar::default());
+        assert_eq!(read(&item)?, Sidecar::default());
         Ok(())
     }
 
     #[tokio::test]
     async fn a_new_sidecar_has_the_layout_that_xnu_creates() -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        set_finder_info(&item, text_info()).await?;
+        set_finder_info(&item, text_info())?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(file.len(), 4096);
         assert_eq!(&file[8..24], b"Mac OS X        ");
@@ -1718,7 +1683,7 @@ mod tests {
         assert_eq!(&file[3810 + 16..3810 + 16 + 47], EMPTY_FORK_TAG);
         assert_eq!(&file[4094..], &[0xFF, 0xFF]);
 
-        let sidecar = read(&item).await?;
+        let sidecar = read(&item)?;
         assert_eq!(sidecar.finder_info(), text_info());
         assert_eq!(sidecar.resource_fork_len(), 0);
         assert_eq!(sidecar.comment, None);
@@ -1728,27 +1693,27 @@ mod tests {
     #[tokio::test]
     async fn a_comment_is_an_attribute_with_a_property_list() -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        set_comment(&item, "a note").await?;
+        set_comment(&item, "a note")?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(
             xnu_attrs(&file)?,
             [(COMMENT_NAME.to_owned(), bplist::encode_string("a note"))]
         );
-        assert_eq!(read(&item).await?.comment.as_deref(), Some("a note"));
+        assert_eq!(read(&item)?.comment.as_deref(), Some("a note"));
         Ok(())
     }
 
     #[tokio::test]
     async fn removing_the_last_attribute_removes_the_sidecar() -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        set_comment(&item, "a note").await?;
-        set_finder_info(&item, text_info()).await?;
-        set_comment(&item, "").await?;
+        set_comment(&item, "a note")?;
+        set_finder_info(&item, text_info())?;
+        set_comment(&item, "")?;
         assert!(path_of(&item).exists());
-        assert_eq!(read(&item).await?.comment, None);
-        set_finder_info(&item, FinderInfo::default()).await?;
+        assert_eq!(read(&item)?.comment, None);
+        set_finder_info(&item, FinderInfo::default())?;
         assert!(!path_of(&item).exists());
-        set_comment(&item, "").await?;
+        set_comment(&item, "")?;
         Ok(())
     }
 
@@ -1757,7 +1722,6 @@ mod tests {
         let (_dir, item) = item()?;
         std::fs::write(path_of(&item), new_sidecar(0))?;
         let error = remove_attr(&item, AttrName::Other(COMMENT_NAME))
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -1774,7 +1738,7 @@ mod tests {
             file_type: *b"APPL",
             ..text_info()
         };
-        set_finder_info(&item, info).await?;
+        set_finder_info(&item, info)?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(&file[50..60], b"APPLttxt\x01\x00");
         let mut expected = macos_sidecar(attrs, b"rsrc-bytes");
@@ -1788,7 +1752,7 @@ mod tests {
         let (_dir, item) = item()?;
         let attrs: &[(&str, &[u8])] = &[("com.apple.quarantine", b"q-data"), ("user.a", b"hello")];
         std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
-        set_comment(&item, "a note").await?;
+        set_comment(&item, "a note")?;
         let file = std::fs::read(path_of(&item))?;
         let list = bplist::encode_string("a note");
         assert_eq!(
@@ -1821,7 +1785,7 @@ mod tests {
             ("user.a", b"hello"),
         ];
         std::fs::write(path_of(&item), macos_sidecar(attrs, b""))?;
-        set_comment(&item, "two").await?;
+        set_comment(&item, "two")?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(
             xnu_attrs(&file)?[0],
@@ -1839,7 +1803,7 @@ mod tests {
             ("user.a", b"hello"),
         ];
         std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
-        set_comment(&item, "a longer note").await?;
+        set_comment(&item, "a longer note")?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(
             xnu_attrs(&file)?,
@@ -1865,7 +1829,7 @@ mod tests {
             ("user.a", b"hello"),
         ];
         std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
-        set_comment(&item, "").await?;
+        set_comment(&item, "")?;
         let file = std::fs::read(path_of(&item))?;
         let rest: &[(&str, &[u8])] = &[("com.apple.quarantine", b"q-data"), ("user.a", b"hello")];
         assert_eq!(file, macos_sidecar(rest, b"rsrc-bytes"));
@@ -1883,7 +1847,6 @@ mod tests {
         file[140..144].copy_from_slice(&160u32.to_be_bytes());
         std::fs::write(path_of(&item), &file)?;
         let err = remove_attr(&item, AttrName::Other("user.a"))
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
@@ -1895,15 +1858,14 @@ mod tests {
     async fn a_remove_past_the_header_size_that_would_move_an_offset_below_zero_fails()
     -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        set_attr(&item, "user.a", &vec![1; 70000]).await?;
-        set_attr(&item, "user.b", b"hello").await?;
+        set_attr(&item, "user.a", &vec![1; 70000])?;
+        set_attr(&item, "user.b", b"hello")?;
         let mut file = std::fs::read(path_of(&item))?;
         let data_start = be32(&file, AD_HEADER_END + 12)?;
         file[120..124].copy_from_slice(&(data_start + 5).to_be_bytes());
         file[140..144].copy_from_slice(&data_start.to_be_bytes());
         std::fs::write(path_of(&item), &file)?;
         let err = remove_attr(&item, AttrName::Other("user.a"))
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
@@ -1916,31 +1878,31 @@ mod tests {
         let attrs: &[(&str, &[u8])] = &[("user.a", b"hello")];
         std::fs::write(path_of(&item), macos_sidecar(attrs, b"rsrc-bytes"))?;
         let comment = "x".repeat(9000);
-        set_comment(&item, &comment).await?;
+        set_comment(&item, &comment)?;
         let file = std::fs::read(path_of(&item))?;
         // The entry and value need 5,432 bytes more than are free: 8,192.
         assert_eq!(be32(&file, 42)?, 3810 + 8192);
         assert_eq!(be32(&file, 34)?, 3760 + 8192);
         assert_eq!(xnu_attrs(&file)?.len(), 2);
         assert_eq!(fork_bytes(&file)?, b"rsrc-bytes");
-        assert_eq!(read(&item).await?.comment, Some(comment));
+        assert_eq!(read(&item)?.comment, Some(comment));
         Ok(())
     }
 
     #[tokio::test]
     async fn a_written_resource_fork_takes_the_place_of_the_empty_one() -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        set_comment(&item, "a note").await?;
+        set_comment(&item, "a note")?;
         let fork = vec![7u8; 300];
         write_fork(&item, 0, &fork).await?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(be32(&file, 42)?, 3810);
         assert_eq!(fork_bytes(&file)?, fork.as_slice());
         assert_eq!(fork_of(&item).await?, fork);
-        assert_eq!(read(&item).await?.comment.as_deref(), Some("a note"));
+        assert_eq!(read(&item)?.comment.as_deref(), Some("a note"));
 
         write_fork(&item, 300, b"more").await?;
-        assert_eq!(read(&item).await?.resource_fork_len(), 304);
+        assert_eq!(read(&item)?.resource_fork_len(), 304);
         write_fork(&item, 0, &[9; 290]).await?;
         assert_eq!(fork_of(&item).await?, [9; 290]);
         Ok(())
@@ -1949,12 +1911,12 @@ mod tests {
     #[tokio::test]
     async fn a_resource_fork_keeps_its_length_until_the_writer_closes() -> anyhow::Result<()> {
         let (_dir, item) = item()?;
-        let mut writer = open_resource_write(&item, 0, claim(&item)?).await?;
+        let mut writer = open_resource_write(&item, 0, claim(&item)?)?;
         writer.write_all(&[1; 400]).await?;
         writer.flush().await?;
-        assert_eq!(read(&item).await?.resource_fork_len(), 0);
+        assert_eq!(read(&item)?.resource_fork_len(), 0);
         writer.shutdown().await?;
-        assert_eq!(read(&item).await?.resource_fork_len(), 400);
+        assert_eq!(read(&item)?.resource_fork_len(), 400);
         Ok(())
     }
 
@@ -1979,17 +1941,16 @@ mod tests {
         std::fs::write(path_of(&item), &file)?;
         // The first change sees only the bytes read before the layout grew.
         let error = set_comment(&item, "a note")
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::StorageFull);
-        set_comment(&item, "a note").await?;
+        set_comment(&item, "a note")?;
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(be32(&file, 42)?, 4096);
         assert_eq!(fork_bytes(&file)?, [5; 40]);
         assert_eq!(&file[50..58], b"TEXTttxt");
         assert_eq!(xnu_attrs(&file)?.len(), 1);
-        assert_eq!(read(&item).await?.comment.as_deref(), Some("a note"));
+        assert_eq!(read(&item)?.comment.as_deref(), Some("a note"));
         Ok(())
     }
 
@@ -1998,14 +1959,12 @@ mod tests {
     async fn assert_not_valid(bytes: &[u8]) -> anyhow::Result<()> {
         let (_dir, item) = item()?;
         std::fs::write(path_of(&item), bytes)?;
-        assert_eq!(read(&item).await?, Sidecar::default());
+        assert_eq!(read(&item)?, Sidecar::default());
         let error = set_comment(&item, "a note")
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         let error = set_finder_info(&item, text_info())
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -2108,8 +2067,8 @@ mod tests {
             creator: *b"abcd",
             flags: 0,
         };
-        set_finder_info(&item, info).await?;
-        assert_eq!(read(&item).await?.finder_info(), info);
+        set_finder_info(&item, info)?;
+        assert_eq!(read(&item)?.finder_info(), info);
         let file = std::fs::read(path_of(&item))?;
         assert_eq!(file[62..122], [b'c'; 60]);
         Ok(())
@@ -2135,7 +2094,6 @@ mod tests {
         std::fs::write(path_of(&item), &file)?;
         for at in [0, 4] {
             let error = open_resource_write(&item, at, claim(&item)?)
-                .await
                 .err()
                 .context("the call succeeded")?;
             assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
@@ -2169,7 +2127,6 @@ mod tests {
             .finish();
         std::fs::write(path_of(&item), &file)?;
         let error = set_comment(&item, "a note")
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
@@ -2184,7 +2141,7 @@ mod tests {
         let (_dir, item) = item()?;
         let before = std::fs::metadata(&item)?;
         std::thread::sleep(std::time::Duration::from_millis(20));
-        set_comment(&item, "a note").await?;
+        set_comment(&item, "a note")?;
         let after = std::fs::metadata(&item)?;
         assert_eq!(after.modified()?, before.modified()?);
         assert!((after.ctime(), after.ctime_nsec()) > (before.ctime(), before.ctime_nsec()));
@@ -2197,7 +2154,7 @@ mod tests {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let (_dir, item) = item()?;
         std::fs::set_permissions(&item, std::fs::Permissions::from_mode(0o640))?;
-        set_comment(&item, "a note").await?;
+        set_comment(&item, "a note")?;
         let sidecar = std::fs::metadata(path_of(&item))?;
         let item = std::fs::metadata(&item)?;
         assert_eq!(sidecar.permissions().mode() & 0o777, 0o640);
@@ -2211,7 +2168,6 @@ mod tests {
         std::fs::write(path_of(&item), b"")?;
         std::fs::hard_link(path_of(&item), dir.path().join("other"))?;
         let error = set_comment(&item, "a note")
-            .await
             .err()
             .context("the call succeeded")?;
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
