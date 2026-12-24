@@ -4,6 +4,7 @@
 //! A [`ForkStore`] keeps each item's Finder info, comment, and resource
 //! fork. Listings hide the names that it keeps for itself.
 
+use std::collections::HashSet;
 use std::fs::{DirEntry, File, Metadata};
 use std::io::{self, Seek};
 use std::path::{Component, Path, PathBuf};
@@ -12,7 +13,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use hotline_proto::types::{FileNameWithInfo, HlPath};
 use hotline_server::{
-    BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, ItemTimes,
+    BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, FolderItem, ItemTimes,
     partial_upload_name, type_and_creator_for_name, validate_file_name,
 };
 
@@ -123,12 +124,49 @@ impl DiskFileProvider {
                 Some(Entry {
                     name,
                     path,
+                    is_symlink: entry.file_type().is_ok_and(|kind| kind.is_symlink()),
                     metadata: metadata.ok()?,
                 })
             })
             .collect();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
+    }
+
+    /// The items of [`FileProvider::walk`] for the folder at `root`.
+    fn walk_folder(&self, root: &Path) -> io::Result<Vec<FolderItem>> {
+        let root = std::fs::canonicalize(root)?;
+        let entries_of = |folder: &Path, parents: &[String]| {
+            let entries = self.read_folder(folder).unwrap_or_default();
+            let parents = parents.to_vec();
+            entries.into_iter().rev().map(move |e| (parents.clone(), e))
+        };
+        let mut items = Vec::new();
+        let mut stack: Vec<_> = entries_of(&root, &[]).collect();
+        let mut seen = HashSet::from([root]);
+        while let Some((mut names, entry)) = stack.pop() {
+            let path = if entry.is_symlink {
+                std::fs::canonicalize(&entry.path).unwrap_or(entry.path)
+            } else {
+                entry.path
+            };
+            let is_folder = entry.metadata.is_dir();
+            let can_open = self.is_plain_name(&entry.name);
+            let listed = is_folder || (entry.metadata.is_file() && can_open);
+            if !listed || (can_open && !seen.insert(path.clone())) {
+                continue;
+            }
+            names.push(entry.name);
+            if is_folder && can_open {
+                stack.extend(entries_of(&path, &names));
+            }
+            items.push(FolderItem {
+                path: HlPath::new(names),
+                is_folder,
+                size: if is_folder { 0 } else { entry.metadata.len() },
+            });
+        }
+        Ok(items)
     }
 
     /// Run `work` on a thread that can block on the disk.
@@ -145,6 +183,7 @@ impl DiskFileProvider {
 struct Entry {
     name: String,
     path: PathBuf,
+    is_symlink: bool,
     /// The metadata of the target, or of the link if it has no target.
     metadata: Metadata,
 }
@@ -178,6 +217,7 @@ impl FileProvider for DiskFileProvider {
                     name,
                     path,
                     metadata,
+                    ..
                 } = entry;
                 entries.push(if metadata.is_dir() {
                     FileNameWithInfo {
@@ -202,6 +242,23 @@ impl FileProvider for DiskFileProvider {
             Ok(entries)
         });
         listed.await.ok()
+    }
+
+    async fn walk(
+        &self,
+        _requester: FileRequester<'_>,
+        dir: &HlPath,
+        name: &str,
+    ) -> Option<Vec<FolderItem>> {
+        let path = self.resolve_file(dir, name)?;
+        let walked = self.blocking(move |this| {
+            if std::fs::metadata(&path)?.is_dir() {
+                this.walk_folder(&path)
+            } else {
+                Ok(Vec::new())
+            }
+        });
+        walked.await.ok()
     }
 
     async fn size(&self, _requester: FileRequester<'_>, dir: &HlPath, name: &str) -> Option<u64> {
@@ -893,6 +950,24 @@ mod tests {
             .await?;
         assert!(!dir.path().join("alias").exists());
         assert!(dir.path().join("real").join("keep.txt").exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn walk_skips_a_file_that_a_path_cannot_name() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let top = dir.path().join("Top");
+        std::fs::create_dir_all(top.join(r"b\c"))?;
+        std::fs::write(top.join(r"b\c").join("d.txt"), b"")?;
+        std::fs::write(top.join(r"a\b.txt"), b"")?;
+        let provider = DiskFileProvider::new(dir.path());
+        let items = provider
+            .walk(requester(), &HlPath::default(), "Top")
+            .await
+            .context("no items")?;
+        let paths: Vec<_> = items.iter().map(|item| &item.path).collect();
+        assert_eq!(paths, [&HlPath::new([r"b\c"])]);
         Ok(())
     }
 
