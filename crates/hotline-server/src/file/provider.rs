@@ -114,7 +114,9 @@ pub trait FileProvider: Send + Sync {
         None
     }
 
-    /// Open a file for reading, for a [`myTran_DownloadFile`] (202) download.
+    /// Open a file for reading from the byte offset `at`, for a
+    /// [`myTran_DownloadFile`] (202) download. An offset past the end reads
+    /// nothing.
     ///
     /// [`myTran_DownloadFile`]: hotline_proto::Opcode::DownloadFile
     async fn open_read(
@@ -122,6 +124,7 @@ pub trait FileProvider: Send + Sync {
         requester: FileRequester<'_>,
         dir: &HlPath,
         name: &str,
+        at: u64,
     ) -> io::Result<BoxedReader>;
 
     /// Create a file for writing, for a [`myTran_UploadFile`] (203) upload.

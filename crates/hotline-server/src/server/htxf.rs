@@ -252,13 +252,13 @@ async fn send_file(
     let TransferTarget { dir, name, .. } = target;
     let store = &*target.store;
     let requester = target.requester();
-    let mut reader = store.open_read(requester, dir, name).await?;
     if *raw {
+        let reader = store.open_read(requester, dir, name, 0).await?;
         copy(reader, u64::MAX, stream).await?;
     } else {
         let data = ResumedFork::new(transfer.size, transfer.resume_offset);
         let resource = ResumedFork::new(*resource_size, *resource_offset);
-        skip_bytes(&mut reader, data.offset()).await?;
+        let reader = store.open_read(requester, dir, name, data.offset()).await?;
         let resource_reader = store
             .open_resource_read(requester, dir, name, resource.offset())
             .await?;
@@ -507,14 +507,15 @@ async fn send_folder(
                 };
                 let (dir, name) = split_item_path(&root, &item.path)
                     .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
-                let mut reader = store.open_read(requester, &dir, name).await?;
+                let data = ResumedFork::new(item.size, resume.data.into());
+                let reader = store
+                    .open_read(requester, &dir, name, data.offset())
+                    .await?;
                 let info = state
                     .info_fork(store, requester, &dir, name, encoding)
                     .await;
                 let resource_size = store.resource_fork_size(requester, &dir, name).await;
-                let data = ResumedFork::new(item.size, resume.data.into());
                 let resource = ResumedFork::new(resource_size, resume.resource.into());
-                skip_bytes(&mut reader, data.offset()).await?;
                 let resource_reader = store
                     .open_resource_read(requester, &dir, name, resource.offset())
                     .await?;
@@ -1112,7 +1113,7 @@ mod tests {
         let mut reader = file
             .target
             .store
-            .open_read(requester, &HlPath::default(), "a.txt")
+            .open_read(requester, &HlPath::default(), "a.txt", 0)
             .await?;
         let mut buf = Vec::new();
         tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut buf).await?;
@@ -1661,7 +1662,7 @@ mod tests {
         let requester = FileRequester { login: "alice" };
         let mut reader = shared_files(state, "alice")
             .await?
-            .open_read(requester, &HlPath::new(dir.iter().copied()), name)
+            .open_read(requester, &HlPath::new(dir.iter().copied()), name, 0)
             .await?;
         let mut buf = Vec::new();
         reader.read_to_end(&mut buf).await?;

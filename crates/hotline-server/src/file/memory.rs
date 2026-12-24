@@ -190,11 +190,16 @@ impl FileProvider for InMemoryFileProvider {
         _requester: FileRequester<'_>,
         dir: &HlPath,
         name: &str,
+        at: u64,
     ) -> io::Result<BoxedReader> {
         let root = lock(&self.store.root);
         let d = root.get_dir(&dir.components).ok_or_else(not_found)?;
         match d.entries.get(name) {
-            Some(Node::File(data)) => Ok(Box::new(io::Cursor::new(data.clone()))),
+            Some(Node::File(data)) => {
+                let at = usize::try_from(at).unwrap_or(usize::MAX);
+                let data = data.get(at..).unwrap_or_default().to_vec();
+                Ok(Box::new(io::Cursor::new(data)))
+            }
             Some(Node::Dir(_)) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
             None => Err(not_found()),
         }
@@ -631,7 +636,7 @@ mod tests {
         );
 
         let mut reader = provider
-            .open_read(requester(), &HlPath::default(), "a.txt")
+            .open_read(requester(), &HlPath::default(), "a.txt", 0)
             .await?;
         let mut buf = Vec::new();
         reader.read_to_end(&mut buf).await?;
@@ -817,6 +822,7 @@ mod tests {
                 requester(),
                 &HlPath::default(),
                 &partial_upload_name("b.txt"),
+                0,
             )
             .await?;
         let mut buf = Vec::new();

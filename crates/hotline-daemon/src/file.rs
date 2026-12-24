@@ -14,6 +14,7 @@ use hotline_server::{
     BoxedReader, BoxedWriter, FileProvider, FileRequester, FinderInfo, ItemTimes,
     partial_upload_name, type_and_creator_for_name, validate_file_name,
 };
+use tokio::io::AsyncSeekExt;
 
 use crate::fork_store::{ForkStore, ForkStoreKind};
 
@@ -197,11 +198,15 @@ impl FileProvider for DiskFileProvider {
         _requester: FileRequester<'_>,
         dir: &HlPath,
         name: &str,
+        at: u64,
     ) -> io::Result<BoxedReader> {
         let path = self
             .resolve_file(dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        let file = tokio::fs::File::open(path).await?;
+        let mut file = tokio::fs::File::open(path).await?;
+        if at > 0 {
+            file.seek(io::SeekFrom::Start(at)).await?;
+        }
         Ok(Box::new(file))
     }
 
@@ -583,7 +588,7 @@ mod tests {
         assert!(!provider.exists(requester(), &root, "._a.txt").await);
         assert!(
             provider
-                .open_read(requester(), &root, "._a.txt")
+                .open_read(requester(), &root, "._a.txt", 0)
                 .await
                 .is_err()
         );
@@ -888,7 +893,7 @@ mod tests {
         );
 
         let mut reader = provider
-            .open_read(requester(), &HlPath::default(), "a.txt")
+            .open_read(requester(), &HlPath::default(), "a.txt", 0)
             .await?;
         let mut buf = Vec::new();
         reader.read_to_end(&mut buf).await?;
@@ -1031,6 +1036,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn open_read_starts_at_the_offset() -> anyhow::Result<()> {
+        use tokio::io::AsyncReadExt;
+
+        let dir = tempfile::tempdir()?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hello").await?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        for (at, rest) in [(0, &b"hello"[..]), (3, b"lo"), (5, b""), (9, b"")] {
+            let mut reader = provider
+                .open_read(requester(), &HlPath::default(), "a.txt", at)
+                .await?;
+            let mut buf = Vec::new();
+            reader.read_to_end(&mut buf).await?;
+            assert_eq!(buf, rest);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn open_write_resume_appends_to_an_existing_file() -> anyhow::Result<()> {
         use tokio::io::AsyncWriteExt;
 
@@ -1085,7 +1108,7 @@ mod tests {
             Some(11)
         );
         let mut reader = provider
-            .open_read(requester(), &HlPath::default(), "a.txt.hpf")
+            .open_read(requester(), &HlPath::default(), "a.txt.hpf", 0)
             .await?;
         let mut buf = Vec::new();
         reader.read_to_end(&mut buf).await?;
