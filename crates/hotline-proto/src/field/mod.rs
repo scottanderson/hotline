@@ -12,6 +12,8 @@
 
 use std::borrow::Cow;
 
+use smallvec::SmallVec;
+
 use crate::error::{ProtoError, Result};
 use crate::numbers::decode as decode_number;
 use crate::text_encoding::Encoding;
@@ -34,7 +36,7 @@ pub struct Built<'a>(FieldValue<'a>);
 /// of the connection that read them.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Received {
-    bytes: Vec<u8>,
+    bytes: SmallVec<[u8; 24]>,
     encoding: Encoding,
 }
 
@@ -137,7 +139,7 @@ impl<'a> Field<Built<'a>> {
         Field {
             id: self.id,
             state: Received {
-                bytes: self.state.0.encode(encoding),
+                bytes: SmallVec::from_vec(self.state.0.encode(encoding)),
                 encoding,
             },
         }
@@ -205,7 +207,7 @@ impl Field<Received> {
     ///
     /// [`myField_UserAccess`]: crate::FieldId::UserAccess
     pub fn as_u64(&self) -> Option<u64> {
-        let bytes: [u8; 8] = self.state.bytes.as_slice().try_into().ok()?;
+        let bytes: [u8; 8] = self.as_bytes().try_into().ok()?;
         Some(u64::from_be_bytes(bytes))
     }
 
@@ -259,7 +261,7 @@ impl Field<Received> {
             Self {
                 id: FieldId::from(id),
                 state: Received {
-                    bytes: bytes.to_vec(),
+                    bytes: SmallVec::from_slice(bytes),
                     encoding,
                 },
             },

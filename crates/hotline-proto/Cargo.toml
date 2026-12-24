@@ -16,6 +16,7 @@ thiserror = { workspace = true }
 num_enum = { workspace = true }
 encoding_rs = { workspace = true }
 arc-swap = { workspace = true }
+smallvec = { workspace = true }
 chrono = { workspace = true, optional = true }
 
 [features]
