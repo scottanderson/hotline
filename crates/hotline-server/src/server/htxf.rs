@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::error::Result;
-use crate::file::{FileProvider, FileRequester};
+use crate::file::{BoxedReader, FileProvider, FileRequester};
 use crate::server::counting_stream::CountingStream;
 use crate::server::idle_stream::IdleStream;
 use crate::state::{
@@ -259,9 +259,7 @@ async fn send_file(
         let data = ResumedFork::new(transfer.size, transfer.resume_offset);
         let resource = ResumedFork::new(*resource_size, *resource_offset);
         let reader = store.open_read(requester, dir, name, data.offset()).await?;
-        let resource_reader = store
-            .open_resource_read(requester, dir, name, resource.offset())
-            .await?;
+        let resource_reader = open_resource(store, requester, dir, name, resource).await?;
         send_flat_file(
             stream,
             info,
@@ -271,6 +269,23 @@ async fn send_file(
         .await?;
     }
     drain_stream(stream).await
+}
+
+/// Open the resource fork of `dir`/`name` for a download that sends
+/// `resource` of it. Opens nothing when `resource` is empty.
+async fn open_resource(
+    store: &dyn FileProvider,
+    requester: FileRequester<'_>,
+    dir: &HlPath,
+    name: &str,
+    resource: ResumedFork,
+) -> io::Result<BoxedReader> {
+    if resource.is_empty() {
+        return Ok(Box::new(tokio::io::empty()));
+    }
+    store
+        .open_resource_read(requester, dir, name, resource.offset())
+        .await
 }
 
 /// Write a flattened file object: `info` as its `INFO` fork data, then
@@ -516,9 +531,7 @@ async fn send_folder(
                     .await;
                 let resource_size = store.resource_fork_size(requester, &dir, name).await;
                 let resource = ResumedFork::new(resource_size, resume.resource.into());
-                let resource_reader = store
-                    .open_resource_read(requester, &dir, name, resource.offset())
-                    .await?;
+                let resource_reader = open_resource(store, requester, &dir, name, resource).await?;
                 let header_len =
                     htxf::flat_file_header_len(info.len()).saturating_add(ForkHeader::LEN) as u64;
                 let flat_size = header_len
