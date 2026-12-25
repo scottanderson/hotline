@@ -150,7 +150,7 @@ impl Progress {
         }
         let total = self.total.load(Ordering::Relaxed);
         let bytes = self.bytes.load(Ordering::Relaxed).min(total);
-        (total > 0).then(|| bytes as f64 / total as f64)
+        (total > 0).then_some(bytes as f64 / total as f64)
     }
 }
 
