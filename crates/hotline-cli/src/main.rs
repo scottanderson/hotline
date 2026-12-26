@@ -891,12 +891,14 @@ async fn request(
             {
                 return;
             }
-            view.modal = session.news_name(target).map(|name| Modal::DeleteNews {
-                target,
-                name: name.into(),
-            });
+            let name = session.news_name(target).unwrap_or_default().into();
+            let target = session.news_item(target);
+            view.modal = target.map(|target| Modal::DeleteNews { target, name });
         }
-        Action::DeleteNewsItem(target) => {
+        Action::DeleteNewsItem(item) => {
+            let Some(target) = session.news_target(&item) else {
+                return;
+            };
             let name = session.news_name(target).unwrap_or_default();
             let label = match target {
                 NewsTarget::Folder(index) => {

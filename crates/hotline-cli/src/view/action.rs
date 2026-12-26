@@ -2,7 +2,7 @@ use hotline_client::{Ban, ClientUserInfo, UserAccount};
 
 use crate::config::Bookmark;
 use crate::file_edit::FileEdit;
-use crate::session::{NewsFolder, NewsTarget};
+use crate::session::{NewsFolder, NewsItem, NewsTarget};
 use crate::tasks::TaskId;
 use crate::transfer::{Conflict, Start};
 
@@ -156,7 +156,7 @@ pub enum Action {
     },
     /// Ask before this threaded news folder or article is deleted.
     AskDeleteNews(NewsTarget),
-    DeleteNewsItem(NewsTarget),
+    DeleteNewsItem(NewsItem),
     /// Create a bundle or category in the selected bundle.
     NewNewsItem {
         name: String,

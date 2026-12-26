@@ -961,7 +961,7 @@ impl View {
                 return Action::DeleteFile(std::mem::take(name));
             }
             (Modal::DeleteNews { target, .. }, Intent::Delete) => {
-                return Action::DeleteNewsItem(*target);
+                return Action::DeleteNewsItem(target.clone());
             }
             (Modal::DeleteAccount { login }, Intent::Delete) => {
                 return Action::DeleteAccount(std::mem::take(login));
@@ -1753,11 +1753,11 @@ fn join_key(keys: &mut String, next: &str) {
 mod tests {
     use anyhow::Context;
     use hotline_client::{ClientUserInfo, Password, UserAccount};
-    use hotline_proto::types::{HlDate, UserChangeOptions, UserFlags};
+    use hotline_proto::types::{HlDate, HlPath, UserChangeOptions, UserFlags};
 
     use super::*;
     use crate::config::{Bookmark, Config};
-    use crate::session::{ArticleText, ChatInvite, Disconnect};
+    use crate::session::{ArticleText, ChatInvite, Disconnect, NewsItem};
     use crate::transfer::Conflict;
     use crate::ui::Side;
 
@@ -3737,13 +3737,14 @@ mod tests {
             }
         );
 
+        let item = NewsItem::Folder(HlPath::new(["Gen"]));
         view.modal = Some(Modal::DeleteNews {
-            target: NewsTarget::Article(3),
+            target: item.clone(),
             name: "Gen".into(),
         });
         assert_eq!(
             view.handle_key(key(KeyCode::Char('y')), &users(), &files()),
-            Action::DeleteNewsItem(NewsTarget::Article(3))
+            Action::DeleteNewsItem(item)
         );
     }
 

@@ -136,6 +136,14 @@ pub enum NewsTarget {
     Article(usize),
 }
 
+/// A folder, or an article of a category. It stays the same when its row
+/// changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewsItem {
+    Folder(HlPath),
+    Article { category: HlPath, id: u32 },
+}
+
 /// `articles` as a tree: each reply after the last descendant of its parent.
 fn threaded(articles: Vec<NewsArticleSummary>) -> Vec<NewsThread> {
     let mut rows: Vec<NewsThread> = Vec::with_capacity(articles.len());
@@ -423,6 +431,31 @@ impl ClientSession {
             NewsTarget::Article(index) => {
                 let thread = self.news_threads.get(index)?;
                 Some(&thread.summary.title)
+            }
+        }
+    }
+
+    /// The folder or the article at `target`.
+    pub fn news_item(&self, target: NewsTarget) -> Option<NewsItem> {
+        match target {
+            NewsTarget::Folder(index) => self.news_folder_path(index).map(NewsItem::Folder),
+            NewsTarget::Article(index) => {
+                let category = self.news_category.clone()?;
+                let id = self.news_threads.get(index)?.summary.id;
+                Some(NewsItem::Article { category, id })
+            }
+        }
+    }
+
+    /// The row of `item`, if a list shows it.
+    pub fn news_target(&self, item: &NewsItem) -> Option<NewsTarget> {
+        match item {
+            NewsItem::Folder(path) => self.news_folder_row(path).map(NewsTarget::Folder),
+            NewsItem::Article { category, id } => {
+                let mut threads = self.news_threads.iter();
+                let index = threads.position(|thread| thread.summary.id == *id)?;
+                let is_open = self.news_category.as_ref() == Some(category);
+                is_open.then_some(NewsTarget::Article(index))
             }
         }
     }
@@ -792,6 +825,35 @@ mod tests {
             .run(&mut session)
             .await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn news_target_finds_an_item_after_its_row_changes() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
+        let mut session = ClientSession::new("me", 0, client.encoding());
+        session
+            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .run(&mut session)
+            .await;
+        session.news_category = Some(HlPath::new(["General"]));
+        session.news_threads = threaded(vec![summary(1, 0), summary(2, 0)]);
+        let article = NewsTarget::Article(1);
+        let article = session.news_item(article).context("no article")?;
+        let folder = NewsTarget::Folder(0);
+        let folder = session.news_item(folder).context("no folder")?;
+
+        session.news_threads.remove(0);
+        let folders = session.news_folders.as_mut().context("no folders")?;
+        let mut other = folders[0].clone();
+        other.path = HlPath::new(["Another"]);
+        folders.insert(0, other);
+        assert_eq!(session.news_target(&article), Some(NewsTarget::Article(0)));
+        assert_eq!(session.news_target(&folder), Some(NewsTarget::Folder(1)));
+
+        session.news_category = Some(HlPath::new(["Another"]));
+        assert_eq!(session.news_target(&article), None);
         Ok(())
     }
 

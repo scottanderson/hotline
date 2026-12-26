@@ -4,7 +4,7 @@ use hotline_proto::consts::Access;
 use super::{AccountForm, ConnectForm, OptionsForm, Palette, TextBox};
 use crate::config::Config;
 use crate::file_edit::FileEdit;
-use crate::session::{ArticleText, ChatInvite, Disconnect, NewsFolder, NewsTarget};
+use crate::session::{ArticleText, ChatInvite, Disconnect, NewsFolder, NewsItem};
 use crate::transfer::Conflict;
 
 /// A box drawn over the main screen that takes every key until it closes.
@@ -87,7 +87,7 @@ pub enum Modal {
     NewsName { kind: NewsFolder, input: TextBox },
     /// A check before the threaded news folder or article `target` is
     /// deleted.
-    DeleteNews { target: NewsTarget, name: Box<str> },
+    DeleteNews { target: NewsItem, name: Box<str> },
     /// An account to create or change.
     Account(AccountForm),
     /// The login of an account to read.

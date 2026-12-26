@@ -30,7 +30,9 @@ pub use keep_alive::KEEP_ALIVE;
 pub use mode::Mode;
 pub use request::{Next, Pending, failure};
 use running::RunningTransfer;
-pub use threaded_news::{ArticleText, NewsFolder, NewsFolderNode, NewsTarget, NewsThread};
+pub use threaded_news::{
+    ArticleText, NewsFolder, NewsFolderNode, NewsItem, NewsTarget, NewsThread,
+};
 pub use transfers::{TransferLine, without_lnk};
 
 use crate::line::{Line, LineKind, Scrollback};

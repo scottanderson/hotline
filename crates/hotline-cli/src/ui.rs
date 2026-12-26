@@ -1259,11 +1259,12 @@ fn draw_list_modal<'a>(
 mod tests {
     use hotline_client::JoinedChat;
     use hotline_proto::text_encoding::EncodingHandle;
+    use hotline_proto::types::HlPath;
 
     use super::*;
     use crate::config::{Bookmark, Config};
     use crate::line::Scrollback;
-    use crate::session::{ChatRoom, Disconnect, NewsTarget};
+    use crate::session::{ChatRoom, Disconnect, NewsItem};
     use crate::tasks::{Stop, TaskId, TaskRow};
 
     #[test]
@@ -1569,7 +1570,7 @@ mod tests {
     #[test]
     fn draw_modal_shows_the_title_and_the_text() -> anyhow::Result<()> {
         let modal = Modal::DeleteNews {
-            target: NewsTarget::Folder(0),
+            target: NewsItem::Folder(HlPath::new(["Old news"])),
             name: "Old news".into(),
         };
         let text = draw_to_text(&modal)?;
