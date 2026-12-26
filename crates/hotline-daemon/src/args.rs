@@ -151,7 +151,7 @@ pub struct Args {
 }
 
 /// The most bytes of agreement text that a client gets.
-const MAX_AGREEMENT: usize = 64 * 1024;
+const MAX_AGREEMENT: usize = u16::MAX as usize;
 
 impl Args {
     /// The agreement text with CR line endings, cut to 64K in `encoding`.
@@ -175,6 +175,8 @@ impl Args {
 
 #[cfg(test)]
 mod tests {
+    use hotline_proto::{Field, FieldId, TryEncode};
+
     use super::*;
 
     fn args(agreement: &str) -> Args {
@@ -184,6 +186,14 @@ mod tests {
     #[test]
     fn agreement_changes_each_line_ending_to_cr() {
         assert_eq!(&*args("a\r\nb\nc\rd").agreement(), "a\rb\rc\rd");
+    }
+
+    #[test]
+    fn agreement_fits_in_a_field() -> anyhow::Result<()> {
+        let args = args(&"x".repeat(MAX_AGREEMENT + 1));
+        let field = Field::string(FieldId::Data, args.agreement().into_string());
+        field.try_encode(args.encoding)?;
+        Ok(())
     }
 
     #[test]
