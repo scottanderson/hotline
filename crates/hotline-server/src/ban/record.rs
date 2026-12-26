@@ -35,6 +35,7 @@ impl BanRecord {
 mod until_rfc3339 {
     use std::time::SystemTime;
 
+    use chrono::{DateTime, SecondsFormat, Utc};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[expect(clippy::ref_option, reason = "serde passes the field by reference")]
@@ -43,7 +44,7 @@ mod until_rfc3339 {
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         until
-            .map(|t| humantime::format_rfc3339_seconds(t).to_string())
+            .map(|t| DateTime::<Utc>::from(t).to_rfc3339_opts(SecondsFormat::Secs, true))
             .serialize(serializer)
     }
 
@@ -51,8 +52,9 @@ mod until_rfc3339 {
         deserializer: D,
     ) -> Result<Option<SystemTime>, D::Error> {
         Option::<String>::deserialize(deserializer)?
-            .map(|s| humantime::parse_rfc3339(&s).map_err(serde::de::Error::custom))
+            .map(|s| DateTime::parse_from_rfc3339(&s).map(SystemTime::from))
             .transpose()
+            .map_err(serde::de::Error::custom)
     }
 }
 
