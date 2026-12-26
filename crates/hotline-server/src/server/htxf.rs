@@ -522,7 +522,11 @@ async fn send_folder(
                 };
                 let (dir, name) = split_item_path(&root, &item.path)
                     .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
-                let data = ResumedFork::new(item.size, resume.data.into());
+                let size = store
+                    .size(requester, &dir, name)
+                    .await
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+                let data = ResumedFork::new(size, resume.data.into());
                 let reader = store
                     .open_read(requester, &dir, name, data.offset())
                     .await?;
@@ -1705,6 +1709,33 @@ mod tests {
         let mut rest = Vec::new();
         client.read_to_end(&mut rest).await?;
         assert!(rest.is_empty());
+        server.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn folder_download_sends_a_file_that_changed_since_the_request() -> anyhow::Result<()> {
+        let files = InMemoryFileProvider::default();
+        files.seed(&HlPath::new(["Top"]), "a.txt", *b"hello")?;
+        files.seed(&HlPath::new(["Top"]), "b.txt", *b"hi")?;
+        let state = state_with_files(files);
+        let item = |name| crate::file::FolderItem {
+            path: HlPath::new([name]),
+            is_folder: false,
+            size: 4,
+        };
+        let items = vec![item("a.txt"), item("b.txt")];
+        let folder = folder_transfer(&state, "Top", items, 2).await?;
+        let (mut client, server) =
+            start_folder_transfer(&state, folder, TransferDirection::Get).await?;
+
+        for data in [&b"hello"[..], b"hi"] {
+            send_action(&mut client, FolderAction::NextFile).await?;
+            read_item_header(&mut client).await?;
+            send_action(&mut client, FolderAction::SendFile).await?;
+            assert_eq!(read_sized_flat_file(&mut client).await?, data);
+        }
+        drop(client);
         server.await??;
         Ok(())
     }
