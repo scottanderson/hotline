@@ -281,7 +281,7 @@ impl FileProvider for DiskFileProvider {
         let Some(path) = self.resolve_file(dir, name) else {
             return false;
         };
-        tokio::fs::metadata(&path).await.is_ok()
+        tokio::fs::symlink_metadata(&path).await.is_ok()
     }
 
     async fn resolved_path(
@@ -591,7 +591,7 @@ impl FileProvider for DiskFileProvider {
             .resolve_file(dir, new_name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         self.blocking(move |this| {
-            if std::fs::metadata(&new_path).is_ok() {
+            if std::fs::symlink_metadata(&new_path).is_ok() {
                 Err(io::ErrorKind::AlreadyExists)?;
             }
             this.fork_store.rename(&old_path, &new_path)
@@ -613,7 +613,7 @@ impl FileProvider for DiskFileProvider {
             .resolve_file(to_dir, name)
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         self.blocking(move |this| {
-            if std::fs::metadata(&new_path).is_ok() {
+            if std::fs::symlink_metadata(&new_path).is_ok() {
                 Err(io::ErrorKind::AlreadyExists)?;
             }
             this.fork_store.rename(&old_path, &new_path)
@@ -1017,6 +1017,27 @@ mod tests {
         let root = HlPath::default();
         let info = provider.info(requester(), &root, "Alias").await;
         assert!(info.is_some_and(|info| !info.is_folder()));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rename_and_move_keep_an_alias_with_no_target() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let link = dir.path().join("Alias");
+        std::os::unix::fs::symlink("missing", &link)?;
+        tokio::fs::write(dir.path().join("a.txt"), b"hi").await?;
+        tokio::fs::create_dir(dir.path().join("Sub")).await?;
+        tokio::fs::write(dir.path().join("Sub/Alias"), b"hi").await?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        let root = HlPath::default();
+        let sub = HlPath::new(["Sub"]);
+        assert!(provider.exists(requester(), &root, "Alias").await);
+        let renamed = provider.rename(requester(), &root, "a.txt", "Alias").await;
+        assert!(renamed.is_err());
+        let moved = provider.r#move(requester(), &sub, "Alias", &root).await;
+        assert!(moved.is_err());
+        assert!(link.is_symlink());
         Ok(())
     }
 
