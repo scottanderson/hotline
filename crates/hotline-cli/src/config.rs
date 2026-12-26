@@ -238,7 +238,7 @@ fn path(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<Pat
 /// Read the settings at `path`, or the defaults if `path` does not exist.
 fn read(path: &Path) -> anyhow::Result<Config> {
     match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text).with_context(|| path.display().to_string()),
+        Ok(text) => toml_edit::de::from_str(&text).with_context(|| path.display().to_string()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(e).with_context(|| path.display().to_string()),
     }
@@ -247,7 +247,7 @@ fn read(path: &Path) -> anyhow::Result<Config> {
 /// Write `config` to `path`. Each setting that stays the same keeps its
 /// text and its comments. On Unix, only the owner can read the file.
 fn write(path: &Path, config: &Config) -> anyhow::Result<()> {
-    let new = toml::to_string(config)?;
+    let new = toml_edit::ser::to_string_pretty(config)?;
     let text = match std::fs::read_to_string(path) {
         Ok(old) => edit::update(&old, &new).unwrap_or(new),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => new,
