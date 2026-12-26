@@ -318,13 +318,6 @@ impl ClientSession {
         let Some(summary) = self.news_threads.get(index).map(|t| t.summary.clone()) else {
             return Pending::ready(());
         };
-        if self
-            .news_preview
-            .as_ref()
-            .is_some_and(|a| a.id == summary.id)
-        {
-            return Pending::ready(());
-        }
         let category = self.news_category.clone();
         self.read_article(client, &summary)
             .map(move |session, article| {
@@ -722,6 +715,38 @@ mod tests {
             .await;
         assert_eq!(names(&session), Vec::<String>::new());
         assert_eq!(session.news_category, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn preview_article_shows_the_last_article_that_the_user_selected() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
+        let mut session = ClientSession::new("me", 0, client.encoding());
+        session
+            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .run(&mut session)
+            .await;
+        session
+            .highlight_news_folder(&client, 0)
+            .run(&mut session)
+            .await;
+        for title in ["One", "Two"] {
+            session
+                .post_article(&client, 0, title, "text")
+                .run(&mut session)
+                .await;
+        }
+        session.preview_article(&client, 0).run(&mut session).await;
+
+        // The user goes to the second article and back before a reply comes.
+        let second = session.preview_article(&client, 1);
+        let first = session.preview_article(&client, 0);
+        second.run(&mut session).await;
+        first.run(&mut session).await;
+
+        let article = session.news_preview.context("no preview")?;
+        assert_eq!(&*article.title, "One");
         Ok(())
     }
 
