@@ -896,27 +896,30 @@ impl Session {
             });
     }
 
-    /// Register this session's current name/icon and broadcast a
-    /// `UserChange` request. `exclude_self` skips echoing it to the sender.
+    /// Register this session's current name/icon, if it has joined, and
+    /// broadcast a `UserChange` request. `exclude_self` skips echoing it to
+    /// the sender.
     async fn announce_user_change(&self, icon: u16, state: &SharedState, exclude_self: bool) {
-        state
-            .insert_user(UserEntry {
-                user_id: self.user_id,
-                login: self.login.clone(),
-                account_name: self.account_name.clone(),
-                name: self.name.clone(),
-                icon,
-                client_version: self.client_version,
-                access: self.access,
-                access_extra: self.access_extra,
-                remote_addr: self.remote_addr,
-                connected_at: self.connected_at,
-                last_active: Instant::now(),
-                refuses_pm: self.refuses_pm,
-                refuses_chat: self.refuses_chat,
-                automatic_response: self.automatic_response.clone(),
-            })
-            .await;
+        if matches!(self.state, SessionState::Joined) {
+            state
+                .insert_user(UserEntry {
+                    user_id: self.user_id,
+                    login: self.login.clone(),
+                    account_name: self.account_name.clone(),
+                    name: self.name.clone(),
+                    icon,
+                    client_version: self.client_version,
+                    access: self.access,
+                    access_extra: self.access_extra,
+                    remote_addr: self.remote_addr,
+                    connected_at: self.connected_at,
+                    last_active: Instant::now(),
+                    refuses_pm: self.refuses_pm,
+                    refuses_chat: self.refuses_chat,
+                    automatic_response: self.automatic_response.clone(),
+                })
+                .await;
+        }
 
         let notify = Transaction::request(
             Opcode::NotifyChangeUser,
@@ -1684,6 +1687,25 @@ mod tests {
             session.apply_access_update(update, &state).await;
             assert_eq!(&*session.name, "");
         }
+    }
+
+    #[tokio::test]
+    async fn apply_access_update_before_the_agreement_lists_no_user() {
+        let state = Arc::<SharedState>::default();
+        let mut session = test_session("Bob", Access::empty());
+        session.login = "bob".into();
+        session.state = SessionState::Agreement;
+        let update = AccessUpdate {
+            login: "bob".into(),
+            renamed_to: None,
+            access: Access::SEND_CHAT,
+            name: Some("Bob".into()),
+        };
+
+        session.apply_access_update(update, &state).await;
+
+        assert_eq!(session.access, Access::SEND_CHAT);
+        assert!(!state.has_user(session.user_id).await);
     }
 
     #[tokio::test]
