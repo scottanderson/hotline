@@ -619,6 +619,7 @@ impl FileProvider for DiskFileProvider {
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         #[cfg(unix)]
         {
+            let target_path = std::path::absolute(target_path)?;
             tokio::fs::symlink(target_path, link_path).await
         }
         #[cfg(not(unix))]
@@ -1004,6 +1005,24 @@ mod tests {
             .context("no items")?;
         let paths: Vec<_> = items.iter().map(|item| &item.path).collect();
         assert_eq!(paths, [&HlPath::new([r"b\c"])]);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlink_in_a_relative_root_finds_its_target() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir_in(".")?;
+        let root = dir.path().strip_prefix(std::env::current_dir()?)?;
+        tokio::fs::write(root.join("a.txt"), b"hi").await?;
+        tokio::fs::create_dir(root.join("sub")).await?;
+        let provider = DiskFileProvider::open(root).await?;
+
+        let sub = HlPath::new(["sub"]);
+        provider
+            .symlink(requester(), &HlPath::default(), "a.txt", &sub, "alias")
+            .await?;
+
+        assert_eq!(tokio::fs::read(root.join("sub/alias")).await?, b"hi");
         Ok(())
     }
 
