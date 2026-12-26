@@ -55,8 +55,8 @@ use crate::state::{
 };
 use crate::user_list::UserListProvider;
 
-/// How long an active download or an upload may wait for its `HTXF`
-/// connection.
+/// How long an active download, a banner download, or an upload may wait
+/// for its `HTXF` connection.
 const TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(500);
 
 /// The bytes an upload must leave free on the disk.
@@ -1361,6 +1361,7 @@ impl SharedState {
                 user_id,
             })
             .await;
+        self.spawn_download_idle_timeout(reference);
         (size, reference)
     }
 
@@ -2788,6 +2789,19 @@ mod tests {
 
         assert!(state.take_transfer(reference).await.is_none());
         Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_banner_transfer_whose_htxf_connection_never_arrives_expires() {
+        let state = Arc::<SharedState>::default();
+        let ip = IpAddr::from([127, 0, 0, 1]);
+        let (_, reference) = state.start_banner_transfer(ip, 1).await;
+
+        tokio::task::yield_now().await;
+        tokio::time::advance(TRANSFER_IDLE_TIMEOUT + Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+
+        assert!(state.take_transfer(reference).await.is_none());
     }
 
     #[tokio::test(start_paused = true)]
