@@ -429,7 +429,8 @@ impl FileProvider for DiskFileProvider {
     ) -> Option<FileNameWithInfo> {
         let path = self.resolve_file(dir, name)?;
         let read = self.blocking(move |this| {
-            let metadata = std::fs::metadata(&path)?;
+            let metadata =
+                std::fs::metadata(&path).or_else(|_| std::fs::symlink_metadata(&path))?;
             let sidecar = (!metadata.is_dir()).then(|| this.fork_store.read(&path));
             Ok((metadata, sidecar.unwrap_or_default()))
         });
@@ -1004,6 +1005,18 @@ mod tests {
             .await?;
         assert!(!dir.path().join("alias").exists());
         assert!(dir.path().join("real").join("keep.txt").exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn info_finds_an_alias_with_no_target() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::os::unix::fs::symlink("missing", dir.path().join("Alias"))?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        let root = HlPath::default();
+        let info = provider.info(requester(), &root, "Alias").await;
+        assert!(info.is_some_and(|info| !info.is_folder()));
         Ok(())
     }
 
