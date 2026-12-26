@@ -245,6 +245,10 @@ impl SharedState {
     pub async fn remove_user(self: &Arc<Self>, user_id: u16) {
         self.user_list().remove(user_id).await;
         self.leave_chat_room(0, user_id).await;
+        self.transfers
+            .write()
+            .await
+            .retain(|_, transfer| transfer.user_id != user_id);
         self.release_downloads_for_user(user_id).await;
     }
 
@@ -2851,6 +2855,19 @@ mod tests {
                 .context("second download should have been promoted once the idle slot freed")?;
         assert!(promoted);
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn remove_user_drops_its_transfers() {
+        let state = Arc::<SharedState>::default();
+        let ip = IpAddr::from([127, 0, 0, 1]);
+        let (_, gone) = state.start_banner_transfer(ip, 1).await;
+        let (_, other) = state.start_banner_transfer(ip, 2).await;
+
+        state.remove_user(1).await;
+
+        assert!(state.take_transfer(gone).await.is_none());
+        assert!(state.take_transfer(other).await.is_some());
     }
 
     #[tokio::test]
