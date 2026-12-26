@@ -1,5 +1,6 @@
 //! File and folder downloads and uploads.
 
+use std::fs::TryLockError;
 use std::io::{ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -511,22 +512,31 @@ fn partial_path(local: &Path) -> PathBuf {
 }
 
 /// Open the working copy `partial` for a download. [`Start::Resume`] adds to
-/// it and also returns its size; [`Start::Ask`] creates it.
+/// it and also returns its size; [`Start::Ask`] creates it. It fails while
+/// another download writes the copy.
 async fn open_partial(partial: &Path, start: Start) -> std::io::Result<(File, u32)> {
     let mut options = OpenOptions::new();
     match start {
-        Start::Resume => options.append(true),
+        Start::Resume => options.read(true).append(true),
         Start::Ask => options.write(true).create_new(true),
-        Start::Replace => options.write(true).create(true).truncate(true),
+        Start::Replace => options.write(true).create(true).truncate(false),
     };
-    let file = options.open(partial).await?;
+    let file = options.open(partial).await?.into_std().await;
+    if let Err(TryLockError::WouldBlock) = file.try_lock() {
+        Err(ErrorKind::ResourceBusy)?;
+    }
+    let file = File::from_std(file);
     let offset = match start {
         Start::Resume => {
             let metadata = file.metadata().await?;
             u32::try_from(metadata.len())
                 .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, "the file is too large"))?
         }
-        Start::Ask | Start::Replace => 0,
+        Start::Replace => {
+            file.set_len(0).await?;
+            0
+        }
+        Start::Ask => 0,
     };
     Ok((file, offset))
 }
@@ -745,6 +755,23 @@ mod tests {
         assert_eq!(line.kind, LineKind::System, "{}", line.text);
         assert_eq!(std::fs::read(dir.path().join("a.txt"))?, b"hello world");
         assert!(!dir.path().join("a.txt.hpf").exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn open_partial_refuses_a_working_copy_in_use() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let partial = dir.path().join("a.txt.hpf");
+        std::fs::write(&partial, b"hello ")?;
+        let (_running, offset) = open_partial(&partial, Start::Resume).await?;
+        assert_eq!(offset, 6);
+
+        for start in [Start::Resume, Start::Replace] {
+            let again = open_partial(&partial, start).await;
+            let error = again.err().context("the second open did not fail")?;
+            assert_eq!(error.kind(), ErrorKind::ResourceBusy);
+        }
+        assert_eq!(std::fs::read(&partial)?, b"hello ");
         Ok(())
     }
 
