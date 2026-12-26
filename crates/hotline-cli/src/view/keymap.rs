@@ -3,10 +3,10 @@
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 
 use hotline_proto::consts::Access;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::is_modified_char;
 use super::modal::ModalKind;
@@ -479,11 +479,11 @@ impl KeyChord {
 pub struct Keymap {
     bindings: Vec<(Scope, KeyChord, Intent)>,
     /// The label of each chord.
-    labels: FxHashMap<KeyChord, Cow<'static, str>>,
+    labels: HashMap<KeyChord, Cow<'static, str>>,
     /// The chords of each intent in each scope, in the order of `bindings`.
-    chords: FxHashMap<(Scope, Intent), Vec<KeyChord>>,
+    chords: HashMap<(Scope, Intent), Vec<KeyChord>>,
     /// Each chord that each scope binds.
-    bound: FxHashSet<(Scope, KeyChord)>,
+    bound: HashSet<(Scope, KeyChord)>,
 }
 
 impl Default for Keymap {
@@ -871,7 +871,7 @@ impl Keymap {
             .iter()
             .map(|&(_, chord, _)| (chord, chord.label()))
             .collect();
-        let mut chords: FxHashMap<_, Vec<_>> = FxHashMap::default();
+        let mut chords: HashMap<_, Vec<_>> = HashMap::default();
         for &(scope, chord, intent) in &bindings {
             chords.entry((scope, intent)).or_default().push(chord);
         }
@@ -1097,7 +1097,7 @@ mod tests {
             .filter(|intent| !Intent::ALL.contains(intent))
             .collect();
         assert!(missing.is_empty(), "not in Intent::ALL: {missing:?}");
-        let unique: FxHashSet<_> = Intent::ALL.iter().collect();
+        let unique: HashSet<_> = Intent::ALL.iter().collect();
         assert_eq!(unique.len(), Intent::ALL.len());
     }
 
