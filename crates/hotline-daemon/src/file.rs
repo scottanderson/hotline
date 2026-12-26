@@ -5,7 +5,7 @@
 //! fork. Listings hide the names that it keeps for itself.
 
 use std::collections::HashSet;
-use std::fs::{DirEntry, File, Metadata};
+use std::fs::{DirEntry, File, Metadata, TryLockError};
 use std::io::{self, Seek};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -198,6 +198,16 @@ fn file_type_and_creator(stored: FinderInfo, name: &str) -> ([u8; 4], [u8; 4]) {
     }
 }
 
+/// Lock the unfinished upload `file` until it closes. `ResourceBusy` if
+/// another upload has it open.
+fn lock_upload(file: &File) -> io::Result<()> {
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => Err(io::ErrorKind::ResourceBusy)?,
+        // A file system can have no locks.
+        _ => Ok(()),
+    }
+}
+
 #[async_trait]
 impl FileProvider for DiskFileProvider {
     fn stored_name(&self, name: &str) -> Result<String, &'static str> {
@@ -315,7 +325,13 @@ impl FileProvider for DiskFileProvider {
             .resolve_file(dir, &partial_upload_name(name))
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         let created = self.blocking(move |this| {
-            let file = File::create(&path)?;
+            let file = File::options()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&path)?;
+            lock_upload(&file)?;
+            file.set_len(0)?;
             this.fork_store.clear(&path)?;
             Ok(tokio::fs::File::from_std(file))
         });
@@ -335,6 +351,7 @@ impl FileProvider for DiskFileProvider {
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         let opened = self.blocking(move |_| {
             let mut file = File::options().write(true).open(path)?;
+            lock_upload(&file)?;
             let current_len = file.metadata()?.len();
             file.set_len(at)?;
             file.seek(io::SeekFrom::Start(at))?;
@@ -1233,6 +1250,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn create_write_refuses_an_upload_in_progress() -> anyhow::Result<()> {
+        use tokio::io::AsyncWriteExt;
+
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        let root = HlPath::default();
+        let mut writer = provider.create_write(requester(), &root, "a.txt").await?;
+        writer.write_all(b"hello").await?;
+        writer.flush().await?;
+
+        let second = provider.create_write(requester(), &root, "a.txt").await;
+        assert!(second.is_err());
+        let resumed = provider
+            .open_write_resume(requester(), &root, "a.txt", 2)
+            .await;
+        assert!(resumed.is_err());
+        let partial = dir.path().join(partial_upload_name("a.txt"));
+        assert_eq!(tokio::fs::read(&partial).await?, b"hello");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn open_read_starts_at_the_offset() -> anyhow::Result<()> {
         use tokio::io::AsyncReadExt;
 
@@ -1262,6 +1301,7 @@ mod tests {
             .await?;
         writer.write_all(b"hello ").await?;
         writer.shutdown().await?;
+        drop(writer);
 
         let mut resumed = provider
             .open_write_resume(requester(), &HlPath::default(), "a.txt", 6)
@@ -1291,6 +1331,7 @@ mod tests {
             .await?;
         writer.write_all(b"hello world").await?;
         writer.shutdown().await?;
+        drop(writer);
 
         let mut resumed = provider
             .open_write_resume(requester(), &HlPath::default(), "a.txt", 6)
