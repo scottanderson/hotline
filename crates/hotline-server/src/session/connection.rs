@@ -323,7 +323,7 @@ impl Session {
         mut idle_sleep: Pin<&mut Sleep>,
         mut login_sleep: Pin<&mut Sleep>,
         writer: &mut SessionWriter,
-        rx: &Inbox,
+        rx: &mut Inbox,
         state: &Arc<SharedState>,
         config: &ServerConfig,
     ) -> Result<ControlFlow<SessionEnd>> {
@@ -341,6 +341,13 @@ impl Session {
         login_sleep
             .as_mut()
             .reset(deadline(now, config.login_timeout));
+        // The request gets the access that the server has now.
+        while let Some(update) = rx.try_recv_update() {
+            let flow = self.handle_message(Some(update), writer, rx, state).await?;
+            if flow.is_break() {
+                return Ok(flow);
+            }
+        }
         for reply in self.handle(&tx, state, config).await {
             send_unless_ended(writer, reply, rx).await?;
         }
@@ -2733,6 +2740,54 @@ mod tests {
         client.read_exact(&mut reply).await?;
         let codec = TransactionCodec::for_client(EncodingHandle::default());
         Ok((server, Framed::new(client, codec)))
+    }
+
+    #[tokio::test]
+    async fn handle_frame_applies_the_waiting_access_updates_first() -> anyhow::Result<()> {
+        let state = Arc::<SharedState>::default();
+        let mut session = test_session("Bob", Access::OPEN_USER);
+        session.login = "bob".into();
+        let mut rx = state.register_recipient(session.user_id).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let client = TcpStream::connect(listener.local_addr()?).await?;
+        let (stream, _) = listener.accept().await?;
+        let codec = TransactionCodec::for_server(EncodingHandle::default());
+        let (mut writer, _reader) = Framed::new(stream, codec).split();
+        let update = AccessUpdate {
+            login: "bob".into(),
+            renamed_to: None,
+            access: Access::empty(),
+            name: None,
+        };
+        state.send_access_update(update).await;
+
+        let timer = tokio::time::sleep(Duration::ZERO);
+        let login_timer = tokio::time::sleep(Duration::ZERO);
+        tokio::pin!(timer, login_timer);
+        let get_user = Incoming::Request(request(Opcode::GetUser, 1, vec![]));
+        let flow = session
+            .handle_frame(
+                Some(Ok(get_user)),
+                timer,
+                login_timer,
+                &mut writer,
+                &mut rx,
+                &state,
+                &ServerConfig::default(),
+            )
+            .await?;
+
+        assert!(flow.is_continue());
+        let codec = TransactionCodec::for_client(EncodingHandle::default());
+        let mut client = Framed::new(client, codec);
+        let access = client.next().await.context("the connection closed")??;
+        assert_eq!(access.opcode(), Some(Opcode::UserAccess));
+        let reply = client.next().await.context("the connection closed")??;
+        assert_eq!(
+            reply.string(FieldId::ErrorText).as_deref(),
+            Some("You are not allowed to get account information.")
+        );
+        Ok(())
     }
 
     /// Wait until `state` holds `count` connections.

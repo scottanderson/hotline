@@ -129,6 +129,11 @@ impl Inbox {
         }
     }
 
+    /// The next access or console update, if one waits.
+    pub(crate) fn try_recv_update(&mut self) -> Option<RecipientMessage> {
+        self.updates.try_recv().ok()
+    }
+
     /// The next message, if one waits, in the order of [`Self::recv`].
     pub(crate) fn try_recv(&mut self) -> Result<RecipientMessage, mpsc::error::TryRecvError> {
         self.updates
