@@ -49,9 +49,9 @@ pub trait ForkStore: Send + Sync {
         remove_item(item, is_dir)
     }
 
-    /// Move `from` and its stored data to `to`.
+    /// Move `from` and its stored data to `to`, which does not exist.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to)
+        rename_item(from, to)
     }
 }
 
@@ -73,6 +73,22 @@ impl ForkStoreKind {
             Self::NoStore => Box::new(NoForkStore),
         }
     }
+}
+
+/// Move the file or folder `from` to `to`. `AlreadyExists` if `to` exists,
+/// where the system and the file system can check this in the move.
+fn rename_item(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        use rustix::io::Errno;
+
+        match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+            Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {}
+            result => return Ok(result?),
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 /// Delete the file or folder at `item`.
@@ -160,7 +176,7 @@ impl ForkStore for AppleDoubleStore {
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         let _sidecars = self.sidecars.lock();
-        std::fs::rename(from, to)?;
+        rename_item(from, to)?;
         apple_double::rename(&apple_double::path_of(from), &apple_double::path_of(to))
     }
 }
@@ -191,6 +207,29 @@ impl ForkStore for NoForkStore {
     }
 
     fn clear(&self, _item: &Path) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_vendor = "apple")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rename_keeps_an_item_that_has_the_new_name() -> io::Result<()> {
+        for kind in [ForkStoreKind::AppleDouble, ForkStoreKind::NoStore] {
+            let dir = tempfile::tempdir()?;
+            let (from, to) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+            std::fs::write(&from, b"a")?;
+            std::fs::write(&to, b"b")?;
+
+            let renamed = kind.store().rename(&from, &to);
+
+            let error = renamed.map_err(|e| e.kind());
+            assert_eq!(error, Err(io::ErrorKind::AlreadyExists));
+            assert_eq!(std::fs::read(&from)?, b"a");
+            assert_eq!(std::fs::read(&to)?, b"b");
+        }
         Ok(())
     }
 }
