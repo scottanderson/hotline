@@ -329,6 +329,25 @@ divergence below that names a `Silent` case works this way.
   (`CMyTracker::RemoveSelectedItem` in `HotlineTracker.cp`). `hlc` asks
   first, as for a file, an account, or news, and removes the bookmark
   from the settings file.
+- **`hls` handles the requests of different clients at the same time.**
+  openline's server has one thread (`UApplication::Run`), so each
+  request and each change by an administrator ends before the next one
+  starts. In `hls`, each connection is a task. The requests of one
+  client still run in order, and a lock covers each check and write of
+  the accounts, the bans, and the news. These differences stay:
+  - A request that already runs when an administrator changes the
+    access ends with the access that it started with. The next request
+    has the new access.
+  - The check for a user who cannot be disconnected reads the user
+    list. For a moment after an access change, the list can have the
+    older access.
+  - Two uploads that start at the same time can both pass the check of
+    the free space. When the disk is full, the write fails, and the
+    partial file stays for a resume.
+  - A rename, a move, or the end of an upload can replace a file that
+    gets the same name at that moment, but only on a system other than
+    Linux and macOS, or on a file system that cannot refuse this in the
+    move.
 
 ## Backlog, in priority order
 
