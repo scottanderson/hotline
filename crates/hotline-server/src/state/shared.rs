@@ -422,7 +422,7 @@ impl SharedState {
     /// under `update.login`.
     pub(crate) async fn send_access_update(&self, update: AccessUpdate) {
         for recipient in self.recipients.read().await.values() {
-            recipient.try_send(RecipientMessage::AccessUpdate(update.clone()));
+            recipient.send_access_update(update.clone());
         }
     }
 

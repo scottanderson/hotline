@@ -1123,14 +1123,12 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_access_update)
             .context("expected an access update")?;
-        bob.apply_access_update(received, &state).await;
+        let access = bob
+            .apply_access_update(received, &state)
+            .await
+            .context("the live update should send the new access")?;
 
         assert_eq!(bob.access, Access::BROADCAST);
-        let access = bob_rx
-            .try_recv()
-            .ok()
-            .and_then(RecipientMessage::into_request)
-            .context("the live update should send the new access")?;
         assert_eq!(access.opcode(), Opcode::UserAccess);
         assert_eq!(
             access

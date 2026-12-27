@@ -15,8 +15,8 @@ use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
 use hotline_proto::{
-    ClientHandshake, Encode, Field, Incoming, IncomingRequest, Opcode, Outgoing, ServerHandshake,
-    Transaction,
+    ClientHandshake, Encode, Field, Incoming, IncomingRequest, Opcode, Outgoing, OutgoingRequest,
+    ServerHandshake, Transaction,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -403,7 +403,9 @@ impl Session {
                 }
             }
             Some(RecipientMessage::AccessUpdate(update)) => {
-                self.apply_access_update(update, state).await;
+                if let Some(tx) = self.apply_access_update(update, state).await {
+                    send_unless_ended(writer, tx, rx).await?;
+                }
             }
             Some(RecipientMessage::Console(update)) => {
                 self.apply_console_update(update, state).await;
@@ -421,7 +423,9 @@ impl Session {
     /// in the next [`QUEUE_LEN`] messages, the session closes at once.
     fn take_until_kick(&self, rx: &mut Inbox, mut kick: Option<Box<str>>) -> SessionEnd {
         let mut queued = Vec::new();
-        let mut messages = std::iter::from_fn(|| rx.try_recv().ok()).take(QUEUE_LEN);
+        let mut messages = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|message| !matches!(message, RecipientMessage::AccessUpdate(_)))
+            .take(QUEUE_LEN);
         while kick.is_none() {
             match messages.next() {
                 Some(RecipientMessage::Request(tx)) if self.may_receive(tx.opcode()) => {
@@ -914,29 +918,24 @@ impl Session {
         }
     }
 
-    /// Applies a live account-modify change for this session's login. A
-    /// new access gets a [`myTran_UserAccess`] (354) request. The name becomes
+    /// Applies a live account-modify change for this session's login. Gives
+    /// the [`myTran_UserAccess`] (354) request for a new access. The name becomes
     /// the client's own with `ANY_NAME`, or the account's cut to
     /// [`TextLimits::user_name`] without it. Either one can be empty.
     ///
     /// [`myTran_UserAccess`]: hotline_proto::Opcode::UserAccess
     /// [`TextLimits::user_name`]: crate::TextLimits::user_name
-    pub(super) async fn apply_access_update(&mut self, update: AccessUpdate, state: &SharedState) {
+    pub(super) async fn apply_access_update(
+        &mut self,
+        update: AccessUpdate,
+        state: &SharedState,
+    ) -> Option<Transaction<OutgoingRequest<'static>>> {
         if self.login.is_empty() || update.login != self.login {
-            return;
+            return None;
         }
         let access_changed = self.access != update.access;
         if access_changed {
             self.access = update.access;
-            state
-                .send_to(
-                    self.user_id,
-                    Transaction::request(
-                        Opcode::UserAccess,
-                        vec![Field::u64(FieldId::UserAccess, self.access.bits())],
-                    ),
-                )
-                .await;
         }
         self.account_name = update.name.unwrap_or_default();
         if let Some(login) = update.renamed_to {
@@ -954,6 +953,12 @@ impl Session {
             let icon = self.current_icon(state).await;
             self.announce_user_change(icon, state, false).await;
         }
+        access_changed.then(|| {
+            Transaction::request(
+                Opcode::UserAccess,
+                vec![Field::u64(FieldId::UserAccess, self.access.bits())],
+            )
+        })
     }
 
     /// Applies a console-command-driven live update (see

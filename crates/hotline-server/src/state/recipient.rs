@@ -60,6 +60,7 @@ impl RecipientMessage {
 #[derive(Clone)]
 pub(crate) struct Recipient {
     messages: mpsc::Sender<RecipientMessage>,
+    access: mpsc::UnboundedSender<AccessUpdate>,
     ended: CancellationToken,
 }
 
@@ -67,6 +68,11 @@ impl Recipient {
     /// Queue `message`. A full queue drops it and returns `false`.
     pub(crate) fn try_send(&self, message: RecipientMessage) -> bool {
         self.messages.try_send(message).is_ok()
+    }
+
+    /// Queue `update` in its own queue, which is never full.
+    pub(crate) fn send_access_update(&self, update: AccessUpdate) {
+        let _ = self.access.send(update);
     }
 
     /// End the session. It writes the queued messages up to a kick notice,
@@ -93,6 +99,7 @@ impl Recipient {
 /// Everything server-initiated for one session.
 pub(crate) struct Inbox {
     messages: mpsc::Receiver<RecipientMessage>,
+    access: mpsc::UnboundedReceiver<AccessUpdate>,
     ended: CancellationToken,
 }
 
@@ -107,14 +114,22 @@ impl Inbox {
         self.ended.clone().cancelled_owned()
     }
 
-    /// The next message, or `None` once the server drops the session.
+    /// The next message, or `None` once the server drops the session. An
+    /// access update comes before the other messages.
     pub(crate) async fn recv(&mut self) -> Option<RecipientMessage> {
-        self.messages.recv().await
+        tokio::select! {
+            biased;
+            Some(update) = self.access.recv() => Some(RecipientMessage::AccessUpdate(update)),
+            message = self.messages.recv() => message,
+        }
     }
 
-    /// The next message, if one waits.
+    /// The next message, if one waits, in the order of [`Self::recv`].
     pub(crate) fn try_recv(&mut self) -> Result<RecipientMessage, mpsc::error::TryRecvError> {
-        self.messages.try_recv()
+        self.access
+            .try_recv()
+            .map(RecipientMessage::AccessUpdate)
+            .or_else(|_| self.messages.try_recv())
     }
 }
 
@@ -127,12 +142,19 @@ pub(crate) struct Connection {
 /// A new [`Recipient`] and its [`Inbox`].
 pub(crate) fn channel() -> (Recipient, Inbox) {
     let (messages_tx, messages) = mpsc::channel(QUEUE_LEN);
+    let (access_tx, access) = mpsc::unbounded_channel();
     let ended = CancellationToken::new();
     let recipient = Recipient {
         messages: messages_tx,
+        access: access_tx,
         ended: ended.clone(),
     };
-    (recipient, Inbox { messages, ended })
+    let inbox = Inbox {
+        messages,
+        access,
+        ended,
+    };
+    (recipient, inbox)
 }
 
 #[cfg(test)]
@@ -150,6 +172,30 @@ mod tests {
         }
         recipient.end();
         assert!(inbox.is_ended());
+    }
+
+    #[tokio::test]
+    async fn recv_gives_an_access_update_when_the_queue_is_full() {
+        let (recipient, mut inbox) = channel();
+        let chat = Transaction::request(hotline_proto::Opcode::ChatMsg, Vec::new());
+        while recipient.try_send(RecipientMessage::Request(chat.clone())) {}
+        recipient.send_access_update(AccessUpdate {
+            login: "bob".into(),
+            renamed_to: None,
+            access: hotline_proto::consts::Access::SEND_CHAT,
+            name: None,
+        });
+        drop(recipient);
+
+        let update = inbox
+            .recv()
+            .await
+            .and_then(RecipientMessage::into_access_update);
+        assert!(update.is_some());
+        for _ in 0..QUEUE_LEN {
+            assert!(inbox.recv().await.is_some());
+        }
+        assert!(inbox.recv().await.is_none());
     }
 
     #[test]
