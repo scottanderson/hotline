@@ -109,6 +109,8 @@ pub struct SharedState {
     /// Held across each check and write of the accounts, and the update
     /// that the write sends to the sessions.
     account_writes: Mutex<()>,
+    /// Held across each check and write of the bans.
+    ban_writes: Mutex<()>,
     /// Transfers awaiting their `HTXF` data connection, keyed by the
     /// reference number handed to the client.
     transfers: RwLock<HashMap<TransferRef, PendingTransfer>>,
@@ -130,6 +132,7 @@ impl Default for SharedState {
             recipients: RwLock::new(HashMap::new()),
             providers: Providers::default(),
             account_writes: Mutex::default(),
+            ban_writes: Mutex::default(),
             transfers: RwLock::new(HashMap::new()),
             running: Arc::default(),
             transfer_counter: NonZeroCounter::new(),
@@ -1935,6 +1938,7 @@ impl SharedState {
 
     /// Store `record`, which replaces any ban on its address.
     pub async fn ban(&self, record: BanRecord) -> Result<(), Cow<'static, str>> {
+        let _writes = self.ban_writes.lock().await;
         self.bans().ban(record).await
     }
 
@@ -1943,6 +1947,7 @@ impl SharedState {
     pub(crate) async fn temp_ban(&self, ip: IpAddr) {
         let now = std::time::SystemTime::now();
         let until = now.checked_add(TEMP_BAN_DURATION).unwrap_or(now);
+        let _writes = self.ban_writes.lock().await;
         let longer = self
             .is_banned(ip)
             .await
@@ -1950,7 +1955,7 @@ impl SharedState {
         if longer {
             return;
         }
-        if let Err(error) = self.ban(BanRecord::new(ip, Some(until))).await {
+        if let Err(error) = self.bans().ban(BanRecord::new(ip, Some(until))).await {
             tracing::warn!(%ip, %error, "failed to persist ban");
         }
     }
@@ -2015,6 +2020,7 @@ mod tests {
     use anyhow::Context;
 
     use super::*;
+    use crate::ban::InMemoryBanProvider;
     use crate::file::InMemoryFileProvider;
     use crate::news::InMemoryNewsProvider;
 
@@ -2394,6 +2400,44 @@ mod tests {
             .await
             .context("the folder does not exist")?;
         assert_eq!(own.len(), 1);
+        Ok(())
+    }
+
+    /// Bans where another task runs after each check.
+    #[derive(Default)]
+    struct SlowBans(InMemoryBanProvider);
+
+    #[async_trait::async_trait]
+    impl BanProvider for SlowBans {
+        async fn is_banned(&self, ip: IpAddr) -> Option<BanRecord> {
+            let ban = self.0.is_banned(ip).await;
+            tokio::task::yield_now().await;
+            ban
+        }
+
+        async fn ban(&self, record: BanRecord) -> Result<(), Cow<'static, str>> {
+            self.0.ban(record).await
+        }
+
+        async fn unban(&self, ip: IpAddr) -> Result<Option<BanRecord>, Cow<'static, str>> {
+            self.0.unban(ip).await
+        }
+    }
+
+    #[tokio::test]
+    async fn temp_ban_keeps_a_permanent_ban_set_at_the_same_time() -> anyhow::Result<()> {
+        let state = SharedState::new(Providers {
+            bans: Arc::new(SlowBans::default()),
+            ..Providers::default()
+        });
+        let ip = IpAddr::from([192, 0, 2, 1]);
+
+        let permanent = state.ban(BanRecord::new(ip, None));
+        let ((), banned) = tokio::join!(state.temp_ban(ip), permanent);
+
+        banned.map_err(anyhow::Error::msg)?;
+        let ban = state.is_banned(ip).await.context("no ban")?;
+        assert_eq!(ban.until, None);
         Ok(())
     }
 
