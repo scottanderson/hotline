@@ -246,17 +246,14 @@ impl Config {
 #[derive(Debug)]
 pub struct ConfigFile {
     pub config: Config,
-    /// `None` when neither `XDG_CONFIG_HOME` nor `HOME` is set.
+    /// `None` when there is no `XDG_CONFIG_HOME` and no home folder.
     path: Option<PathBuf>,
 }
 
 impl ConfigFile {
     /// Read the settings file. A file that does not exist gives the defaults.
     pub fn load() -> anyhow::Result<Self> {
-        let path = path(
-            std::env::var_os("XDG_CONFIG_HOME"),
-            std::env::var_os("HOME"),
-        );
+        let path = path(std::env::var_os("XDG_CONFIG_HOME"), std::env::home_dir());
         Ok(Self {
             config: match &path {
                 Some(path) => read(path)?,
@@ -282,14 +279,14 @@ impl ConfigFile {
 }
 
 /// The path of the settings file: `$XDG_CONFIG_HOME/hlc/config.toml`, or
-/// `$HOME/.config/hlc/config.toml` when `XDG_CONFIG_HOME` is not an absolute
+/// `<home>/.config/hlc/config.toml` when `XDG_CONFIG_HOME` is not an absolute
 /// path.
-fn path(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+fn path(xdg_config_home: Option<OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
     let xdg = xdg_config_home.map(PathBuf::from);
     let base = if xdg.as_deref().is_some_and(Path::is_absolute) {
         xdg
     } else {
-        home.map(|home| Path::new(&home).join(".config"))
+        home.map(|home| home.join(".config"))
     }?;
     Some(base.join("hlc").join("config.toml"))
 }
