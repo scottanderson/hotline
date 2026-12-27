@@ -28,6 +28,7 @@ use super::accounts::ACCOUNT_DELETED;
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry};
 use crate::banner::BannerKind;
+use crate::console::fields::parse_access_fields;
 use crate::error::{Result, ServerError};
 use crate::flood::{FloodDecision, FloodEvent};
 use crate::server::ServerConfig;
@@ -989,11 +990,9 @@ impl Session {
         update: ConsoleUpdate,
         state: &SharedState,
     ) {
-        if let Some(access) = update.access {
-            self.access = access;
-        }
-        if let Some(access_extra) = update.access_extra {
-            self.access_extra = access_extra;
+        if let Some(fields) = update.access_fields {
+            // The command already refused an unknown field.
+            let _ = parse_access_fields(&fields, &mut self.access, &mut self.access_extra);
         }
         if let Some(name) = update.name {
             self.name = name;

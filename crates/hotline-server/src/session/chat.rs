@@ -1000,8 +1000,7 @@ mod tests {
         session
             .apply_console_update(
                 ConsoleUpdate {
-                    access: Some(Access::BROADCAST),
-                    access_extra: None,
+                    access_fields: Some("delete_files=1".into()),
                     icon: Some(7),
                     name: Some("Bobby".into()),
                 },
@@ -1009,7 +1008,7 @@ mod tests {
             )
             .await;
 
-        assert_eq!(session.access, Access::BROADCAST);
+        assert_eq!(session.access, Access::default() | Access::DELETE_FILE);
         assert_eq!(&*session.name, "Bobby");
 
         let change = rx
@@ -1032,6 +1031,30 @@ mod tests {
                 .string(FieldId::UserName),
             Some("Bobby".to_string())
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn console_access_updates_keep_the_change_of_each_other() -> anyhow::Result<()> {
+        let mut session = test_session("Bob", Access::DELETE_FILE | Access::RENAME_FILE);
+        let state = Arc::<SharedState>::default();
+        let mut bob = test_user(session.user_id, "Bob");
+        bob.access = session.access;
+        bob.access_extra = AccessExtra::ACCESS_VOLATILE;
+        state.insert_user(bob).await;
+        let mut rx = state.register_recipient(session.user_id).await;
+
+        for fields in ["delete_files=0", "rename_files=0"] {
+            let applied = state.apply_access_fields(1, fields).await;
+            applied.map_err(anyhow::Error::msg)?;
+        }
+        while let Ok(message) = rx.try_recv() {
+            if let Some(update) = message.into_console_update() {
+                session.apply_console_update(update, &state).await;
+            }
+        }
+
+        assert_eq!(session.access, Access::empty());
         Ok(())
     }
 

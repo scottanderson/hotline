@@ -222,8 +222,7 @@ mod tests {
         let chat = Transaction::request(hotline_proto::Opcode::ChatMsg, Vec::new());
         while recipient.try_send(RecipientMessage::Request(chat.clone())) {}
         recipient.send_console_update(ConsoleUpdate {
-            access: Some(hotline_proto::consts::Access::empty()),
-            access_extra: None,
+            access_fields: Some("delete_files=0".into()),
             icon: None,
             name: None,
         });

@@ -485,8 +485,7 @@ impl SharedState {
         self.send_console_update(
             target.user_id,
             ConsoleUpdate {
-                access: Some(access),
-                access_extra: Some(access_extra),
+                access_fields: Some(fields.into()),
                 icon: None,
                 name: None,
             },
@@ -516,8 +515,7 @@ impl SharedState {
         self.send_console_update(
             target.user_id,
             ConsoleUpdate {
-                access: None,
-                access_extra: None,
+                access_fields: None,
                 icon,
                 name: name.map(Into::into),
             },
@@ -3003,7 +3001,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_console_update)
             .context("expected a console update")?;
-        assert_eq!(update.access, Some(Access::default() | Access::DELETE_FILE));
+        assert_eq!(update.access_fields.as_deref(), Some("delete_files=1"));
         Ok(())
     }
 
@@ -3052,7 +3050,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_console_update)
             .context("expected a console update")?;
-        assert_eq!(update.access, Some(Access::default() | Access::DELETE_FILE));
+        assert_eq!(update.access_fields.as_deref(), Some("delete_files=1 junk"));
         Ok(())
     }
 
