@@ -292,12 +292,15 @@ impl ClientSession {
         }
     }
 
-    /// [`myTran_ChatMsg`] (106).
+    /// [`myTran_ChatMsg`] (106). A [`myField_ChatID`] (114) of 0 is the
+    /// public chat.
     ///
     /// [`myTran_ChatMsg`]: hotline_proto::Opcode::ChatMsg
+    /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     fn apply_chat_msg(&mut self, tx: &Transaction<IncomingRequest>) {
-        if self.room_chat_msg(tx) {
-            return;
+        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32);
+        if chat_id.is_some_and(|id| id != 0) {
+            return self.room_chat_msg(tx);
         }
         if let Some(text) = tx.string(FieldId::Data) {
             self.push(display_text(&text), LineKind::Chat);

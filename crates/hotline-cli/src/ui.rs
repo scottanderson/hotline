@@ -233,12 +233,10 @@ pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Ta
 /// The tab that gets a chat line or a news post from the request `tx`.
 pub fn request_tab(session: &ClientSession, tx: &Transaction<IncomingRequest>) -> Option<Tab> {
     match tx.opcode() {
-        Opcode::ChatMsg => Some(
-            tx.field(FieldId::ChatID)
-                .map(Field::as_u32)
-                .filter(|&id| session.room(id).is_some())
-                .map_or(Tab::Chat, Tab::Room),
-        ),
+        Opcode::ChatMsg => match tx.field(FieldId::ChatID).map(Field::as_u32) {
+            None | Some(0) => Some(Tab::Chat),
+            Some(id) => session.room(id).map(|room| Tab::Room(room.id)),
+        },
         Opcode::NewMsg => Some(Tab::News),
         _ => None,
     }
@@ -2124,7 +2122,8 @@ mod tests {
             |opcode, fields| Transaction::request(opcode, fields).received(text_encoding::DEFAULT);
         let chat = |chat_id| request(Opcode::ChatMsg, vec![Field::u32(FieldId::ChatID, chat_id)]);
         assert_eq!(request_tab(&session, &chat(7)), Some(Tab::Room(7)));
-        assert_eq!(request_tab(&session, &chat(8)), Some(Tab::Chat));
+        assert_eq!(request_tab(&session, &chat(8)), None);
+        assert_eq!(request_tab(&session, &chat(0)), Some(Tab::Chat));
         assert_eq!(
             request_tab(&session, &request(Opcode::ChatMsg, Vec::new())),
             Some(Tab::Chat)

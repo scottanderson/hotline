@@ -29,19 +29,18 @@ impl ClientSession {
     }
 
     /// [`myTran_ChatMsg`] (106) with a [`myField_ChatID`] (114): one room's chat.
-    /// `false` if the request names no room this client is in.
+    /// Ignores a room this client is not in.
     ///
     /// [`myTran_ChatMsg`]: hotline_proto::Opcode::ChatMsg
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
-    pub(super) fn room_chat_msg(&mut self, tx: &Transaction<IncomingRequest>) -> bool {
+    pub(super) fn room_chat_msg(&mut self, tx: &Transaction<IncomingRequest>) {
         let text = tx.string(FieldId::Data).unwrap_or_default();
         let Some(room) = self.request_room(tx) else {
-            return false;
+            return;
         };
         for line in display_text(&text).split('\r') {
             room.push(line, LineKind::Chat);
         }
-        true
     }
 
     /// [`myTran_InviteToChat`] (113): an invitation to a room. Ignores a
@@ -112,12 +111,9 @@ impl ClientSession {
         let Some(subject) = tx.string(FieldId::ChatSubject) else {
             return;
         };
-        match self.request_room(tx) {
-            Some(room) => {
-                room.push(format!("subject: {subject}"), LineKind::System);
-                room.subject = subject.into();
-            }
-            None => self.push(format!("subject: {subject}"), LineKind::System),
+        if let Some(room) = self.request_room(tx) {
+            room.push(format!("subject: {subject}"), LineKind::System);
+            room.subject = subject.into();
         }
     }
 
@@ -280,6 +276,26 @@ mod tests {
         let _ = session.apply_server_event(&msg);
         assert_eq!(session.lines.len(), before);
         assert_eq!(&*session.rooms[0].lines[0].text, "Alice: hi");
+    }
+
+    #[test]
+    fn chat_msg_and_notify_chat_subject_ignore_an_unknown_room() {
+        let mut session = session_in_room(7);
+        let before = session.lines.len();
+        let msg = vec![Field::string(FieldId::Data, "\rAlice: hi")];
+        let _ = session.apply_server_event(&room_request(Opcode::ChatMsg, 8, msg));
+        let subject = vec![Field::string(FieldId::ChatSubject, "Plans")];
+        let _ = session.apply_server_event(&room_request(Opcode::NotifyChatSubject, 8, subject));
+        assert_eq!(session.lines.len(), before);
+        assert!(session.rooms[0].lines.is_empty());
+    }
+
+    #[test]
+    fn chat_msg_with_chat_id_0_goes_to_the_public_chat() {
+        let mut session = session_in_room(7);
+        let msg = vec![Field::string(FieldId::Data, "\rAlice: hi")];
+        let _ = session.apply_server_event(&room_request(Opcode::ChatMsg, 0, msg));
+        assert_eq!(&*session.lines[0].text, "Alice: hi");
     }
 
     /// A [`myTran_NotifyChatChangeUser`] (117) that adds Alice to room 7.
