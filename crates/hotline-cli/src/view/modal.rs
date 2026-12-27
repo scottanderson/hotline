@@ -119,6 +119,9 @@ pub enum Modal {
         /// `true` while keys go to `body`.
         on_body: bool,
     },
+    /// A question whether to go on with the article of [`Modal::Post`] that
+    /// has no text.
+    EmptyPost { parent_id: u32, title: TextBox },
     /// The name of a new bundle or category.
     NewsName { kind: NewsFolder, input: TextBox },
     /// A check before the threaded news folder or article `target` is
@@ -173,6 +176,7 @@ impl Modal {
             Self::Subject { .. } => ModalKind::Subject,
             Self::Article(_) => ModalKind::Article,
             Self::Post { .. } => ModalKind::Post,
+            Self::EmptyPost { .. } => ModalKind::EmptyPost,
             Self::NewsName { .. } => ModalKind::NewsName,
             Self::DeleteNews { .. } => ModalKind::DeleteNews,
             Self::Account(_) => ModalKind::Account,
@@ -292,6 +296,7 @@ pub enum ModalKind {
     Subject,
     Article,
     Post,
+    EmptyPost,
     NewsName,
     DeleteNews,
     Account,

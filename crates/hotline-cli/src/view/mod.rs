@@ -1187,6 +1187,13 @@ impl View {
                 },
                 Intent::Post,
             ) if !title.is_empty() => {
+                if body.is_empty() {
+                    self.modal = Some(Modal::EmptyPost {
+                        parent_id: *parent_id,
+                        title: std::mem::take(title),
+                    });
+                    return Action::None;
+                }
                 return Action::PostArticle {
                     parent_id: *parent_id,
                     title: title.take(),
@@ -1201,6 +1208,16 @@ impl View {
                 },
                 Intent::NewLine,
             ) => body.insert('\n'),
+            (Modal::EmptyPost { parent_id, title }, Intent::Continue) => {
+                self.modal = Some(Modal::Post {
+                    parent_id: *parent_id,
+                    title: std::mem::take(title),
+                    body: TextBox::new(),
+                    on_body: true,
+                });
+                return Action::None;
+            }
+            (Modal::EmptyPost { .. }, Intent::Discard) => return Action::None,
             (Modal::NewsName { kind, input }, Intent::Create) if !input.is_empty() => {
                 return Action::NewNewsItem {
                     name: input.take(),
@@ -1468,6 +1485,7 @@ impl View {
                 | Modal::Servers(_)
                 | Modal::Palette(_)
                 | Modal::Post { .. }
+                | Modal::EmptyPost { .. }
                 | Modal::NewsName { .. }
                 | Modal::DeleteNews { .. }
                 | Modal::Quit
@@ -4284,6 +4302,38 @@ mod tests {
                 text: "a\nb".into(),
             }
         );
+    }
+
+    #[test]
+    fn an_article_with_no_text_asks_before_it_goes() {
+        let mut view = View {
+            modal: Some(Modal::Post {
+                parent_id: 4,
+                title: "Hello".into(),
+                body: TextBox::new(),
+                on_body: false,
+            }),
+            ..granted()
+        };
+        let mut press = |code| view.handle_key(key(code), &users(), &files());
+        assert_eq!(press(KeyCode::Enter), Action::None);
+        assert_eq!(press(KeyCode::Enter), Action::None);
+        assert_eq!(press(KeyCode::Char('a')), Action::None);
+        assert_eq!(
+            press(KeyCode::Enter),
+            Action::PostArticle {
+                parent_id: 4,
+                title: "Hello".into(),
+                text: "a".into(),
+            }
+        );
+
+        view.modal = Some(Modal::EmptyPost {
+            parent_id: 4,
+            title: "Hello".into(),
+        });
+        let _ = view.handle_key(key(KeyCode::Esc), &users(), &files());
+        assert_eq!(view.modal, None);
     }
 
     #[test]

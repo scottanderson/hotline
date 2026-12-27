@@ -74,6 +74,10 @@ pub enum Intent {
     SetSubject,
     /// Post an article.
     Post,
+    /// Go back to an article that has no text.
+    Continue,
+    /// Drop an article that has no text.
+    Discard,
     /// Create a news bundle or category.
     Create,
     /// Open the account with the login in the box.
@@ -216,6 +220,8 @@ impl Intent {
         Self::SwitchField,
         Self::Send,
         Self::Post,
+        Self::Continue,
+        Self::Discard,
         Self::Save,
         Self::SetSubject,
         Self::Create,
@@ -297,6 +303,8 @@ impl Intent {
             Self::Save => "save",
             Self::SetSubject => "set",
             Self::Post => "post",
+            Self::Continue => "continue",
+            Self::Discard => "discard",
             Self::Create => "create",
             Self::OpenAccount => "open",
             Self::NewLine => "new line",
@@ -557,7 +565,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 36] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 37] = [
             (
                 ModalKind::Account,
                 &[
@@ -744,6 +752,13 @@ impl Default for Keymap {
                     NEW_LINE[1],
                     NEW_LINE[2],
                     CANCEL,
+                ],
+            ),
+            (
+                ModalKind::EmptyPost,
+                &[
+                    key(KeyCode::Enter, Intent::Continue),
+                    key(KeyCode::Esc, Intent::Discard),
                 ],
             ),
             (

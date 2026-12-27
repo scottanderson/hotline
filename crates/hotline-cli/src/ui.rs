@@ -1103,6 +1103,11 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &mut Modal, access: Access
             draw_text_box(frame, title_area, title_block, title, !*on_body);
             draw_text_box(frame, body_area, body_block, body, *on_body);
         }
+        Modal::EmptyPost { .. } => {
+            let text = "The article could not be posted because no data was specified.\n\n\
+                        Do you want to continue editing the article?";
+            draw_text_modal(frame, screen, 60, "no text".into(), text);
+        }
         Modal::Account(form) => {
             let rows = account_form_rows(form);
             let area = screen.centered(
