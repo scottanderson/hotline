@@ -430,7 +430,7 @@ impl SharedState {
     /// session. A no-op if that user isn't connected.
     pub(crate) async fn send_console_update(&self, target_user_id: u16, update: ConsoleUpdate) {
         if let Some(recipient) = self.recipients.read().await.get(&target_user_id) {
-            recipient.try_send(RecipientMessage::Console(update));
+            recipient.send_console_update(update);
         }
     }
 

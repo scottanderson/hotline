@@ -60,7 +60,7 @@ impl RecipientMessage {
 #[derive(Clone)]
 pub(crate) struct Recipient {
     messages: mpsc::Sender<RecipientMessage>,
-    access: mpsc::UnboundedSender<AccessUpdate>,
+    updates: mpsc::UnboundedSender<RecipientMessage>,
     ended: CancellationToken,
 }
 
@@ -70,9 +70,14 @@ impl Recipient {
         self.messages.try_send(message).is_ok()
     }
 
-    /// Queue `update` in its own queue, which is never full.
+    /// Queue `update` in the queue of the updates, which is never full.
     pub(crate) fn send_access_update(&self, update: AccessUpdate) {
-        let _ = self.access.send(update);
+        let _ = self.updates.send(RecipientMessage::AccessUpdate(update));
+    }
+
+    /// Queue `update` in the queue of the updates, which is never full.
+    pub(crate) fn send_console_update(&self, update: ConsoleUpdate) {
+        let _ = self.updates.send(RecipientMessage::Console(update));
     }
 
     /// End the session. It writes the queued messages up to a kick notice,
@@ -99,7 +104,7 @@ impl Recipient {
 /// Everything server-initiated for one session.
 pub(crate) struct Inbox {
     messages: mpsc::Receiver<RecipientMessage>,
-    access: mpsc::UnboundedReceiver<AccessUpdate>,
+    updates: mpsc::UnboundedReceiver<RecipientMessage>,
     ended: CancellationToken,
 }
 
@@ -115,20 +120,19 @@ impl Inbox {
     }
 
     /// The next message, or `None` once the server drops the session. An
-    /// access update comes before the other messages.
+    /// access or console update comes before the other messages.
     pub(crate) async fn recv(&mut self) -> Option<RecipientMessage> {
         tokio::select! {
             biased;
-            Some(update) = self.access.recv() => Some(RecipientMessage::AccessUpdate(update)),
+            Some(update) = self.updates.recv() => Some(update),
             message = self.messages.recv() => message,
         }
     }
 
     /// The next message, if one waits, in the order of [`Self::recv`].
     pub(crate) fn try_recv(&mut self) -> Result<RecipientMessage, mpsc::error::TryRecvError> {
-        self.access
+        self.updates
             .try_recv()
-            .map(RecipientMessage::AccessUpdate)
             .or_else(|_| self.messages.try_recv())
     }
 }
@@ -142,16 +146,16 @@ pub(crate) struct Connection {
 /// A new [`Recipient`] and its [`Inbox`].
 pub(crate) fn channel() -> (Recipient, Inbox) {
     let (messages_tx, messages) = mpsc::channel(QUEUE_LEN);
-    let (access_tx, access) = mpsc::unbounded_channel();
+    let (updates_tx, updates) = mpsc::unbounded_channel();
     let ended = CancellationToken::new();
     let recipient = Recipient {
         messages: messages_tx,
-        access: access_tx,
+        updates: updates_tx,
         ended: ended.clone(),
     };
     let inbox = Inbox {
         messages,
-        access,
+        updates,
         ended,
     };
     (recipient, inbox)
@@ -196,6 +200,25 @@ mod tests {
             assert!(inbox.recv().await.is_some());
         }
         assert!(inbox.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn recv_gives_a_console_update_when_the_queue_is_full() {
+        let (recipient, mut inbox) = channel();
+        let chat = Transaction::request(hotline_proto::Opcode::ChatMsg, Vec::new());
+        while recipient.try_send(RecipientMessage::Request(chat.clone())) {}
+        recipient.send_console_update(ConsoleUpdate {
+            access: Some(hotline_proto::consts::Access::empty()),
+            access_extra: None,
+            icon: None,
+            name: None,
+        });
+
+        let update = inbox
+            .recv()
+            .await
+            .and_then(RecipientMessage::into_console_update);
+        assert!(update.is_some());
     }
 
     #[test]

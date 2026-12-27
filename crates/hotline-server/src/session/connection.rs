@@ -424,7 +424,12 @@ impl Session {
     fn take_until_kick(&self, rx: &mut Inbox, mut kick: Option<Box<str>>) -> SessionEnd {
         let mut queued = Vec::new();
         let mut messages = std::iter::from_fn(|| rx.try_recv().ok())
-            .filter(|message| !matches!(message, RecipientMessage::AccessUpdate(_)))
+            .filter(|message| {
+                !matches!(
+                    message,
+                    RecipientMessage::AccessUpdate(_) | RecipientMessage::Console(_)
+                )
+            })
             .take(QUEUE_LEN);
         while kick.is_none() {
             match messages.next() {
