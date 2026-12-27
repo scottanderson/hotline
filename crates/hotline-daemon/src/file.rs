@@ -1306,6 +1306,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn authorize_upload_refuses_to_resume_an_upload_in_progress() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let provider = DiskFileProvider::open(dir.path()).await?;
+        let state = hotline_server::SharedState::default();
+        let root = HlPath::default();
+        let writer = provider.create_write(requester(), &root, "a.txt").await?;
+        let access = hotline_proto::consts::Access::all();
+        let resume =
+            || state.authorize_upload(&provider, requester(), &root, "a.txt", access, true, 0);
+
+        let busy = "Cannot resume upload of the file “a.txt” because it is already in use.";
+        assert_eq!(resume().await, Err(busy.to_string()));
+        drop(writer);
+        assert_eq!(resume().await, Ok(0));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn open_read_starts_at_the_offset() -> anyhow::Result<()> {
         use tokio::io::AsyncReadExt;
 

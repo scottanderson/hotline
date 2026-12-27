@@ -2141,6 +2141,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn upload_file_rejects_a_second_upload_before_the_first_connects() {
+        let state = state_with_files(crate::file::InMemoryFileProvider::default());
+        let session = test_session("Alice", Access::all());
+
+        let put = request(
+            Opcode::UploadFile,
+            1,
+            vec![Field::string(FieldId::FileName, "a.txt")],
+        );
+        assert!(session.on_upload_file(&put, &state).await.is_ok());
+        assert_eq!(session
+            .on_upload_file(&put, &state)
+            .await, Err("Cannot accept upload because there is already a file named “a.txt”. Try choosing a different name.".into()));
+    }
+
+    #[tokio::test]
     async fn upload_file_resumes_into_a_partial_upload() -> anyhow::Result<()> {
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(

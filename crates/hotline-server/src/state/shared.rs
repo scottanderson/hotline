@@ -637,8 +637,9 @@ impl SharedState {
     /// "Upload"/"Drop Box" folder unless `upload_anywhere`. A finished file
     /// already at `name` rejects the request, and so does a partial upload
     /// for a new upload. A new upload of `size` bytes
-    /// needs `UPLOAD_SPACE_MARGIN` more bytes free. With `resume` true, an
-    /// in-progress upload is also required, and its current size is returned
+    /// needs `UPLOAD_SPACE_MARGIN` more bytes free, and starts as an empty
+    /// partial upload. With `resume` true, an in-progress upload that no
+    /// connection writes is also required, and its current size is returned
     /// as the resume offset (`0` otherwise).
     ///
     /// [`myTran_UploadFile`]: hotline_proto::Opcode::UploadFile
@@ -667,9 +668,16 @@ impl SharedState {
                     "Cannot resume upload of the file “{name}” because it is already fully transfered."
                 ))?;
             }
-            partial.ok_or_else(|| {
+            let offset = partial.ok_or_else(|| {
                 format!("Cannot resume upload of the file “{name}” because it does not exist.")
-            })
+            })?;
+            match files.open_write_resume(requester, dir, name, offset).await {
+                Ok(_) => Ok(offset),
+                Err(e) if e.kind() == io::ErrorKind::ResourceBusy => Err(format!(
+                    "Cannot resume upload of the file “{name}” because it is already in use."
+                )),
+                Err(e) => Err(format!("Cannot accept upload of “{name}”:\r{e}")),
+            }
         } else if exists || partial.is_some() {
             Err(format!(
                 "Cannot accept upload because there is already a file named “{name}”. Try choosing a different name."
@@ -677,7 +685,11 @@ impl SharedState {
         } else {
             self.require_free_space(files, requester, dir, "file", name, size)
                 .await?;
-            Ok(0)
+            files
+                .create_write(requester, dir, name)
+                .await
+                .map(|_| 0)
+                .map_err(|e| format!("Cannot accept upload of “{name}”:\r{e}"))
         }
     }
 
