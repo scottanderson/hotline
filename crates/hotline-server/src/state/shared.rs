@@ -106,7 +106,8 @@ pub struct SharedState {
     recipients: RwLock<HashMap<u16, Recipient>>,
     /// The storage and the behavior choices.
     providers: Providers,
-    /// Held across each check and write of the accounts.
+    /// Held across each check and write of the accounts, and the update
+    /// that the write sends to the sessions.
     account_writes: Mutex<()>,
     /// Transfers awaiting their `HTXF` data connection, keyed by the
     /// reference number handed to the client.
@@ -1874,7 +1875,7 @@ impl SharedState {
     /// through [`AccountProvider::rename`], and its error tells whether the
     /// account moved. With [`TakenLogin::Overwrite`], a rename onto a taken
     /// login writes `edit` of the `old_login` account over that account, and
-    /// keeps `old_login`.
+    /// keeps `old_login`. The sessions of `old_login` get the new access.
     pub(crate) async fn replace_account(
         &self,
         old_login: &str,
@@ -1906,12 +1907,16 @@ impl SharedState {
                 return Err(NotReplaced { reason, moved });
             }
         } else {
-            self.accounts().put(login, account.clone()).await?;
+            self.accounts().put(login.clone(), account.clone()).await?;
         }
-        Ok(ReplacedAccount {
-            account,
-            over_taken_login,
+        self.send_access_update(AccessUpdate {
+            login: old_login.into(),
+            renamed_to: renamed.then_some(login),
+            access: account.access,
+            name: (!account.name.is_empty()).then_some(account.name),
         })
+        .await;
+        Ok(ReplacedAccount { over_taken_login })
     }
 
     /// The active ban on `ip`, if any; see [`crate::BanProvider::is_banned`].
@@ -2615,6 +2620,33 @@ mod tests {
         assert!(!replaced.over_taken_login);
         assert!(state.account("bob").await.is_none());
         assert!(state.account("bobby").await.is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn replace_account_lets_no_edit_start_before_it_sent_the_update() -> anyhow::Result<()> {
+        let state = Arc::<SharedState>::default();
+        let mut rx = state.register_recipient(1).await;
+        let edit = state.replace_account("guest", "guest", |guest| guest);
+
+        // The update waits for the recipients.
+        let recipients = state.recipients.write().await;
+        let other_edit = async {
+            tokio::task::yield_now().await;
+            let started = state.account_writes.try_lock().is_ok();
+            drop(recipients);
+            started
+        };
+        let (edited, other_edit_started) = tokio::join!(edit, other_edit);
+
+        assert!(edited.is_ok());
+        assert!(!other_edit_started);
+        let update = rx.try_recv().ok();
+        assert!(
+            update
+                .and_then(RecipientMessage::into_access_update)
+                .is_some()
+        );
         Ok(())
     }
 

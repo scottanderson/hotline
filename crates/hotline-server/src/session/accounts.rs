@@ -10,7 +10,7 @@ use super::connection::{Reply, Session};
 use crate::account::{AccessExtra, Account};
 use crate::activity::{AccountAction, Activity};
 use crate::policy::TakenLogin;
-use crate::state::{AccessUpdate, NotReplaced, ReplacedAccount, SharedState};
+use crate::state::{NotReplaced, ReplacedAccount, SharedState};
 
 impl Session {
     /// [`myTran_NewUser`] (350)
@@ -151,18 +151,11 @@ impl Session {
             }
             policy.edit_account(existing, password, name, tx.access())
         };
-        let account = match state.replace_account(&login, login.clone(), edit).await {
-            Ok(ReplacedAccount { account, .. }) => account,
-            Err(NotReplaced { reason, .. }) => Err(reason)?,
-        };
-        state
-            .send_access_update(AccessUpdate {
-                login: login.clone(),
-                renamed_to: None,
-                access: account.access,
-                name: (!account.name.is_empty()).then_some(account.name),
-            })
-            .await;
+        if let Err(NotReplaced { reason, .. }) =
+            state.replace_account(&login, login.clone(), edit).await
+        {
+            Err(reason)?;
+        }
         self.record_account_change(AccountAction::Modify, login, state)
             .await;
         Ok(vec![Outgoing::from(tx.reply(vec![]))])
@@ -372,22 +365,12 @@ impl Session {
                     self.cut_text(limits.kept_password, &existing.password)
                         .into()
                 }),
-                name: name.clone(),
+                name,
                 access,
                 access_extra: existing.access_extra,
             };
             return match state.replace_account(&old_login, login.clone(), edit).await {
-                Ok(ReplacedAccount {
-                    over_taken_login, ..
-                }) => {
-                    state
-                        .send_access_update(AccessUpdate {
-                            login: old_login.clone(),
-                            renamed_to: renamed.then(|| login.clone()),
-                            access,
-                            name: (!name.is_empty()).then_some(name),
-                        })
-                        .await;
+                Ok(ReplacedAccount { over_taken_login }) => {
                     if renamed && !over_taken_login {
                         let action = AccountAction::Rename { from: old_login };
                         self.record_account_change(action, login.clone(), state)
