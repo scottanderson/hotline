@@ -303,7 +303,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<BoxedReader> {
         let path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+            .ok_or(io::ErrorKind::NotFound)?;
         let opened = self.blocking(move |_| {
             let mut file = File::open(path)?;
             if at > 0 {
@@ -323,7 +323,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<BoxedWriter> {
         let path = self
             .resolve_file(dir, &partial_upload_name(name))
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         let created = self.blocking(move |this| {
             let file = File::options()
                 .write(true)
@@ -348,7 +348,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<BoxedWriter> {
         let path = self
             .resolve_file(dir, &partial_upload_name(name))
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+            .ok_or(io::ErrorKind::NotFound)?;
         let opened = self.blocking(move |_| {
             let mut file = File::options().write(true).open(path)?;
             lock_upload(&file)?;
@@ -402,7 +402,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<BoxedReader> {
         let path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+            .ok_or(io::ErrorKind::NotFound)?;
         self.blocking(move |this| this.fork_store.open_resource_read(&path, at))
             .await
     }
@@ -416,7 +416,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<BoxedWriter> {
         let path = self
             .resolve_file(dir, &partial_upload_name(name))
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+            .ok_or(io::ErrorKind::NotFound)?;
         self.blocking(move |this| this.fork_store.open_resource_write(&path, at))
             .await
     }
@@ -523,7 +523,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         self.blocking(move |this| this.fork_store.set_finder_info(&path, info))
             .await
     }
@@ -560,7 +560,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         self.blocking(move |this| this.fork_store.remove(&path, is_dir))
             .await
     }
@@ -573,7 +573,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         tokio::fs::create_dir(&path).await
     }
 
@@ -586,10 +586,10 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let old_path = self
             .resolve_file(dir, old_name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         let new_path = self
             .resolve_file(dir, new_name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         self.blocking(move |this| {
             if std::fs::symlink_metadata(&new_path).is_ok() {
                 Err(io::ErrorKind::AlreadyExists)?;
@@ -608,10 +608,10 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let old_path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         let new_path = self
             .resolve_file(to_dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         self.blocking(move |this| {
             if std::fs::symlink_metadata(&new_path).is_ok() {
                 Err(io::ErrorKind::AlreadyExists)?;
@@ -631,10 +631,10 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let target_path = self
             .resolve_file(target_dir, target_name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         let link_path = self
             .resolve_file(link_dir, link_name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         #[cfg(unix)]
         {
             let target_path = std::path::absolute(target_path)?;
@@ -643,7 +643,7 @@ impl FileProvider for DiskFileProvider {
         #[cfg(not(unix))]
         {
             let _ = (target_path, link_path);
-            Err(io::Error::from(io::ErrorKind::Unsupported))
+            Err(io::ErrorKind::Unsupported)?
         }
     }
 
@@ -668,7 +668,7 @@ impl FileProvider for DiskFileProvider {
     ) -> io::Result<()> {
         let path = self
             .resolve_file(dir, name)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            .ok_or(io::ErrorKind::InvalidInput)?;
         let comment = comment.to_string();
         self.blocking(move |this| this.fork_store.set_comment(&path, &comment))
             .await

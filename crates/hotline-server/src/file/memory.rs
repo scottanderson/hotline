@@ -103,7 +103,7 @@ impl InMemoryFileProvider {
         let mut root = lock(&self.store.root);
         let d = root
             .make_dirs(&dir.components)
-            .ok_or(io::Error::from(io::ErrorKind::NotADirectory))?;
+            .ok_or(io::ErrorKind::NotADirectory)?;
         d.entries.insert(name.into(), Node::File(data.into()));
         Ok(())
     }
@@ -200,7 +200,7 @@ impl FileProvider for InMemoryFileProvider {
                 let data = data.get(at..).unwrap_or_default().to_vec();
                 Ok(Box::new(io::Cursor::new(data)))
             }
-            Some(Node::Dir(_)) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+            Some(Node::Dir(_)) => Err(io::ErrorKind::IsADirectory)?,
             None => Err(not_found()),
         }
     }
@@ -257,7 +257,7 @@ impl FileProvider for InMemoryFileProvider {
                     partial_name,
                 )))
             }
-            Some(Node::Dir(_)) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+            Some(Node::Dir(_)) => Err(io::ErrorKind::IsADirectory)?,
             None => Err(not_found()),
         }
     }

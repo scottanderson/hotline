@@ -1265,8 +1265,7 @@ fn set_attr_in_sidecar(item: &Path, name: &str, value: &[u8]) -> io::Result<()> 
         Err(io::ErrorKind::InvalidInput)?;
     }
     let name = nul_terminated(name);
-    let name_len =
-        u8::try_from(name.len()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let name_len = u8::try_from(name.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
     let entry_len = attr_entry_len(name_len);
     let value_len = wire_u32(value.len() as u64)?;
     loop {

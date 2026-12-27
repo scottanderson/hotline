@@ -26,11 +26,11 @@ impl BannerProvider for UrlBannerProvider {
     }
 
     async fn open_read(&self) -> io::Result<BoxedReader> {
-        Err(io::Error::from(io::ErrorKind::NotFound))
+        Err(io::ErrorKind::NotFound)?
     }
 
     async fn size(&self) -> io::Result<u64> {
-        Err(io::Error::from(io::ErrorKind::NotFound))
+        Err(io::ErrorKind::NotFound)?
     }
 }
 

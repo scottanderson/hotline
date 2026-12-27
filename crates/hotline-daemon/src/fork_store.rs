@@ -155,7 +155,7 @@ impl ForkStore for AppleDoubleStore {
         let claim = self
             .sidecars
             .claim(&path)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::ResourceBusy))?;
+            .ok_or(io::ErrorKind::ResourceBusy)?;
         let writer = apple_double::open_resource_write(item, at, claim)?;
         Ok(Box::new(writer))
     }
@@ -191,11 +191,11 @@ impl ForkStore for NoForkStore {
     }
 
     fn set_finder_info(&self, _item: &Path, _info: FinderInfo) -> io::Result<()> {
-        Err(io::Error::from(io::ErrorKind::Unsupported))
+        Err(io::ErrorKind::Unsupported)?
     }
 
     fn set_comment(&self, _item: &Path, _comment: &str) -> io::Result<()> {
-        Err(io::Error::from(io::ErrorKind::Unsupported))
+        Err(io::ErrorKind::Unsupported)?
     }
 
     fn open_resource_read(&self, _item: &Path, _at: u64) -> io::Result<BoxedReader> {
