@@ -12,6 +12,9 @@ use crate::activity::{AccountAction, Activity};
 use crate::policy::TakenLogin;
 use crate::state::{NotReplaced, ReplacedAccount, SharedState};
 
+/// The kick text for a deleted account.
+pub(super) const ACCOUNT_DELETED: &str = "You are logged in with an account which was deleted.";
+
 impl Session {
     /// [`myTran_NewUser`] (350)
     ///
@@ -87,12 +90,7 @@ impl Session {
     /// the message text for a deleted account.
     pub(super) async fn disconnect_account_sessions(login: &str, state: &SharedState) {
         for target in state.user_ids_for_login(login).await {
-            state
-                .kick(
-                    target,
-                    "You are logged in with an account which was deleted.",
-                )
-                .await;
+            state.kick(target, ACCOUNT_DELETED).await;
         }
     }
 
@@ -2407,7 +2405,7 @@ mod tests {
         assert!(!replies[0].is_error());
         assert!(state.account("bob").await.is_none());
 
-        let kick = rx.try_recv().ok().and_then(RecipientMessage::into_kick);
+        let kick = std::iter::from_fn(|| rx.try_recv().ok()).find_map(RecipientMessage::into_kick);
         assert_eq!(
             kick.as_deref(),
             Some("You are logged in with an account which was deleted.")

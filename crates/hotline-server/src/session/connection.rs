@@ -24,6 +24,7 @@ use tokio::time::Sleep;
 use tokio_util::codec::Framed;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
+use super::accounts::ACCOUNT_DELETED;
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry};
 use crate::banner::BannerKind;
@@ -417,6 +418,12 @@ impl Session {
             Some(RecipientMessage::Console(update)) => {
                 self.apply_console_update(update, state).await;
             }
+            Some(RecipientMessage::AccountDeleted(login)) => {
+                if !self.login.is_empty() && login == self.login {
+                    let end = self.take_until_kick(rx, Some(ACCOUNT_DELETED.into()));
+                    return Ok(ControlFlow::Break(end));
+                }
+            }
             Some(RecipientMessage::Kick(reason)) => {
                 return Ok(ControlFlow::Break(self.take_until_kick(rx, Some(reason))));
             }
@@ -434,7 +441,9 @@ impl Session {
             .filter(|message| {
                 !matches!(
                     message,
-                    RecipientMessage::AccessUpdate(_) | RecipientMessage::Console(_)
+                    RecipientMessage::AccessUpdate(_)
+                        | RecipientMessage::Console(_)
+                        | RecipientMessage::AccountDeleted(_)
                 )
             })
             .take(QUEUE_LEN);
@@ -1082,7 +1091,7 @@ mod tests {
     use hotline_proto::text_encoding;
 
     use super::*;
-    use crate::account::Account;
+    use crate::account::{Account, AccountProvider, InMemoryAccountProvider};
     use crate::session::test_support::*;
 
     #[test]
@@ -2787,6 +2796,71 @@ mod tests {
             reply.string(FieldId::ErrorText).as_deref(),
             Some("You are not allowed to get account information.")
         );
+        Ok(())
+    }
+
+    /// Accounts where a `get` reads the account, and then waits for `go`.
+    #[derive(Default)]
+    struct SlowAccounts {
+        accounts: InMemoryAccountProvider,
+        read: tokio::sync::Notify,
+        go: tokio::sync::Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl AccountProvider for SlowAccounts {
+        async fn get(&self, login: &str) -> Option<Account> {
+            let account = self.accounts.get(login).await;
+            self.read.notify_one();
+            self.go.notified().await;
+            account
+        }
+
+        async fn put(
+            &self,
+            login: Box<str>,
+            account: Account,
+        ) -> std::result::Result<(), Cow<'static, str>> {
+            self.accounts.put(login, account).await
+        }
+
+        async fn delete(&self, login: &str) -> std::result::Result<bool, Cow<'static, str>> {
+            self.accounts.delete(login).await
+        }
+
+        async fn list(&self) -> Vec<(Box<str>, Account)> {
+            self.accounts.list().await
+        }
+    }
+
+    #[tokio::test]
+    async fn login_ends_when_its_account_is_deleted_at_that_time() -> anyhow::Result<()> {
+        let accounts = Arc::new(SlowAccounts::default());
+        let state = state_with_accounts(accounts.clone());
+        let (server, mut client) = run_session(state.clone()).await?;
+        let login = vec![Field::obfuscated_string(FieldId::UserLogin, "guest")];
+        client
+            .send_request(Transaction::request(Opcode::Login, login))
+            .await?;
+        accounts.read.notified().await;
+
+        state
+            .delete_account("guest")
+            .await
+            .map_err(anyhow::Error::msg)?;
+        accounts.go.notify_one();
+
+        let read = async {
+            let mut last = None;
+            while let Some(tx) = client.next().await {
+                last = tx?.string(FieldId::Data);
+            }
+            anyhow::Ok(last)
+        };
+        let last = tokio::time::timeout(Duration::from_secs(5), read).await;
+        assert_eq!(last??.as_deref(), Some(ACCOUNT_DELETED));
+        drop(client);
+        assert!(server.await?.is_ok());
         Ok(())
     }
 

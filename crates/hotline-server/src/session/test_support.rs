@@ -102,6 +102,7 @@ pub(super) fn next_access_update(rx: &mut Inbox) -> anyhow::Result<AccessUpdate>
                 ));
             }
             RecipientMessage::Console(_) => anyhow::bail!("unexpected console update"),
+            RecipientMessage::AccountDeleted(_) => anyhow::bail!("unexpected account delete"),
             RecipientMessage::Kick(_) => anyhow::bail!("unexpected kick"),
         }
     }

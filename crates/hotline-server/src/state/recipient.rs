@@ -18,6 +18,8 @@ pub(crate) enum RecipientMessage {
     AccessUpdate(AccessUpdate),
     /// A console-command-driven change for this exact session to apply.
     Console(ConsoleUpdate),
+    /// The account with this login is deleted. Its sessions end.
+    AccountDeleted(Box<str>),
     /// The notice of a kick, with this reason. The session ends after it.
     Kick(Box<str>),
 }
@@ -78,6 +80,13 @@ impl Recipient {
     /// Queue `update` in the queue of the updates, which is never full.
     pub(crate) fn send_console_update(&self, update: ConsoleUpdate) {
         let _ = self.updates.send(RecipientMessage::Console(update));
+    }
+
+    /// Queue the delete of the account `login` in the queue of the updates.
+    pub(crate) fn send_account_deleted(&self, login: &str) {
+        let _ = self
+            .updates
+            .send(RecipientMessage::AccountDeleted(login.into()));
     }
 
     /// End the session. It writes the queued messages up to a kick notice,

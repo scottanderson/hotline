@@ -1982,11 +1982,17 @@ impl SharedState {
         self.flood().reset(user_id).await;
     }
 
-    /// Delete an account. The error names `login`.
+    /// Delete an account, and end the sessions logged in under `login`. The
+    /// error names `login`.
     pub async fn delete_account(&self, login: &str) -> Result<(), Cow<'static, str>> {
         let _writes = self.account_writes.lock().await;
         match self.accounts().delete(login).await {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                for recipient in self.recipients.read().await.values() {
+                    recipient.send_account_deleted(login);
+                }
+                Ok(())
+            }
             Ok(false) => Err(format!("No account with login “{login}”."))?,
             Err(error) => Err(format!("Cannot delete account “{login}”:\r{error}"))?,
         }
