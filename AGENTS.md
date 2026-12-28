@@ -39,9 +39,10 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Each other commit is the smallest change that does all of its task. It
   keeps each line that can stay as it is. It does not edit a test that
   still compiles and still tests the same behavior.
-- Show the user the code of each option before you add or change a type,
-  a trait or a `pub` signature. Measure or build a prototype first when
-  that helps the choice.
+- Show the user the code of each option before you add or change a public
+  type, trait or signature. Measure or build a prototype first when that
+  helps the choice. A shape that is not public needs no request when you
+  are confident that it fits the task. Show it in the report.
 - Add a trait, a generic parameter or a helper only when two callers
   use it now.
 - Each commit stands alone. It adds no code that only a later commit
