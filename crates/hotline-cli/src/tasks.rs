@@ -61,8 +61,8 @@ impl Kind {
 /// A request as the task list shows it.
 #[derive(Debug, Clone)]
 pub(crate) struct Task {
-    /// The text of the row, `None` for a request with no row.
-    label: Option<Box<str>>,
+    /// The text of the row.
+    label: Box<str>,
     kind: Kind,
 }
 
@@ -92,17 +92,9 @@ impl Task {
         Self::new(Kind::Tracker, label)
     }
 
-    /// A request with no row, such as a keep-alive.
-    pub(crate) const fn unlisted() -> Self {
-        Self {
-            label: None,
-            kind: Kind::Change,
-        }
-    }
-
     fn new(kind: Kind, label: impl Into<Box<str>>) -> Self {
         Self {
-            label: Some(label.into()),
+            label: label.into(),
             kind,
         }
     }
@@ -150,14 +142,28 @@ struct Running {
     id: u64,
     /// When the user started the first request of the chain.
     started: Instant,
-    task: Task,
+    task: Option<Task>,
     step: BoxFuture<'static, Step>,
 }
 
+impl<T: Send + 'static> Pending<T> {
+    /// Run the request in `tasks`, then give its value to `then`. Each
+    /// request after it in a chain runs as the same task, in the same row.
+    pub(crate) fn start(
+        mut self,
+        tasks: &mut Tasks,
+        then: impl FnOnce(T, &mut ClientSession, &mut View, &mut Tasks) + Send + 'static,
+    ) {
+        tasks.last_id = tasks.last_id.wrapping_add(1);
+        let task = self.task.take();
+        tasks.spawn(tasks.last_id, Instant::now(), task, self, then, false);
+    }
+}
+
 impl Pending<()> {
-    /// Run the request with no row in the task list.
+    /// Run the request in `tasks`.
     pub(crate) fn run(self, tasks: &mut Tasks) {
-        tasks.run(Task::unlisted(), self);
+        self.start(tasks, |(), _, _, _| {});
     }
 }
 
@@ -186,31 +192,19 @@ impl Default for Tasks {
 }
 
 impl Tasks {
-    /// Run `request` as `task`, then give its value to `then`. Each request
-    /// after it in a chain runs as the same task, in the same row.
-    pub(crate) fn start<T: Send + 'static>(
-        &mut self,
-        task: Task,
-        request: Pending<T>,
-        then: impl FnOnce(T, &mut ClientSession, &mut View, &mut Self) + Send + 'static,
-    ) {
-        self.last_id = self.last_id.wrapping_add(1);
-        self.spawn(self.last_id, Instant::now(), task, request, then, false);
-    }
-
     /// Run `request` as the request `id`, whose chain started at `started`.
     /// `failed` is `true` if an earlier reply of its chain showed an error.
     fn spawn<T: Send + 'static>(
         &mut self,
         id: u64,
         started: Instant,
-        task: Task,
+        task: Option<Task>,
         request: Pending<T>,
         then: impl FnOnce(T, &mut ClientSession, &mut View, &mut Self) + Send + 'static,
         failed: bool,
     ) {
         let next_task = task.clone();
-        let keeps_row = task.kind.keeps_row();
+        let keeps_row = task.as_ref().is_some_and(|task| task.kind.keeps_row());
         let step = async move {
             let apply = request.reply().await;
             let step: Step = Box::new(move |session, view, tasks| {
@@ -241,11 +235,6 @@ impl Tasks {
         });
     }
 
-    /// Run `request` as `task`.
-    pub(crate) fn run(&mut self, task: Task, request: Pending<()>) {
-        self.start(task, request, |(), _, _, _| {});
-    }
-
     /// Stop the request `id`. Its reply does nothing.
     pub(crate) fn cancel(&mut self, id: u64) {
         self.running.retain(|r| r.id != id);
@@ -255,7 +244,11 @@ impl Tasks {
     /// Stop each request of the connection, and drop the rows of the
     /// connection. A request to a tracker goes on.
     pub(crate) fn end_connection(&mut self) {
-        self.running.retain(|r| r.task.kind == Kind::Tracker);
+        self.running.retain(|r| {
+            r.task
+                .as_ref()
+                .is_some_and(|task| task.kind == Kind::Tracker)
+        });
         let running = &self.running;
         self.shown
             .retain(|(_, row)| running.iter().any(|r| TaskId::Request(r.id) == row.id));
@@ -310,10 +303,11 @@ impl Tasks {
     /// their start.
     fn running_rows(&self, session: &ClientSession) -> Vec<(Instant, TaskRow)> {
         let requests = self.running.iter().filter_map(|r| {
+            let task = r.task.as_ref()?;
             let row = TaskRow {
                 id: TaskId::Request(r.id),
-                label: r.task.label.as_deref()?.to_string(),
-                stop: r.task.kind.stop(),
+                label: task.label.to_string(),
+                stop: task.kind.stop(),
                 queued: false,
                 ratio: None,
             };
@@ -370,13 +364,9 @@ mod tests {
     async fn a_reply_runs_its_then_step() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
         let request = session.get_file_name_list(HlPath::default());
-        tasks.start(
-            Task::read("Listing root folder..."),
-            request,
-            |listed, _, view, _| {
-                view.news_count = usize::from(listed);
-            },
-        );
+        request.start(&mut tasks, |listed, _, view, _| {
+            view.news_count = usize::from(listed);
+        });
         assert!(tasks.is_busy());
         let step = tasks.next().await.context("no task gave a step")?;
         let mut view = View::default();
@@ -390,11 +380,7 @@ mod tests {
     async fn a_cancelled_request_gives_no_step() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
         let request = session.get_file_name_list(HlPath::default());
-        tasks.start(
-            Task::read("Listing root folder..."),
-            request,
-            |_, _, _, _| {},
-        );
+        request.start(&mut tasks, |_, _, _, _| {});
         tasks.cancel(1);
         assert!(!tasks.is_busy());
         assert!(tasks.next().await.is_none());
@@ -426,7 +412,8 @@ mod tests {
     #[tokio::test]
     async fn rows_keep_a_finished_request_for_a_moment() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
+        let request = session.get_file_name_list(HlPath::default());
+        request.start(&mut tasks, |_, _, _, _| {});
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -444,11 +431,12 @@ mod tests {
     #[tokio::test]
     async fn rows_keep_the_order_the_user_started_them() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
+        let request = session.get_file_name_list(HlPath::default());
+        request.start(&mut tasks, |_, _, _, _| {});
         update(&mut tasks, &mut session);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
-        tasks.run(Task::read("Transferring messages..."), session.get_msgs());
+        session.get_msgs().run(&mut tasks);
         let rows = update(&mut tasks, &mut session);
         let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(
@@ -462,7 +450,7 @@ mod tests {
     #[tokio::test]
     async fn rows_leave_out_an_unlisted_request() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.run(Task::unlisted(), session.get_msgs());
+        session.keep_alive().run(&mut tasks);
         assert!(tasks.is_busy());
         assert!(update(&mut tasks, &mut session).is_empty());
         let step = tasks.next().await.context("no task gave a step")?;
@@ -475,11 +463,9 @@ mod tests {
     async fn rows_drop_a_failed_request_at_once() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
         let missing = HlPath::new(["missing"]);
-        tasks.start(
-            Task::read("Listing folder “missing”"),
-            session.get_file_name_list(missing),
-            |_, _, _, _| {},
-        );
+        session
+            .get_file_name_list(missing)
+            .start(&mut tasks, |_, _, _, _| {});
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -490,11 +476,9 @@ mod tests {
     #[tokio::test]
     async fn rows_drop_a_request_whose_then_shows_an_error() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.start(
-            Task::read("Listing root folder..."),
-            session.get_msgs(),
-            |(), session, _, _| session.show_error("not shown"),
-        );
+        session.get_msgs().start(&mut tasks, |(), session, _, _| {
+            session.show_error("not shown")
+        });
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("missing")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -509,7 +493,7 @@ mod tests {
         let request = session
             .get_file_name_list(missing)
             .and_then(|session, _| session.get_msgs());
-        tasks.run(Task::read("Listing folder “missing”"), request);
+        request.run(&mut tasks);
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -523,7 +507,9 @@ mod tests {
     #[tokio::test]
     async fn rows_drop_the_start_of_a_transfer_at_once() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.run(Task::transfer("Downloading “a”"), session.get_msgs());
+        let mut request = session.get_msgs();
+        request.task = Some(Task::transfer("Downloading “a”"));
+        request.run(&mut tasks);
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -534,7 +520,7 @@ mod tests {
     #[tokio::test]
     async fn rows_drop_a_cancelled_request_at_once() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
+        session.get_msgs().run(&mut tasks);
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         tasks.cancel(1);
         assert!(update(&mut tasks, &mut session).is_empty());
@@ -547,13 +533,10 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?.to_string();
         drop(listener);
-        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
-        let request = ClientSession::list_tracker(address.into_boxed_str(), text_encoding::DEFAULT);
-        tasks.start(
-            Task::tracker("Listing tracker “a”"),
-            request,
-            |_, _, _, _| {},
-        );
+        session.get_msgs().run(&mut tasks);
+        let request =
+            ClientSession::list_tracker(address.into_boxed_str(), "a", text_encoding::DEFAULT);
+        request.start(&mut tasks, |_, _, _, _| {});
         assert_eq!(update(&mut tasks, &mut session).len(), 2);
         tasks.end_connection();
         let rows = update(&mut tasks, &mut session);
@@ -581,7 +564,7 @@ mod tests {
     #[tokio::test]
     async fn rows_show_a_request_at_once() -> anyhow::Result<()> {
         let (mut tasks, mut session) = tasks().await?;
-        tasks.run(Task::login("Logging in..."), session.get_msgs());
+        session.accept_agreement().run(&mut tasks);
         assert_eq!(
             update(&mut tasks, &mut session),
             [TaskRow {

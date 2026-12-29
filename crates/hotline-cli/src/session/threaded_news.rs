@@ -8,6 +8,7 @@ use hotline_proto::types::{HlDate, HlPath, NewsArticleSummary, NewsCategoryListE
 
 use super::{ClientSession, Pending, failure};
 use crate::line::{Line, LineKind};
+use crate::tasks::Task;
 
 /// The kind of folder in threaded news.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +66,7 @@ impl NewsFolderNode {
 
     /// The folder's own name.
     pub(crate) fn name(&self) -> &str {
-        self.path.components.last().map_or("", String::as_str)
+        self.path.name()
     }
 
     /// How deep the folder is in the tree. 0 at the root.
@@ -170,7 +171,8 @@ impl ClientSession {
         let client = self.client();
         let root = HlPath::default();
         let reply = async move { client?.get_news_cat_name_list(&root).await };
-        Pending::wait(reply).map(|session, entries| match entries {
+        let task = Task::read("Listing root news bundle...");
+        Pending::wait(task, reply).map(|session, entries| match entries {
             Ok(entries) => {
                 let root = HlPath::default();
                 let nodes = entries.into_iter().map(|e| NewsFolderNode::new(&root, e));
@@ -207,15 +209,17 @@ impl ClientSession {
         let Some(path) = self.news_category.clone() else {
             return Pending::ready(());
         };
+        let name = path.name();
         let client = self.client();
         Pending::report(
+            Task::read(format!("Listing news category “{name}”")),
+            "failed to list articles",
             async move {
                 client?
                     .get_news_art_name_list(&path)
                     .await
                     .map(|articles| (articles, path))
             },
-            "failed to list articles",
             |session: &mut Self, (articles, path)| {
                 if session.news_category.as_ref() == Some(&path) {
                     session.news_threads = threaded(articles);
@@ -247,13 +251,14 @@ impl ClientSession {
         let path = node.path.clone();
         let client = self.client();
         Pending::report(
+            Task::read(format!("Listing news bundle “{}”", node.name())),
+            "failed to list news",
             async move {
                 client?
                     .get_news_cat_name_list(&path)
                     .await
                     .map(|entries| (entries, path))
             },
-            "failed to list news",
             |session: &mut Self, (entries, path)| session.add_news_children(&path, entries),
         )
     }
@@ -342,8 +347,9 @@ impl ClientSession {
         let client = self.client();
         let (id, date) = (summary.id, summary.date);
         Pending::report(
-            async move { client?.get_news_art_data(&path, id, TEXT_PLAIN).await },
+            Task::read(format!("Getting news article “{}”", summary.title)),
             "failed to read the article",
+            async move { client?.get_news_art_data(&path, id, TEXT_PLAIN).await },
             move |session: &mut Self, article| {
                 Some(ArticleText {
                     id,
@@ -370,10 +376,11 @@ impl ClientSession {
         let Some(path) = self.news_category.clone() else {
             return Pending::ready(());
         };
+        let task = Task::change(format!("Posting article {title}"));
         let title = title.to_string();
         let text = text_encoding::to_wire_lines(text);
         let client = self.client();
-        Pending::wait(async move {
+        Pending::wait(task, async move {
             client?
                 .post_news_art(&path, parent_id, &title, &text)
                 .await
@@ -448,13 +455,16 @@ impl ClientSession {
     pub(crate) fn delete_news_item(&self, target: NewsTarget, replies: bool) -> Pending<()> {
         match target {
             NewsTarget::Folder(index) => {
-                let Some(path) = self.news_folder(index).map(|node| node.path.clone()) else {
+                let Some(node) = self.news_folder(index) else {
                     return Pending::ready(());
                 };
+                let (kind, name) = (node.kind.label(), node.name());
+                let path = node.path.clone();
                 let client = self.client();
                 Pending::report(
-                    async move { client?.del_news_item(&path).await.map(|()| path) },
+                    Task::change(format!("Deleting news {kind} {name}")),
                     "failed to delete",
+                    async move { client?.del_news_item(&path).await.map(|()| path) },
                     |session: &mut Self, path| session.remove_news_folder(&path),
                 )
             }
@@ -465,8 +475,10 @@ impl ClientSession {
                     return Pending::ready(());
                 };
                 let id = thread.summary.id;
+                let title = &thread.summary.title;
+                let task = Task::change(format!("Deleting article {title}"));
                 let client = self.client();
-                Pending::wait(async move {
+                Pending::wait(task, async move {
                     client?
                         .del_news_art(&path, id, replies)
                         .await
@@ -514,9 +526,10 @@ impl ClientSession {
         let path = bundle
             .and_then(|index| self.news_folder_path(index))
             .unwrap_or_default();
+        let task = Task::change(format!("Create news {} “{name}”", kind.label()));
         let name = name.to_string();
         let client = self.client();
-        Pending::wait(async move {
+        Pending::wait(task, async move {
             let client = client?;
             let created = match kind {
                 NewsFolder::Category => client.new_news_cat(&path, &name).await,

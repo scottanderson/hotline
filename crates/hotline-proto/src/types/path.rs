@@ -36,6 +36,11 @@ impl HlPath {
         }
     }
 
+    /// The last name. Empty for an empty path.
+    pub fn name(&self) -> &str {
+        self.components.last().map_or("", String::as_str)
+    }
+
     /// The path of the folder that holds this one. `None` for an empty path.
     pub fn parent(&self) -> Option<Self> {
         let (_, parent) = self.components.split_last()?;
@@ -123,8 +128,10 @@ mod tests {
         let games = HlPath::default().join("Games");
         let doom = games.join("Doom");
         assert_eq!(doom, HlPath::new(["Games", "Doom"]));
+        assert_eq!(doom.name(), "Doom");
         assert_eq!(doom.parent(), Some(games));
         assert_eq!(HlPath::default().parent(), None);
+        assert_eq!(HlPath::default().name(), "");
     }
 
     #[test]

@@ -22,14 +22,16 @@ impl ClientSession {
         let client = self.client();
         if self.server_at_least(KEEP_ALIVE_VERSION) {
             return Pending::report(
-                async move { client?.keep_connection_alive().await },
+                None,
                 "failed to keep the connection",
+                async move { client?.keep_connection_alive().await },
                 |_, ()| {},
             );
         }
         Pending::report(
-            async move { client?.get_user_name_list().await },
+            None,
             "failed to fetch user list",
+            async move { client?.get_user_name_list().await },
             |session: &mut Self, users| session.users = users,
         )
     }

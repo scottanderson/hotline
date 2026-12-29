@@ -16,6 +16,7 @@ use hotline_proto::consts::Access;
 
 use super::{ClientSession, Pending, failure};
 use crate::line::{Line, LineKind};
+use crate::tasks::Task;
 
 /// The lowest server version that lists and saves accounts in bulk.
 const BULK_ACCOUNTS_VERSION: u16 = 184;
@@ -45,7 +46,8 @@ impl ClientSession {
         }
         let client = self.client();
         let reply = async move { client?.get_user_list().await };
-        Pending::wait(reply).map(|session, accounts| match accounts {
+        let task = Task::read("Transferring list of accounts...");
+        Pending::wait(task, reply).map(|session, accounts| match accounts {
             Ok(mut accounts) => {
                 accounts.sort_by(|a, b| a.login.cmp(&b.login));
                 session.accounts = Some(accounts);
@@ -63,8 +65,9 @@ impl ClientSession {
         let login = login.to_string();
         let failed = format!("failed to open {login}");
         Pending::report(
-            async move { client?.get_user(&login).await },
+            Task::read(format!("Opening account “{login}”")),
             failed,
+            async move { client?.get_user(&login).await },
             |session: &mut Self, account| {
                 session.keep_account(account.clone());
                 Some(account)
@@ -85,7 +88,11 @@ impl ClientSession {
         }
         let client = self.client();
         let login = account.login.clone();
-        Pending::wait(async move {
+        let task = Task::change(match &old_login {
+            None => format!("Creating account “{login}”"),
+            Some(old) => format!("Modifying account “{old}”"),
+        });
+        Pending::wait(task, async move {
             let client = client?;
             if bulk {
                 let change = AccountChange::Save { old_login, account };
@@ -114,6 +121,8 @@ impl ClientSession {
         let login = login.to_string();
         let failed = format!("failed to delete {login}");
         Pending::report(
+            Task::change(format!("Deleting account “{login}”")),
+            failed,
             async move {
                 let client = client?;
                 let deleted = if bulk {
@@ -124,7 +133,6 @@ impl ClientSession {
                 };
                 deleted.map(|()| login)
             },
-            failed,
             |session: &mut Self, login| {
                 if let Some(accounts) = &mut session.accounts {
                     accounts.retain(|a| *a.login != *login);

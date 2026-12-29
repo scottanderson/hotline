@@ -6,6 +6,7 @@ use hotline_proto::{FieldId, IncomingRequest, Transaction};
 
 use super::{ChatInvite, ChatRoom, ClientSession, Pending, display_text};
 use crate::line::LineKind;
+use crate::tasks::Task;
 
 /// The most invitations that wait for an answer.
 const MAX_INVITES: usize = 16;
@@ -132,8 +133,9 @@ impl ClientSession {
     pub(crate) fn invite_new_chat(&self, user_id: u16) -> Pending<Option<u32>> {
         let client = self.client();
         Pending::report(
-            async move { client?.invite_new_chat(user_id).await },
+            Task::change("Opening private chat..."),
             "failed to open a chat",
+            async move { client?.invite_new_chat(user_id).await },
             |session: &mut Self, joined| Some(session.add_room(joined)),
         )
     }
@@ -145,7 +147,7 @@ impl ClientSession {
         let client = self.client();
         let name = self.user_name(user_id);
         let reply = async move { client?.invite_to_chat(chat_id, user_id).await };
-        Pending::wait(reply).map(move |session, sent| {
+        Pending::wait(None, reply).map(move |session, sent| {
             let Some(room) = session.room_mut(chat_id) else {
                 return;
             };
@@ -162,8 +164,9 @@ impl ClientSession {
     pub(crate) fn join_chat(&self, chat_id: u32) -> Pending<Option<u32>> {
         let client = self.client();
         Pending::report(
-            async move { client?.join_chat(chat_id).await },
+            Task::change("Joining private chat..."),
             "failed to join the chat",
+            async move { client?.join_chat(chat_id).await },
             |session: &mut Self, joined| Some(session.add_room(joined)),
         )
     }
@@ -182,8 +185,9 @@ impl ClientSession {
     pub(crate) fn reject_chat_invite(&self, chat_id: u32) -> Pending<()> {
         let client = self.client();
         Pending::report(
-            async move { client?.reject_chat_invite(chat_id).await },
+            None,
             "failed to decline",
+            async move { client?.reject_chat_invite(chat_id).await },
             |_, ()| {},
         )
     }
@@ -195,8 +199,9 @@ impl ClientSession {
         self.rooms.retain(|room| room.id != chat_id);
         let client = self.client();
         Pending::report(
-            async move { client?.leave_chat(chat_id).await },
+            None,
             "failed to leave the chat",
+            async move { client?.leave_chat(chat_id).await },
             |_, ()| {},
         )
     }
@@ -208,7 +213,7 @@ impl ClientSession {
         let client = self.client();
         let subject = subject.to_owned();
         let reply = async move { client?.set_chat_subject(chat_id, &subject).await };
-        Pending::wait(reply).map(move |session, sent| {
+        Pending::wait(None, reply).map(move |session, sent| {
             if let Err(e) = sent
                 && let Some(room) = session.room_mut(chat_id)
             {
@@ -222,7 +227,7 @@ impl ClientSession {
         let client = self.client();
         let line = text_encoding::to_wire_lines(line);
         let reply = async move { client?.send_room_chat(chat_id, &line).await };
-        Pending::wait(reply).map(move |session, sent| {
+        Pending::wait(None, reply).map(move |session, sent| {
             if let Err(e) = sent
                 && let Some(room) = session.room_mut(chat_id)
             {

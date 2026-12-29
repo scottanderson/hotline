@@ -40,6 +40,7 @@ pub(crate) use threaded_news::{
 pub(crate) use transfers::{TransferLine, without_lnk};
 
 use crate::line::{Line, LineKind, Scrollback};
+use crate::tasks::Task;
 
 pub(crate) struct ClientSession {
     pub name: Box<str>,
@@ -194,8 +195,9 @@ impl ClientSession {
             Ok((agreed, users))
         };
         Pending::report(
-            joined,
+            Task::login("Logging in..."),
             "failed to complete login",
+            joined,
             |session: &mut Self, (agreed, users)| {
                 if let Err(e) = agreed {
                     session.push(failure("failed to complete login", &e), LineKind::Error);
@@ -487,8 +489,9 @@ impl ClientSession {
         let client = self.client();
         let text = to_wire_lines(text);
         Pending::report(
-            async move { client?.user_broadcast(&text).await },
+            Task::change("Broadcasting..."),
             "failed to broadcast",
+            async move { client?.user_broadcast(&text).await },
             |_, ()| {},
         )
     }
@@ -499,8 +502,9 @@ impl ClientSession {
         let client = self.client();
         let line = to_wire_lines(line);
         Pending::report(
-            async move { client?.send_chat(&line).await },
+            None,
             "failed to send",
+            async move { client?.send_chat(&line).await },
             |_, ()| {},
         )
     }
@@ -511,8 +515,9 @@ impl ClientSession {
     pub(crate) fn get_client_info_text(&self, user_id: u16) -> Pending<Option<ClientInfoText>> {
         let client = self.client();
         Pending::report(
-            async move { client?.get_client_info_text(user_id).await },
+            Task::read(format!("Get info for “{}”", self.user_name(user_id))),
             "failed to get info",
+            async move { client?.get_client_info_text(user_id).await },
             |_, info| Some(info),
         )
     }
@@ -520,8 +525,9 @@ impl ClientSession {
     pub(crate) fn get_msgs(&self) -> Pending<()> {
         let client = self.client();
         Pending::report(
-            async move { client?.get_msgs().await },
+            Task::read("Transferring messages..."),
             "failed to get news",
+            async move { client?.get_msgs().await },
             |session: &mut Self, news| {
                 if session.news.as_ref() != Some(&news) {
                     session.news_revision = session.news_revision.wrapping_add(1);
@@ -536,15 +542,20 @@ impl ClientSession {
     ///
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
     pub(crate) fn get_file_name_list(&self, path: HlPath) -> Pending<bool> {
+        let task = Task::read(match path.components.last() {
+            Some(name) => format!("Listing folder “{name}”"),
+            None => "Listing root folder...".into(),
+        });
         let client = self.client();
         Pending::report(
+            task,
+            "failed to list files",
             async move {
                 client?
                     .get_file_name_list(&path)
                     .await
                     .map(|files| (files, path))
             },
-            "failed to list files",
             |session: &mut Self, (files, path)| {
                 session.files = Some(files);
                 session.file_path = path;
@@ -557,8 +568,9 @@ impl ClientSession {
         let client = self.client();
         let text = to_wire_lines(text);
         Pending::report(
-            async move { client?.old_post_news(&text).await },
+            Task::change("Posting message..."),
             "failed to post news",
+            async move { client?.old_post_news(&text).await },
             |_, ()| {},
         )
     }
@@ -580,7 +592,7 @@ impl ClientSession {
     pub(crate) fn set_client_user_info(&self, info: ClientUserInfo) -> Pending<()> {
         let client = self.client();
         let reply = async move { client?.set_client_user_info(&info).await.map(|()| info) };
-        Pending::report(reply, "failed to change options", Self::set_user_info)
+        Pending::report(None, "failed to change options", reply, Self::set_user_info)
     }
 
     /// Keep `info` as this user's name, icon, and options for the next
@@ -600,8 +612,9 @@ impl ClientSession {
         let name = self.user_name(user_id);
         let failed = format!("failed to disconnect {name}");
         Pending::report(
-            async move { client?.disconnect_user(user_id, &name, ban).await },
+            Task::change(format!("Disconnect user “{name}”")),
             failed,
+            async move { client?.disconnect_user(user_id, &name, ban).await },
             |_, ()| {},
         )
     }
@@ -624,13 +637,14 @@ impl ClientSession {
         let client = self.client();
         let text = to_wire_lines(text);
         Pending::report(
+            Task::change("Sending private message..."),
+            "failed to send",
             async move {
                 client?
                     .send_instant_msg(user_id, &text, quote.as_deref())
                     .await
                     .map(|()| text)
             },
-            "failed to send",
             move |session: &mut Self, text| {
                 let to = session.user_name(user_id);
                 session.push(format!("[PM to {to}] {text}"), LineKind::Chat);

@@ -4,16 +4,19 @@ use hotline_proto::text_encoding::Encoding;
 use hotline_tracker::ServerList;
 
 use super::{ClientSession, Pending};
+use crate::tasks::Task;
 use crate::tracker;
 
 impl ClientSession {
-    /// Ask the tracker at `address` for its servers. A failure shows its
-    /// text as an error line, and the error is that text.
+    /// Ask the tracker `name` at `address` for its servers. A failure shows
+    /// its text as an error line, and the error is that text.
     pub(crate) fn list_tracker(
         address: Box<str>,
+        name: &str,
         encoding: Encoding,
     ) -> Pending<Result<ServerList, Box<str>>> {
-        Pending::new(async move {
+        let task = Task::tracker(format!("Listing tracker “{name}”"));
+        Pending::new(task, async move {
             let list = tracker::query(&address, encoding).await;
             move |session: &mut Self| {
                 list.map_err(|e| {
@@ -39,7 +42,8 @@ mod tests {
         let address = listener.local_addr()?.to_string();
         drop(listener);
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let request = ClientSession::list_tracker(address.into_boxed_str(), text_encoding::DEFAULT);
+        let request =
+            ClientSession::list_tracker(address.into_boxed_str(), "a", text_encoding::DEFAULT);
         let error = request
             .finish(&mut session)
             .await

@@ -9,6 +9,7 @@ use hotline_client::ClientError;
 
 use super::{ClientSession, display_text};
 use crate::line::{Line, LineKind};
+use crate::tasks::Task;
 
 /// The error line of a request that fails with `e`. A server error shows
 /// only its text, or `failed` with "unknown error" when it has no text.
@@ -48,33 +49,40 @@ pub(crate) enum Next<T> {
 /// A request whose future needs no session. Its reply then changes the
 /// session and gives a `T`.
 #[must_use]
-pub(crate) struct Pending<T>(BoxFuture<'static, Apply<T>>);
+pub(crate) struct Pending<T> {
+    /// The row of the request in the task list. `None` shows no row.
+    pub(crate) task: Option<Task>,
+    reply: BoxFuture<'static, Apply<T>>,
+}
 
 impl<T: 'static> Pending<T> {
     /// Wait for `future`, then apply its output to the session.
-    pub(super) fn new<F, A>(future: F) -> Self
+    pub(super) fn new<F, A>(task: impl Into<Option<Task>>, future: F) -> Self
     where
         F: Future<Output = A> + Send + 'static,
         A: FnOnce(&mut ClientSession) -> T + Send + 'static,
     {
-        Self(Box::pin(async move {
+        let reply = Box::pin(async move {
             let apply = future.await;
             Box::new(move |session: &mut ClientSession| Next::Done(apply(session))) as Apply<T>
-        }))
+        });
+        let task = task.into();
+        Self { task, reply }
     }
 
     /// Wait for `future`, then give its value to `ok`. A failure shows its
     /// [`failure`] as an error line, and gives `T::default()`.
     pub(super) fn report<V>(
-        future: impl Future<Output = Result<V, ClientError>> + Send + 'static,
+        task: impl Into<Option<Task>>,
         failed: impl Display + Send + 'static,
+        future: impl Future<Output = Result<V, ClientError>> + Send + 'static,
         ok: impl FnOnce(&mut ClientSession, V) -> T + Send + 'static,
     ) -> Self
     where
         T: Default,
         V: Send + 'static,
     {
-        Self::new(async move {
+        Self::new(task, async move {
             let result = future.await;
             move |session: &mut ClientSession| match result {
                 Ok(value) => ok(session, value),
@@ -87,12 +95,12 @@ impl<T: 'static> Pending<T> {
     }
 
     /// Wait for `future`, and give its output.
-    pub(super) fn wait<F>(future: F) -> Self
+    pub(super) fn wait<F>(task: impl Into<Option<Task>>, future: F) -> Self
     where
         F: Future<Output = T> + Send + 'static,
         T: Send,
     {
-        Self::new(async move {
+        Self::new(task, async move {
             let value = future.await;
             move |_: &mut ClientSession| value
         })
@@ -103,7 +111,7 @@ impl<T: 'static> Pending<T> {
     where
         T: Send,
     {
-        Self::wait(async move { value })
+        Self::wait(None, async move { value })
     }
 
     /// After this reply, run the request that `next` makes from its value.
@@ -111,13 +119,15 @@ impl<T: 'static> Pending<T> {
         self,
         next: impl FnOnce(&mut ClientSession, T) -> Pending<U> + Send + 'static,
     ) -> Pending<U> {
-        Pending(Box::pin(async move {
-            let apply = self.0.await;
+        let reply = Box::pin(async move {
+            let apply = self.reply.await;
             Box::new(move |session: &mut ClientSession| match apply(session) {
                 Next::Done(value) => Next::Then(next(session, value)),
                 Next::Then(request) => Next::Then(request.and_then(next)),
             }) as Apply<U>
-        }))
+        });
+        let task = self.task;
+        Pending { task, reply }
     }
 
     /// After this reply, change its value with `f`.
@@ -125,25 +135,27 @@ impl<T: 'static> Pending<T> {
         self,
         f: impl FnOnce(&mut ClientSession, T) -> U + Send + 'static,
     ) -> Pending<U> {
-        Pending(Box::pin(async move {
-            let apply = self.0.await;
+        let reply = Box::pin(async move {
+            let apply = self.reply.await;
             Box::new(move |session: &mut ClientSession| match apply(session) {
                 Next::Done(value) => Next::Done(f(session, value)),
                 Next::Then(request) => Next::Then(request.map(f)),
             }) as Apply<U>
-        }))
+        });
+        let task = self.task;
+        Pending { task, reply }
     }
 
     /// Wait for the reply. The caller applies it to the session.
     pub(crate) async fn reply(self) -> impl FnOnce(&mut ClientSession) -> Next<T> + Send {
-        self.0.await
+        self.reply.await
     }
 
     /// Run the request and each request after it on `session`.
     #[cfg(test)]
     pub(crate) async fn finish(mut self, session: &mut ClientSession) -> T {
         loop {
-            match (self.0.await)(session) {
+            match (self.reply.await)(session) {
                 Next::Done(value) => return value,
                 Next::Then(request) => self = request,
             }

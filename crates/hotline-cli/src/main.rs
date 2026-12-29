@@ -43,7 +43,7 @@ use ratatui::widgets::{ListState, TableState};
 use session::{
     ClientSession, Disconnect, EventOutcome, KEEP_ALIVE, Mode, NewsFolder, NewsTarget, TransferLine,
 };
-use tasks::{Step, Task, TaskId, Tasks};
+use tasks::{Step, TaskId, Tasks};
 use tokio::sync::mpsc;
 use transfer::Conflict;
 use view::{AccountForm, Action, ConnectForm, Focus, Modal, OptionsForm, TextBox, View};
@@ -244,7 +244,7 @@ async fn run(
                 }
                 match session.apply_server_event(&tx) {
                     EventOutcome::NeedsAgreementAccept => {
-                        tasks.run(Task::login("Logging in..."), session.accept_agreement());
+                        session.accept_agreement().run(&mut tasks);
                     }
                     EventOutcome::Disconnected(reason) => ended = Some(reason),
                     EventOutcome::Applied => {}
@@ -261,8 +261,7 @@ async fn run(
                             match key.code {
                                 KeyCode::Esc => should_quit = true,
                                 KeyCode::Enter => {
-                                    let request = session.accept_agreement();
-                                    tasks.run(Task::login("Logging in..."), request);
+                                    session.accept_agreement().run(&mut tasks);
                                 }
                                 _ => {}
                             }
@@ -348,9 +347,8 @@ async fn run(
                 name,
                 address,
             } => {
-                let task = Task::tracker(format!("Listing tracker “{name}”"));
-                let request = ClientSession::list_tracker(address, encoding);
-                tasks.start(task, request, move |list, session, view, _| {
+                let request = ClientSession::list_tracker(address, &name, encoding);
+                request.start(&mut tasks, move |list, session, view, _| {
                     show_tracker_list(index, &name, list, session, view);
                 });
             }
@@ -781,14 +779,11 @@ fn request(
     tasks: &mut Tasks,
     lines: &mpsc::UnboundedSender<TransferLine>,
 ) {
-    match action {
-        Action::SendChat(text) => session.send_chat(&text).run(tasks),
-        Action::SendRoomChat { chat_id, text } => {
-            session.send_room_chat(chat_id, &text).run(tasks);
-        }
+    let request = match action {
+        Action::SendChat(text) => session.send_chat(&text),
+        Action::SendRoomChat { chat_id, text } => session.send_room_chat(chat_id, &text),
         Action::InviteNewChat(user_id) => {
-            let request = session.invite_new_chat(user_id);
-            tasks.start(Task::change("Opening private chat..."), request, show_room);
+            return session.invite_new_chat(user_id).start(tasks, show_room);
         }
         Action::PickInvitee(chat_id) => {
             let members = ui::tab_users(session, view::Tab::Room(chat_id));
@@ -803,16 +798,14 @@ fn request(
                 users,
                 selected: 0,
             });
+            return;
         }
-        Action::InviteToChat { chat_id, user_id } => {
-            session.invite_to_chat(chat_id, user_id).run(tasks);
-        }
+        Action::InviteToChat { chat_id, user_id } => session.invite_to_chat(chat_id, user_id),
         Action::JoinChat(chat_id) => {
-            let request = session.join_chat(chat_id);
-            tasks.start(Task::change("Joining private chat..."), request, show_room);
+            return session.join_chat(chat_id).start(tasks, show_room);
         }
-        Action::RejectChatInvite(chat_id) => session.reject_chat_invite(chat_id).run(tasks),
-        Action::LeaveChat(chat_id) => session.leave_chat(chat_id).run(tasks),
+        Action::RejectChatInvite(chat_id) => session.reject_chat_invite(chat_id),
+        Action::LeaveChat(chat_id) => session.leave_chat(chat_id),
         Action::EditChatSubject(chat_id) => {
             let input = session
                 .room(chat_id)
@@ -822,82 +815,60 @@ fn request(
                 chat_id,
                 input: input.into(),
             });
+            return;
         }
-        Action::SetChatSubject { chat_id, subject } => {
-            session.set_chat_subject(chat_id, &subject).run(tasks);
-        }
+        Action::SetChatSubject { chat_id, subject } => session.set_chat_subject(chat_id, &subject),
         Action::SendInstantMsg {
             user_id,
             text,
             quote,
-        } => {
-            let request = session.send_instant_msg(user_id, &text, quote);
-            tasks.run(Task::change("Sending private message..."), request);
-        }
+        } => session.send_instant_msg(user_id, &text, quote),
         Action::GetClientInfoText(user_id) => {
             let request = session.get_client_info_text(user_id);
-            let task = Task::read(format!("Get info for “{}”", session.user_name(user_id)));
-            tasks.start(task, request, |info, _, view, _| {
+            return request.start(tasks, |info, _, view, _| {
                 open(view, info.map(Modal::Info));
             });
         }
-        Action::DisconnectUser { user_id, ban } => {
-            let task = Task::change(format!("Disconnect user “{}”", session.user_name(user_id)));
-            tasks.run(task, session.disconnect_user(user_id, ban));
+        Action::DisconnectUser { user_id, ban } => session.disconnect_user(user_id, ban),
+        Action::UserBroadcast(text) => session.user_broadcast(&text),
+        Action::GetMsgs => session.get_msgs(),
+        Action::OldPostNews(text) => session.old_post_news(&text),
+        Action::ListFiles => return list_files(session, tasks, session.file_path.clone()),
+        Action::OpenFolder(name) => {
+            return list_files(session, tasks, session.file_path.join(name));
         }
-        Action::UserBroadcast(text) => {
-            let request = session.user_broadcast(&text);
-            tasks.run(Task::change("Broadcasting..."), request);
-        }
-        Action::GetMsgs => {
-            tasks.run(Task::read("Transferring messages..."), session.get_msgs());
-        }
-        Action::OldPostNews(text) => {
-            let request = session.old_post_news(&text);
-            tasks.run(Task::change("Posting message..."), request);
-        }
-        Action::ListFiles => list_files(session, tasks, session.file_path.clone()),
-        Action::OpenFolder(name) => list_files(session, tasks, session.file_path.join(name)),
         Action::ParentFolder => {
             if let Some(path) = session.file_path.parent() {
                 list_files(session, tasks, path);
             }
+            return;
         }
         Action::DownloadFile {
             name,
             save_as,
             start,
         } => {
-            let task = Task::transfer(format!("Downloading “{name}”"));
             let request = session.download_file(&name, &save_as, start, lines);
-            tasks.start(task, request, ask);
+            return request.start(tasks, ask);
         }
         Action::DownloadFolder { name, start } => {
-            let task = Task::transfer(format!("Downloading folder “{name}”"));
-            tasks.start(task, session.download_folder(&name, start, lines), ask);
+            let request = session.download_folder(&name, start, lines);
+            return request.start(tasks, ask);
         }
-        Action::CancelTask(TaskId::Request(id)) => tasks.cancel(id),
-        Action::StartTransfer(id) => session.start_transfer(id),
+        Action::CancelTask(TaskId::Request(id)) => return tasks.cancel(id),
+        Action::StartTransfer(id) => return session.start_transfer(id),
         Action::CancelTask(TaskId::Transfer(id)) => {
             tasks.forget(TaskId::Transfer(id));
-            session.cancel_transfer(id).run(tasks);
+            session.cancel_transfer(id)
         }
         Action::Upload { path, start } => {
             let path = std::path::Path::new(&path);
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let does = if path.is_dir() {
-                "Uploading folder"
-            } else {
-                "Uploading"
-            };
-            let task = Task::transfer(format!("{does} “{name}”"));
-            tasks.start(task, session.upload(path, start, lines), ask);
+            return session.upload(path, start, lines).start(tasks, ask);
         }
         Action::AskFileEdit { edit, name } => match edit {
             FileEdit::Comment => {
-                let task = Task::read(format!("Get info for file/folder “{name}”"));
                 let request = session.get_file_info(&name);
-                tasks.start(task, request, move |info, _, view, _| {
+                return request.start(tasks, move |info, _, view, _| {
                     let input = info.map(|info| info.comment.into());
                     open(
                         view,
@@ -916,65 +887,39 @@ fn request(
                     name,
                     input: input.into(),
                 });
+                return;
             }
         },
-        Action::EditFile { edit, name, text } => {
-            let task = Task::change(match edit {
-                FileEdit::NewFolder => format!("Create folder “{text}”"),
-                FileEdit::Rename | FileEdit::Comment => {
-                    format!("Set info for file/folder “{name}”")
-                }
-                FileEdit::Move => format!("Move file/folder “{name}”"),
-                FileEdit::Alias => format!("Make alias of “{name}”"),
-            });
-            tasks.run(task, session.edit_file(edit, &name, &text));
-        }
-        Action::DeleteFile(name) => {
-            let kind = if session.lists_folder(&name) {
-                "folder"
-            } else {
-                "file"
-            };
-            let task = Task::change(format!("Delete {kind} “{name}”"));
-            tasks.run(task, session.delete_file(&name));
-        }
+        Action::EditFile { edit, name, text } => session.edit_file(edit, &name, &text),
+        Action::DeleteFile(name) => session.delete_file(&name),
         Action::GetFileInfo(name) => {
-            let task = Task::read(format!("Get info for file/folder “{name}”"));
-            tasks.start(task, session.get_file_info(&name), |info, _, view, _| {
+            let request = session.get_file_info(&name);
+            return request.start(tasks, |info, _, view, _| {
                 open(view, info.map(Modal::FileInfo));
             });
         }
         Action::ListThreadedNews => {
-            tasks.start(
-                Task::read("Listing root news bundle..."),
-                session.list_threaded_news(),
-                |(), session, view, tasks| {
-                    view.news_folders = TableState::default().with_selected(Some(0));
-                    reselect_news_folder(session, view, tasks);
-                },
-            );
+            let request = session.list_threaded_news();
+            return request.start(tasks, |(), session, view, tasks| {
+                view.news_folders = TableState::default().with_selected(Some(0));
+                reselect_news_folder(session, view, tasks);
+            });
         }
         Action::HighlightNewsFolder(index) => {
             view.news_folders.select(Some(index));
-            reselect_news_folder(session, view, tasks);
+            return reselect_news_folder(session, view, tasks);
         }
         Action::OpenNewsFolder(index) => {
             match session.news_folders.as_ref().and_then(|f| f.get(index)) {
-                Some(node) if node.kind == NewsFolder::Category => view.focus = Focus::NewsThreads,
-                Some(node) => {
-                    let task = Task::read(format!("Listing news bundle “{}”", node.name()));
-                    tasks.run(task, session.toggle_news_folder(index));
+                Some(node) if node.kind == NewsFolder::Category => {
+                    view.focus = Focus::NewsThreads;
+                    return;
                 }
-                None => {}
+                Some(_) => session.toggle_news_folder(index),
+                None => return,
             }
         }
-        Action::ExpandNewsFolder(index) => {
-            let name = session
-                .news_name(NewsTarget::Folder(index))
-                .unwrap_or_default();
-            let task = Task::read(format!("Listing news bundle “{name}”"));
-            tasks.run(task, session.expand_news_folder(index));
-        }
+        Action::ExpandNewsFolder(index) => session.expand_news_folder(index),
         Action::CollapseNewsFolder(index) => {
             let expanded = session
                 .news_folders
@@ -987,16 +932,17 @@ fn request(
                 view.news_folders.select(Some(parent));
                 reselect_news_folder(session, view, tasks);
             }
+            return;
         }
-        Action::PreviewArticle(index) => preview_news_article(session, tasks, index),
+        Action::PreviewArticle(index) => return preview_news_article(session, tasks, index),
         Action::OpenArticle(index) => {
             if let Some(summary) = session.news_threads.get(index).map(|t| t.summary.clone()) {
-                let task = Task::read(format!("Getting news article “{}”", summary.title));
                 let request = session.read_article(&summary);
-                tasks.start(task, request, |article, _, view, _| {
+                request.start(tasks, |article, _, view, _| {
                     open(view, article.map(Modal::Article));
                 });
             }
+            return;
         }
         Action::NewPost => {
             if session.can_post() {
@@ -1007,17 +953,17 @@ fn request(
                     on_body: false,
                 });
             }
+            return;
         }
         Action::PostArticle {
             parent_id,
             title,
             text,
         } => {
-            tasks.start(
-                Task::change(format!("Posting article {title}")),
-                session.post_article(parent_id, &title, &text),
-                |(), session, view, tasks| reselect_news_thread(session, view, tasks),
-            );
+            let request = session.post_article(parent_id, &title, &text);
+            return request.start(tasks, |(), session, view, tasks| {
+                reselect_news_thread(session, view, tasks);
+            });
         }
         Action::AskDeleteNews(target) => {
             if let NewsTarget::Folder(index) = target
@@ -1028,84 +974,55 @@ fn request(
             let name = session.news_name(target).unwrap_or_default().into();
             let target = session.news_item(target);
             view.modal = target.map(|target| Modal::DeleteNews { target, name });
+            return;
         }
         Action::DeleteNewsItem { item, replies } => {
             let Some(target) = session.news_target(&item) else {
                 return;
             };
-            let name = session.news_name(target).unwrap_or_default();
-            let label = match target {
-                NewsTarget::Folder(index) => {
-                    let folders = session.news_folders.as_deref().unwrap_or_default();
-                    match folders.get(index) {
-                        Some(node) => format!("Deleting news {} {name}", node.kind.label()),
-                        None => format!("Deleting {name}"),
-                    }
-                }
-                NewsTarget::Article(_) => format!("Deleting article {name}"),
-            };
-            tasks.start(
-                Task::change(label),
-                session.delete_news_item(target, replies),
-                move |(), session, view, tasks| match target {
-                    NewsTarget::Folder(_) => reselect_news_folder(session, view, tasks),
-                    NewsTarget::Article(_) => reselect_news_thread(session, view, tasks),
-                },
-            );
+            let request = session.delete_news_item(target, replies);
+            return request.start(tasks, move |(), session, view, tasks| match target {
+                NewsTarget::Folder(_) => reselect_news_folder(session, view, tasks),
+                NewsTarget::Article(_) => reselect_news_thread(session, view, tasks),
+            });
         }
         Action::NewNewsItem { name, kind } => {
             let count = session.news_folders.as_ref().map_or(0, Vec::len);
             let index = view.news_folders.selected().filter(|&i| i < count);
             let path = index.and_then(|i| session.news_folder_path(i));
-            let task = Task::change(match kind {
-                NewsFolder::Bundle => format!("Create news bundle “{name}”"),
-                NewsFolder::Category => format!("Create news category “{name}”"),
+            let request = session.new_news_item(index, &name, kind);
+            return request.start(tasks, move |(), session, view, tasks| {
+                if let Some(row) = path.and_then(|path| session.news_folder_row(&path)) {
+                    view.news_folders.select(Some(row));
+                }
+                reselect_news_folder(session, view, tasks);
             });
-            tasks.start(
-                task,
-                session.new_news_item(index, &name, kind),
-                move |(), session, view, tasks| {
-                    if let Some(row) = path.and_then(|path| session.news_folder_row(&path)) {
-                        view.news_folders.select(Some(row));
-                    }
-                    reselect_news_folder(session, view, tasks);
-                },
-            );
         }
         Action::ListAccounts => {
-            let task = Task::read("Transferring list of accounts...");
-            tasks.start(task, session.list_accounts(), |(), _, view, _| {
+            return session.list_accounts().start(tasks, |(), _, view, _| {
                 view.accounts = ListState::default().with_selected(Some(0));
             });
         }
         Action::EditAccount(index) => {
             let account = session.accounts.as_ref().and_then(|a| a.get(index));
             view.modal = account.map(|a| Modal::Account(AccountForm::edit(a)));
+            return;
         }
         Action::OpenAccount(login) => {
-            let task = Task::read(format!("Opening account “{login}”"));
             let request = session.open_account(&login);
-            tasks.start(task, request, |account, _, view, _| {
+            return request.start(tasks, |account, _, view, _| {
                 open(view, account.map(|a| Modal::Account(AccountForm::edit(&a))));
             });
         }
-        Action::SaveAccount { old_login, account } => {
-            let task = Task::change(match &old_login {
-                None => format!("Creating account “{}”", account.login),
-                Some(old) => format!("Modifying account “{old}”"),
-            });
-            tasks.run(task, session.save_account(old_login, account));
-        }
+        Action::SaveAccount { old_login, account } => session.save_account(old_login, account),
         Action::AskDeleteAccount(index) => {
             let account = session.accounts.as_ref().and_then(|a| a.get(index));
             view.modal = account.map(|a| Modal::DeleteAccount {
                 login: a.login.clone(),
             });
+            return;
         }
-        Action::DeleteAccount(login) => {
-            let task = Task::change(format!("Deleting account “{login}”"));
-            tasks.run(task, session.delete_account(&login));
-        }
+        Action::DeleteAccount(login) => session.delete_account(&login),
         Action::None
         | Action::Quit
         | Action::Reconnect
@@ -1125,18 +1042,15 @@ fn request(
         | Action::ConnectServer { .. }
         | Action::EditOptions
         | Action::SetOptions { .. }
-        | Action::StopLogin(_) => {}
-    }
+        | Action::StopLogin(_) => return,
+    };
+    request.run(tasks);
 }
 
 /// List the folder `path`, and select its first item.
 fn list_files(session: &ClientSession, tasks: &mut Tasks, path: HlPath) {
-    let task = Task::read(match path.components.last() {
-        Some(name) => format!("Listing folder “{name}”"),
-        None => "Listing root folder...".into(),
-    });
     let request = session.get_file_name_list(path);
-    tasks.start(task, request, |listed, _, view, _| {
+    request.start(tasks, |listed, _, view, _| {
         if listed {
             view.files = TableState::default().with_selected(Some(0));
         }
@@ -1154,12 +1068,8 @@ fn reselect_news_folder(session: &mut ClientSession, view: &mut View, tasks: &mu
         .min(count.saturating_sub(1));
     view.news_folders.select(Some(index));
     let category = session.news_category.clone();
-    let name = session
-        .news_name(NewsTarget::Folder(index))
-        .unwrap_or_default();
-    let task = Task::read(format!("Listing news category “{name}”"));
     let request = session.highlight_news_folder(index);
-    tasks.start(task, request, move |(), session, view, tasks| {
+    request.start(tasks, move |(), session, view, tasks| {
         if session.news_category != category || session.news_category.is_none() {
             view.news = TableState::default().with_selected(Some(0));
             view.preview_scroll = 0;
@@ -1182,16 +1092,8 @@ fn reselect_news_thread(session: &ClientSession, view: &mut View, tasks: &mut Ta
 /// Show thread `index` in the preview, and scroll to the top for a new article.
 fn preview_news_article(session: &ClientSession, tasks: &mut Tasks, index: usize) {
     let shown = session.news_preview.as_ref().map(|article| article.id);
-    let title = session
-        .news_threads
-        .get(index)
-        .map(|t| t.summary.title.clone());
-    let task = Task::read(format!(
-        "Getting news article “{}”",
-        title.unwrap_or_default()
-    ));
     let request = session.preview_article(index);
-    tasks.start(task, request, move |(), session, view, _| {
+    request.start(tasks, move |(), session, view, _| {
         if session.news_preview.as_ref().map(|article| article.id) != shown {
             view.preview_scroll = 0;
         }

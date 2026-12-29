@@ -6,6 +6,7 @@ use hotline_proto::types::HlPath;
 use super::{ClientSession, Pending, failure};
 use crate::file_edit::FileEdit;
 use crate::line::Line;
+use crate::tasks::Task;
 
 impl ClientSession {
     /// The current folder as `/`-separated text.
@@ -21,8 +22,9 @@ impl ClientSession {
         let path = self.file_path.clone();
         let name = name.to_string();
         Pending::report(
-            async move { client?.get_file_info(&path, &name).await },
+            Task::read(format!("Get info for file/folder “{name}”")),
             "failed to get info",
+            async move { client?.get_file_info(&path, &name).await },
             |_, info| Some(info),
         )
     }
@@ -33,9 +35,15 @@ impl ClientSession {
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
     pub(crate) fn delete_file(&self, name: &str) -> Pending<()> {
         let path = self.file_path.clone();
+        let kind = if self.lists_folder(name) {
+            "folder"
+        } else {
+            "file"
+        };
+        let task = Task::change(format!("Delete {kind} “{name}”"));
         let name = name.to_string();
         let client = self.client();
-        Pending::wait(async move {
+        Pending::wait(task, async move {
             client?
                 .delete_file(&path, &name)
                 .await
@@ -48,10 +56,16 @@ impl ClientSession {
     /// folder. A folder in `text` is `/`-separated from the root.
     pub(crate) fn edit_file(&self, edit: FileEdit, name: &str, text: &str) -> Pending<()> {
         let path = self.file_path.clone();
+        let task = Task::change(match edit {
+            FileEdit::NewFolder => format!("Create folder “{text}”"),
+            FileEdit::Rename | FileEdit::Comment => format!("Set info for file/folder “{name}”"),
+            FileEdit::Move => format!("Move file/folder “{name}”"),
+            FileEdit::Alias => format!("Make alias of “{name}”"),
+        });
         let label = if name.is_empty() { text } else { name }.to_string();
         let (name, text) = (name.to_string(), text.to_string());
         let client = self.client();
-        Pending::wait(async move {
+        Pending::wait(task, async move {
             let client = client?;
             match edit {
                 FileEdit::NewFolder => client.new_folder(&path, &text).await,

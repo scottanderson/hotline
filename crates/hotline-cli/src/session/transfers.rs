@@ -18,6 +18,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::running::{Counted, Kind, Progress};
 use super::{ClientSession, Pending, failure};
 use crate::line::{Line, LineKind};
+use crate::tasks::Task;
 use crate::transfer::{Conflict, Start};
 
 /// Why a transfer does not start.
@@ -57,9 +58,10 @@ impl ClientSession {
         let partial = partial_path(&local);
         let client = self.client();
         let path = self.file_path.clone();
+        let task = Task::transfer(format!("Downloading “{name}”"));
         let (name, save_as) = (name.to_string(), save_as.to_string());
         let lines = lines.clone();
-        Pending::new(async move {
+        Pending::new(task, async move {
             let opened = async {
                 if start == Start::Ask {
                     let (name, save_as) = (name.as_str().into(), save_as.as_str().into());
@@ -159,9 +161,10 @@ impl ClientSession {
         let root = self.download_dir.join(local_name(without_lnk(name)));
         let client = self.client();
         let path = self.file_path.clone();
+        let task = Task::transfer(format!("Downloading folder “{name}”"));
         let name = name.to_string();
         let lines = lines.clone();
-        Pending::new(async move {
+        Pending::new(task, async move {
             let created = match start {
                 Start::Ask => tokio::fs::create_dir(&root).await,
                 Start::Resume | Start::Replace => tokio::fs::create_dir_all(&root).await,
@@ -268,6 +271,12 @@ impl ClientSession {
         };
         let started_at = Instant::now();
         let access = self.granted();
+        let does = if local.is_dir() {
+            "Uploading folder"
+        } else {
+            "Uploading"
+        };
+        let task = Task::transfer(format!("{does} “{name}”"));
         let lists_folder = self.lists_folder(&name);
         let lists_partial = self
             .files
@@ -276,7 +285,7 @@ impl ClientSession {
         let path = self.file_path.clone();
         let local = local.to_path_buf();
         let lines = lines.clone();
-        Pending::new(async move {
+        Pending::new(task, async move {
             let conflict_local = || local.to_string_lossy().into();
             let kind = match tokio::fs::metadata(&local).await {
                 Ok(metadata) if metadata.is_dir() => {

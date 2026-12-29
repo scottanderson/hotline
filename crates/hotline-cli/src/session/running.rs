@@ -400,8 +400,9 @@ impl ClientSession {
         let client = self.client();
         let failed = format!("failed to cancel {}", transfer.name);
         Pending::report(
-            async move { client?.kill_download(reference).await },
+            None,
             failed,
+            async move { client?.kill_download(reference).await },
             move |session: &mut Self, ()| session.push(text, LineKind::System),
         )
     }
