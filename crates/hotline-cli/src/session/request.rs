@@ -2,6 +2,7 @@
 
 use std::fmt::Display;
 use std::future::Future;
+use std::io::{self, ErrorKind};
 
 use futures::future::BoxFuture;
 use hotline_client::ClientError;
@@ -14,8 +15,24 @@ use crate::line::{Line, LineKind};
 pub(crate) fn failure(failed: impl Display, e: &ClientError) -> String {
     match e {
         ClientError::Server(Some(text)) => display_text(text),
+        ClientError::Io(e) if e.kind() == ErrorKind::NotConnected => "not connected".into(),
         ClientError::Server(None) => format!("{failed}: unknown error"),
         e => format!("{failed}: {e}"),
+    }
+}
+
+/// A request that has no connection.
+pub(super) struct NotConnected;
+
+impl From<NotConnected> for ClientError {
+    fn from(_: NotConnected) -> Self {
+        io::Error::from(ErrorKind::NotConnected).into()
+    }
+}
+
+impl From<NotConnected> for Line {
+    fn from(_: NotConnected) -> Self {
+        Self::error("not connected")
     }
 }
 

@@ -1,6 +1,6 @@
 //! File and folder operations in the current folder, other than transfers.
 
-use hotline_client::{FileInfo, HotlineClient};
+use hotline_client::FileInfo;
 use hotline_proto::types::HlPath;
 
 use super::{ClientSession, Pending, failure};
@@ -16,16 +16,12 @@ impl ClientSession {
     /// The file or folder `name` in the current folder, [`myTran_GetFileInfo`] (206).
     ///
     /// [`myTran_GetFileInfo`]: hotline_proto::Opcode::GetFileInfo
-    pub(crate) fn get_file_info(
-        &self,
-        client: &HotlineClient,
-        name: &str,
-    ) -> Pending<Option<FileInfo>> {
-        let client = client.clone();
+    pub(crate) fn get_file_info(&self, name: &str) -> Pending<Option<FileInfo>> {
+        let client = self.client();
         let path = self.file_path.clone();
         let name = name.to_string();
         Pending::report(
-            async move { client.get_file_info(&path, &name).await },
+            async move { client?.get_file_info(&path, &name).await },
             "failed to get info",
             |_, info| Some(info),
         )
@@ -35,34 +31,28 @@ impl ClientSession {
     /// [`myTran_DeleteFile`] (204).
     ///
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
-    pub(crate) fn delete_file(&self, client: &HotlineClient, name: &str) -> Pending<()> {
+    pub(crate) fn delete_file(&self, name: &str) -> Pending<()> {
         let path = self.file_path.clone();
         let name = name.to_string();
-        let client = client.clone();
+        let client = self.client();
         Pending::wait(async move {
-            client
+            client?
                 .delete_file(&path, &name)
                 .await
                 .map_err(|e| Line::error(failure(format_args!("failed to delete {name}"), &e)))
-                .map(|()| client)
         })
-        .report_then(|session, client| session.refresh_files(&client))
+        .report_then(|session, ()| session.refresh_files())
     }
 
     /// Apply `edit` with `text` to the file or folder `name` in the current
     /// folder. A folder in `text` is `/`-separated from the root.
-    pub(crate) fn edit_file(
-        &self,
-        client: &HotlineClient,
-        edit: FileEdit,
-        name: &str,
-        text: &str,
-    ) -> Pending<()> {
+    pub(crate) fn edit_file(&self, edit: FileEdit, name: &str, text: &str) -> Pending<()> {
         let path = self.file_path.clone();
         let label = if name.is_empty() { text } else { name }.to_string();
         let (name, text) = (name.to_string(), text.to_string());
-        let client = client.clone();
+        let client = self.client();
         Pending::wait(async move {
+            let client = client?;
             match edit {
                 FileEdit::NewFolder => client.new_folder(&path, &text).await,
                 FileEdit::Rename => client.set_file_info(&path, &name, &text, None).await,
@@ -80,14 +70,14 @@ impl ClientSession {
                     &e,
                 ))
             })
-            .map(|()| client)
         })
-        .report_then(|session, client| session.refresh_files(&client))
+        .report_then(|session, ()| session.refresh_files())
     }
 
     /// List the current folder again.
-    fn refresh_files(&self, client: &HotlineClient) -> Pending<()> {
-        Self::get_file_name_list(client, self.file_path.clone()).map(|_, _| ())
+    fn refresh_files(&self) -> Pending<()> {
+        self.get_file_name_list(self.file_path.clone())
+            .map(|_, _| ())
     }
 }
 
@@ -126,25 +116,23 @@ mod tests {
         let addr = test_support::start_server(providers).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         let names = |session: &ClientSession| -> Vec<String> {
             let files = session.files.as_deref().unwrap_or_default();
             files.iter().map(|f| f.name.to_string()).collect()
         };
 
         session
-            .edit_file(&client, FileEdit::NewFolder, "", "Docs")
+            .edit_file(FileEdit::NewFolder, "", "Docs")
             .finish(&mut session)
             .await;
         assert!(names(&session).contains(&"Docs".to_string()));
         session
-            .edit_file(&client, FileEdit::Move, "a.txt", "/Docs")
+            .edit_file(FileEdit::Move, "a.txt", "/Docs")
             .finish(&mut session)
             .await;
         assert_eq!(names(&session), ["Docs"]);
-        session
-            .delete_file(&client, "Docs")
-            .finish(&mut session)
-            .await;
+        session.delete_file("Docs").finish(&mut session).await;
         assert_eq!(names(&session), Vec::<String>::new());
         assert_eq!(session.folder_text(), "/");
         Ok(())

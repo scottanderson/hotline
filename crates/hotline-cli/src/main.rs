@@ -166,8 +166,7 @@ async fn run(
     // `true` while the screen lags behind the state.
     let mut stale = false;
     let (lines_tx, mut lines_rx) = mpsc::unbounded_channel();
-    // The connection that logged in, and its requests.
-    let mut client: Option<HotlineClient> = None;
+    // The events of the connection that logged in, and its requests.
     let mut events: Option<mpsc::UnboundedReceiver<ClientEvent>> = None;
     let mut tasks = Tasks::default();
     // A new connection and its login, while they run.
@@ -189,7 +188,8 @@ async fn run(
     while !should_quit {
         let mut happened = Bell::empty();
         let mut flow = Flow::Go;
-        let keep_alive_at = keep_alive_due(client.as_ref(), last_keep_alive);
+        let client = session.connection();
+        let keep_alive_at = keep_alive_due(client, last_keep_alive);
         // The reason that the connection ended.
         let mut ended: Option<Disconnect> = None;
         let keep_alive = tokio::time::sleep_until(keep_alive_at.into());
@@ -215,7 +215,7 @@ async fn run(
                 if let Some(client) = &client
                     && idle_since(client, last_keep_alive).elapsed() >= KEEP_ALIVE
                 {
-                    tasks.run(Task::unlisted(), session.keep_alive(client));
+                    tasks.run(Task::unlisted(), session.keep_alive());
                     last_keep_alive = Instant::now();
                 }
             }
@@ -223,8 +223,7 @@ async fn run(
                 connecting = None;
                 match result {
                     Ok(connection) => {
-                        session.connected(connection.client.encoding(), connection.login.version);
-                        client = Some(connection.client);
+                        session.connected(connection.client, connection.login.version);
                         events = Some(connection.events);
                         tasks.end_connection();
                         last_keep_alive = Instant::now();
@@ -243,12 +242,7 @@ async fn run(
                 }
                 match session.apply_server_event(&tx) {
                     EventOutcome::NeedsAgreementAccept => {
-                        if let Some(client) = &client {
-                            tasks.run(
-                                Task::login("Logging in..."),
-                                session.accept_agreement(client),
-                            );
-                        }
+                        tasks.run(Task::login("Logging in..."), session.accept_agreement());
                     }
                     EventOutcome::Disconnected(reason) => ended = Some(reason),
                     EventOutcome::Applied => {}
@@ -265,10 +259,8 @@ async fn run(
                             match key.code {
                                 KeyCode::Esc => should_quit = true,
                                 KeyCode::Enter => {
-                                    if let Some(client) = &client {
-                                        let request = session.accept_agreement(client);
-                                        tasks.run(Task::login("Logging in..."), request);
-                                    }
+                                    let request = session.accept_agreement();
+                                    tasks.run(Task::login("Logging in..."), request);
                                 }
                                 _ => {}
                             }
@@ -297,28 +289,19 @@ async fn run(
                     }
                     _ => Action::None,
                 };
-                flow = perform(
-                    action,
-                    client.as_ref(),
-                    session,
-                    &mut view,
-                    &mut tasks,
-                    &lines_tx,
-                    file,
-                )
-                .await;
+                flow = perform(action, session, &mut view, &mut tasks, &lines_tx, file).await;
             }
             Wake::Terminal(_) => break,
         }
         if ended.is_some() {
-            if let Some(client) = client.take() {
+            if let Some(client) = session.take_connection() {
                 // The server may be gone already.
                 let _ = client.close().await;
             }
             events = None;
             end_connection(session, &mut tasks);
         }
-        let transfers = client.as_ref().map_or(0, |_| session.transfer_count());
+        let transfers = session.connection().map_or(0, |_| session.transfer_count());
         let flow = gate(
             flow,
             ended,
@@ -340,7 +323,7 @@ async fn run(
                 login,
                 password,
             } => {
-                if let Some(client) = client.take() {
+                if let Some(client) = session.take_connection() {
                     events = None;
                     disconnect(&client, session, &mut tasks).await;
                 }
@@ -372,14 +355,14 @@ async fn run(
                 None => view.modal = Some(Modal::Connect(connect_form(None))),
             },
             Flow::Disconnect => {
-                if let Some(client) = client.take() {
+                if let Some(client) = session.take_connection() {
                     events = None;
                     disconnect(&client, session, &mut tasks).await;
                 }
             }
             Flow::EndConnection | Flow::EndWhenComplete => {}
         }
-        view.disconnected = client.is_none();
+        view.disconnected = session.connection().is_none();
         view.set_tabs(ui::tab_labels(session));
         view.news_folder_count = session.news_folders.as_ref().map_or(0, Vec::len);
         view.news_count = session.news_threads.len();
@@ -626,10 +609,9 @@ fn gate(
 }
 
 /// Run `action`. An action that sends a request shows an error when
-/// there is no `client`. A transfer sends its lines to `lines`.
+/// there is no connection. A transfer sends its lines to `lines`.
 async fn perform(
     action: Action,
-    client: Option<&HotlineClient>,
     session: &mut ClientSession,
     view: &mut View,
     tasks: &mut Tasks,
@@ -759,8 +741,8 @@ async fn perform(
             if let Err(e) = file.save() {
                 session.show_error(format!("failed to save the settings: {e:#}"));
             }
-            match client {
-                Some(client) => session.set_client_user_info(client, info).await,
+            match session.connection().cloned() {
+                Some(client) => session.set_client_user_info(&client, info).await,
                 None => session.set_user_info(info),
             }
         }
@@ -770,8 +752,8 @@ async fn perform(
             }
             return Flow::Disconnect;
         }
-        action => match client {
-            Some(client) => request(action, client, session, view, tasks, lines).await,
+        action => match session.connection().cloned() {
+            Some(client) => request(action, &client, session, view, tasks, lines).await,
             None => session.show_error("not connected"),
         },
     }
@@ -802,7 +784,7 @@ async fn request(
             session.send_room_chat(client, chat_id, &text).await;
         }
         Action::InviteNewChat(user_id) => {
-            let request = ClientSession::invite_new_chat(client, user_id);
+            let request = session.invite_new_chat(user_id);
             tasks.start(Task::change("Opening private chat..."), request, show_room);
         }
         Action::PickInvitee(chat_id) => {
@@ -823,7 +805,7 @@ async fn request(
             session.invite_to_chat(client, chat_id, user_id).await;
         }
         Action::JoinChat(chat_id) => {
-            let request = ClientSession::join_chat(client, chat_id);
+            let request = session.join_chat(chat_id);
             tasks.start(Task::change("Joining private chat..."), request, show_room);
         }
         Action::RejectChatInvite(chat_id) => session.reject_chat_invite(client, chat_id).await,
@@ -846,11 +828,11 @@ async fn request(
             text,
             quote,
         } => {
-            let request = ClientSession::send_instant_msg(client, user_id, &text, quote);
+            let request = session.send_instant_msg(user_id, &text, quote);
             tasks.run(Task::change("Sending private message..."), request);
         }
         Action::GetClientInfoText(user_id) => {
-            let request = ClientSession::get_client_info_text(client, user_id);
+            let request = session.get_client_info_text(user_id);
             let task = Task::read(format!("Get info for “{}”", session.user_name(user_id)));
             tasks.start(task, request, |info, _, view, _| {
                 open(view, info.map(Modal::Info));
@@ -858,27 +840,24 @@ async fn request(
         }
         Action::DisconnectUser { user_id, ban } => {
             let task = Task::change(format!("Disconnect user “{}”", session.user_name(user_id)));
-            tasks.run(task, session.disconnect_user(client, user_id, ban));
+            tasks.run(task, session.disconnect_user(user_id, ban));
         }
         Action::UserBroadcast(text) => {
-            let request = ClientSession::user_broadcast(client, &text);
+            let request = session.user_broadcast(&text);
             tasks.run(Task::change("Broadcasting..."), request);
         }
         Action::GetMsgs => {
-            tasks.run(
-                Task::read("Transferring messages..."),
-                ClientSession::get_msgs(client),
-            );
+            tasks.run(Task::read("Transferring messages..."), session.get_msgs());
         }
         Action::OldPostNews(text) => {
-            let request = ClientSession::old_post_news(client, &text);
+            let request = session.old_post_news(&text);
             tasks.run(Task::change("Posting message..."), request);
         }
-        Action::ListFiles => list_files(client, tasks, session.file_path.clone()),
-        Action::OpenFolder(name) => list_files(client, tasks, session.file_path.join(name)),
+        Action::ListFiles => list_files(session, tasks, session.file_path.clone()),
+        Action::OpenFolder(name) => list_files(session, tasks, session.file_path.join(name)),
         Action::ParentFolder => {
             if let Some(path) = session.file_path.parent() {
-                list_files(client, tasks, path);
+                list_files(session, tasks, path);
             }
         }
         Action::DownloadFile {
@@ -887,22 +866,18 @@ async fn request(
             start,
         } => {
             let task = Task::transfer(format!("Downloading “{name}”"));
-            let request = session.download_file(client, &name, &save_as, start, lines);
+            let request = session.download_file(&name, &save_as, start, lines);
             tasks.start(task, request, ask);
         }
         Action::DownloadFolder { name, start } => {
             let task = Task::transfer(format!("Downloading folder “{name}”"));
-            tasks.start(
-                task,
-                session.download_folder(client, &name, start, lines),
-                ask,
-            );
+            tasks.start(task, session.download_folder(&name, start, lines), ask);
         }
         Action::CancelTask(TaskId::Request(id)) => tasks.cancel(id),
         Action::StartTransfer(id) => session.start_transfer(id),
         Action::CancelTask(TaskId::Transfer(id)) => {
             tasks.forget(TaskId::Transfer(id));
-            let request = session.cancel_transfer(client, id);
+            let request = session.cancel_transfer(id);
             tasks.run(Task::unlisted(), request);
         }
         Action::Upload { path, start } => {
@@ -914,12 +889,12 @@ async fn request(
                 "Uploading"
             };
             let task = Task::transfer(format!("{does} “{name}”"));
-            tasks.start(task, session.upload(client, path, start, lines), ask);
+            tasks.start(task, session.upload(path, start, lines), ask);
         }
         Action::AskFileEdit { edit, name } => match edit {
             FileEdit::Comment => {
                 let task = Task::read(format!("Get info for file/folder “{name}”"));
-                let request = session.get_file_info(client, &name);
+                let request = session.get_file_info(&name);
                 tasks.start(task, request, move |info, _, view, _| {
                     let input = info.map(|info| info.comment.into());
                     open(
@@ -950,7 +925,7 @@ async fn request(
                 FileEdit::Move => format!("Move file/folder “{name}”"),
                 FileEdit::Alias => format!("Make alias of “{name}”"),
             });
-            tasks.run(task, session.edit_file(client, edit, &name, &text));
+            tasks.run(task, session.edit_file(edit, &name, &text));
         }
         Action::DeleteFile(name) => {
             let kind = if session.lists_folder(&name) {
@@ -959,41 +934,34 @@ async fn request(
                 "file"
             };
             let task = Task::change(format!("Delete {kind} “{name}”"));
-            tasks.run(task, session.delete_file(client, &name));
+            tasks.run(task, session.delete_file(&name));
         }
         Action::GetFileInfo(name) => {
             let task = Task::read(format!("Get info for file/folder “{name}”"));
-            tasks.start(
-                task,
-                session.get_file_info(client, &name),
-                |info, _, view, _| {
-                    open(view, info.map(Modal::FileInfo));
-                },
-            );
+            tasks.start(task, session.get_file_info(&name), |info, _, view, _| {
+                open(view, info.map(Modal::FileInfo));
+            });
         }
         Action::ListThreadedNews => {
             tasks.start(
                 Task::read("Listing root news bundle..."),
-                session.list_threaded_news(client),
-                {
-                    let client = client.clone();
-                    move |(), session, view, tasks| {
-                        view.news_folders = TableState::default().with_selected(Some(0));
-                        reselect_news_folder(&client, session, view, tasks);
-                    }
+                session.list_threaded_news(),
+                |(), session, view, tasks| {
+                    view.news_folders = TableState::default().with_selected(Some(0));
+                    reselect_news_folder(session, view, tasks);
                 },
             );
         }
         Action::HighlightNewsFolder(index) => {
             view.news_folders.select(Some(index));
-            reselect_news_folder(client, session, view, tasks);
+            reselect_news_folder(session, view, tasks);
         }
         Action::OpenNewsFolder(index) => {
             match session.news_folders.as_ref().and_then(|f| f.get(index)) {
                 Some(node) if node.kind == NewsFolder::Category => view.focus = Focus::NewsThreads,
                 Some(node) => {
                     let task = Task::read(format!("Listing news bundle “{}”", node.name()));
-                    tasks.run(task, session.toggle_news_folder(client, index));
+                    tasks.run(task, session.toggle_news_folder(index));
                 }
                 None => {}
             }
@@ -1003,7 +971,7 @@ async fn request(
                 .news_name(NewsTarget::Folder(index))
                 .unwrap_or_default();
             let task = Task::read(format!("Listing news bundle “{name}”"));
-            tasks.run(task, session.expand_news_folder(client, index));
+            tasks.run(task, session.expand_news_folder(index));
         }
         Action::CollapseNewsFolder(index) => {
             let expanded = session
@@ -1015,14 +983,14 @@ async fn request(
                 session.collapse_news_folder(index);
             } else if let Some(parent) = session.news_folder_parent(index) {
                 view.news_folders.select(Some(parent));
-                reselect_news_folder(client, session, view, tasks);
+                reselect_news_folder(session, view, tasks);
             }
         }
-        Action::PreviewArticle(index) => preview_news_article(client, session, tasks, index),
+        Action::PreviewArticle(index) => preview_news_article(session, tasks, index),
         Action::OpenArticle(index) => {
             if let Some(summary) = session.news_threads.get(index).map(|t| t.summary.clone()) {
                 let task = Task::read(format!("Getting news article “{}”", summary.title));
-                let request = session.read_article(client, &summary);
+                let request = session.read_article(&summary);
                 tasks.start(task, request, |article, _, view, _| {
                     open(view, article.map(Modal::Article));
                 });
@@ -1045,13 +1013,8 @@ async fn request(
         } => {
             tasks.start(
                 Task::change(format!("Posting article {title}")),
-                session.post_article(client, parent_id, &title, &text),
-                {
-                    let client = client.clone();
-                    move |(), session, view, tasks| {
-                        reselect_news_thread(&client, session, view, tasks);
-                    }
-                },
+                session.post_article(parent_id, &title, &text),
+                |(), session, view, tasks| reselect_news_thread(session, view, tasks),
             );
         }
         Action::AskDeleteNews(target) => {
@@ -1081,17 +1044,10 @@ async fn request(
             };
             tasks.start(
                 Task::change(label),
-                session.delete_news_item(client, target, replies),
-                {
-                    let client = client.clone();
-                    move |(), session, view, tasks| match target {
-                        NewsTarget::Folder(_) => {
-                            reselect_news_folder(&client, session, view, tasks)
-                        }
-                        NewsTarget::Article(_) => {
-                            reselect_news_thread(&client, session, view, tasks);
-                        }
-                    }
+                session.delete_news_item(target, replies),
+                move |(), session, view, tasks| match target {
+                    NewsTarget::Folder(_) => reselect_news_folder(session, view, tasks),
+                    NewsTarget::Article(_) => reselect_news_thread(session, view, tasks),
                 },
             );
         }
@@ -1103,19 +1059,20 @@ async fn request(
                 NewsFolder::Bundle => format!("Create news bundle “{name}”"),
                 NewsFolder::Category => format!("Create news category “{name}”"),
             });
-            tasks.start(task, session.new_news_item(client, index, &name, kind), {
-                let client = client.clone();
+            tasks.start(
+                task,
+                session.new_news_item(index, &name, kind),
                 move |(), session, view, tasks| {
                     if let Some(row) = path.and_then(|path| session.news_folder_row(&path)) {
                         view.news_folders.select(Some(row));
                     }
-                    reselect_news_folder(&client, session, view, tasks);
-                }
-            });
+                    reselect_news_folder(session, view, tasks);
+                },
+            );
         }
         Action::ListAccounts => {
             let task = Task::read("Transferring list of accounts...");
-            tasks.start(task, session.list_accounts(client), |(), _, view, _| {
+            tasks.start(task, session.list_accounts(), |(), _, view, _| {
                 view.accounts = ListState::default().with_selected(Some(0));
             });
         }
@@ -1125,7 +1082,7 @@ async fn request(
         }
         Action::OpenAccount(login) => {
             let task = Task::read(format!("Opening account “{login}”"));
-            let request = ClientSession::open_account(client, &login);
+            let request = session.open_account(&login);
             tasks.start(task, request, |account, _, view, _| {
                 open(view, account.map(|a| Modal::Account(AccountForm::edit(&a))));
             });
@@ -1135,7 +1092,7 @@ async fn request(
                 None => format!("Creating account “{}”", account.login),
                 Some(old) => format!("Modifying account “{old}”"),
             });
-            tasks.run(task, session.save_account(client, old_login, account));
+            tasks.run(task, session.save_account(old_login, account));
         }
         Action::AskDeleteAccount(index) => {
             let account = session.accounts.as_ref().and_then(|a| a.get(index));
@@ -1145,7 +1102,7 @@ async fn request(
         }
         Action::DeleteAccount(login) => {
             let task = Task::change(format!("Deleting account “{login}”"));
-            tasks.run(task, session.delete_account(client, &login));
+            tasks.run(task, session.delete_account(&login));
         }
         Action::None
         | Action::Quit
@@ -1171,12 +1128,12 @@ async fn request(
 }
 
 /// List the folder `path`, and select its first item.
-fn list_files(client: &HotlineClient, tasks: &mut Tasks, path: HlPath) {
+fn list_files(session: &ClientSession, tasks: &mut Tasks, path: HlPath) {
     let task = Task::read(match path.components.last() {
         Some(name) => format!("Listing folder “{name}”"),
         None => "Listing root folder...".into(),
     });
-    let request = ClientSession::get_file_name_list(client, path);
+    let request = session.get_file_name_list(path);
     tasks.start(task, request, |listed, _, view, _| {
         if listed {
             view.files = TableState::default().with_selected(Some(0));
@@ -1186,12 +1143,7 @@ fn list_files(client: &HotlineClient, tasks: &mut Tasks, path: HlPath) {
 
 /// Keep the tree selection in range, and show the threads of that row.
 /// A new category selects its first thread.
-fn reselect_news_folder(
-    client: &HotlineClient,
-    session: &mut ClientSession,
-    view: &mut View,
-    tasks: &mut Tasks,
-) {
+fn reselect_news_folder(session: &mut ClientSession, view: &mut View, tasks: &mut Tasks) {
     let count = session.news_folders.as_ref().map_or(0, Vec::len);
     let index = view
         .news_folders
@@ -1204,40 +1156,29 @@ fn reselect_news_folder(
         .news_name(NewsTarget::Folder(index))
         .unwrap_or_default();
     let task = Task::read(format!("Listing news category “{name}”"));
-    let request = session.highlight_news_folder(client, index);
-    let client = client.clone();
+    let request = session.highlight_news_folder(index);
     tasks.start(task, request, move |(), session, view, tasks| {
         if session.news_category != category || session.news_category.is_none() {
             view.news = TableState::default().with_selected(Some(0));
             view.preview_scroll = 0;
-            preview_news_article(&client, session, tasks, 0);
+            preview_news_article(session, tasks, 0);
         }
     });
 }
 
 /// Keep the thread selection in range, and show that article in the preview.
-fn reselect_news_thread(
-    client: &HotlineClient,
-    session: &ClientSession,
-    view: &mut View,
-    tasks: &mut Tasks,
-) {
+fn reselect_news_thread(session: &ClientSession, view: &mut View, tasks: &mut Tasks) {
     let index = view
         .news
         .selected()
         .unwrap_or(0)
         .min(session.news_threads.len().saturating_sub(1));
     view.news.select(Some(index));
-    preview_news_article(client, session, tasks, index);
+    preview_news_article(session, tasks, index);
 }
 
 /// Show thread `index` in the preview, and scroll to the top for a new article.
-fn preview_news_article(
-    client: &HotlineClient,
-    session: &ClientSession,
-    tasks: &mut Tasks,
-    index: usize,
-) {
+fn preview_news_article(session: &ClientSession, tasks: &mut Tasks, index: usize) {
     let shown = session.news_preview.as_ref().map(|article| article.id);
     let title = session
         .news_threads
@@ -1247,7 +1188,7 @@ fn preview_news_article(
         "Getting news article “{}”",
         title.unwrap_or_default()
     ));
-    let request = session.preview_article(client, index);
+    let request = session.preview_article(index);
     tasks.start(task, request, move |(), session, view, _| {
         if session.news_preview.as_ref().map(|article| article.id) != shown {
             view.preview_scroll = 0;
@@ -1414,7 +1355,6 @@ mod tests {
 
         perform(
             action,
-            None,
             &mut session,
             &mut view,
             &mut Tasks::default(),

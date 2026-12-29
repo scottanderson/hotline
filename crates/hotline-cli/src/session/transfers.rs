@@ -47,7 +47,6 @@ impl ClientSession {
     /// [`myTran_DownloadFile`]: hotline_proto::Opcode::DownloadFile
     pub(crate) fn download_file(
         &self,
-        client: &HotlineClient,
         name: &str,
         save_as: &str,
         start: Start,
@@ -56,7 +55,7 @@ impl ClientSession {
         let started_at = Instant::now();
         let local = self.download_dir.join(local_name(save_as));
         let partial = partial_path(&local);
-        let client = client.clone();
+        let client = self.client();
         let path = self.file_path.clone();
         let (name, save_as) = (name.to_string(), save_as.to_string());
         let lines = lines.clone();
@@ -89,7 +88,8 @@ impl ClientSession {
                 let task = tokio::spawn(async move {
                     let (name, progress) = (task_name, task_progress);
                     turn.wait().await;
-                    let download = match client.download_file(&path, &name, offset).await {
+                    let download = async { client?.download_file(&path, &name, offset).await };
+                    let download = match download.await {
                         Ok(download) => download,
                         Err(e) => {
                             if start != Start::Resume {
@@ -151,14 +151,13 @@ impl ClientSession {
     /// [`myTran_DownloadFldr`]: hotline_proto::Opcode::DownloadFldr
     pub(crate) fn download_folder(
         &self,
-        client: &HotlineClient,
         name: &str,
         start: Start,
         lines: &UnboundedSender<TransferLine>,
     ) -> Pending<Option<Conflict>> {
         let started_at = Instant::now();
         let root = self.download_dir.join(local_name(without_lnk(name)));
-        let client = client.clone();
+        let client = self.client();
         let path = self.file_path.clone();
         let name = name.to_string();
         let lines = lines.clone();
@@ -187,7 +186,8 @@ impl ClientSession {
                 let task = tokio::spawn(async move {
                     let (name, progress) = (task_name, task_progress);
                     turn.wait().await;
-                    let download = match client.download_folder(&path, &name).await {
+                    let download = async { client?.download_folder(&path, &name).await };
+                    let download = match download.await {
                         Ok(download) => download,
                         Err(e) => {
                             if start == Start::Ask {
@@ -255,7 +255,6 @@ impl ClientSession {
     /// upload and comes back as a [`Conflict`].
     pub(crate) fn upload(
         &mut self,
-        client: &HotlineClient,
         local: &Path,
         start: Start,
         lines: &UnboundedSender<TransferLine>,
@@ -274,7 +273,6 @@ impl ClientSession {
             .files
             .as_deref()
             .is_some_and(|files| lists_partial_upload(files, &name));
-        let client = client.clone();
         let path = self.file_path.clone();
         let local = local.to_path_buf();
         let lines = lines.clone();
@@ -307,6 +305,9 @@ impl ClientSession {
                 let kind = match kind {
                     Ok(kind) => kind,
                     Err(stop) => return session.stop(stop),
+                };
+                let Some(client) = session.client.clone() else {
+                    return session.stop(Stop::Fail("not connected".into()));
                 };
                 let progress = Arc::new(Progress::default());
                 let task_progress = progress.clone();
@@ -697,7 +698,7 @@ mod tests {
     async fn file_session(
         files: hotline_server::InMemoryFileProvider,
         dir: &Path,
-    ) -> anyhow::Result<(ClientSession, HotlineClient)> {
+    ) -> anyhow::Result<ClientSession> {
         let providers = hotline_server::Providers {
             files: std::sync::Arc::new(files),
             ..hotline_server::Providers::default()
@@ -705,9 +706,10 @@ mod tests {
         let addr = test_support::start_server(providers).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         session.download_dir = dir.to_path_buf();
         session.access = Access::all();
-        Ok((session, client))
+        Ok(session)
     }
 
     /// The line a transfer sends when it ends.
@@ -731,11 +733,11 @@ mod tests {
         files.seed(&HlPath::default(), "a.txt", *b"hello world")?;
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("a.txt.hpf"), b"hello ")?;
-        let (mut session, client) = file_session(files, dir.path()).await?;
+        let mut session = file_session(files, dir.path()).await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
-            .download_file(&client, "a.txt", "a.txt", Start::Ask, &tx)
+            .download_file("a.txt", "a.txt", Start::Ask, &tx)
             .finish(&mut session)
             .await;
         assert_eq!(
@@ -747,7 +749,7 @@ mod tests {
         );
 
         let conflict = session
-            .download_file(&client, "a.txt", "a.txt", Start::Resume, &tx)
+            .download_file("a.txt", "a.txt", Start::Resume, &tx)
             .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
@@ -781,17 +783,17 @@ mod tests {
         files.seed(&HlPath::default(), "a.txt", *b"new")?;
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("a.txt"), b"old")?;
-        let (mut session, client) = file_session(files, dir.path()).await?;
+        let mut session = file_session(files, dir.path()).await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
-            .download_file(&client, "a.txt", "a.txt", Start::Ask, &tx)
+            .download_file("a.txt", "a.txt", Start::Ask, &tx)
             .finish(&mut session)
             .await;
         assert!(matches!(conflict, Some(Conflict::LocalFileExists { .. })));
 
         let conflict = session
-            .download_file(&client, "a.txt", "b.txt", Start::Ask, &tx)
+            .download_file("a.txt", "b.txt", Start::Ask, &tx)
             .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
@@ -814,11 +816,11 @@ mod tests {
         std::fs::create_dir(&root)?;
         std::fs::write(root.join("a.txt"), b"old")?;
         std::fs::write(root.join("b.txt.hpf"), b"bb")?;
-        let (mut session, client) = file_session(files, dir.path()).await?;
+        let mut session = file_session(files, dir.path()).await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
-            .download_folder(&client, "Games", Start::Ask, &tx)
+            .download_folder("Games", Start::Ask, &tx)
             .finish(&mut session)
             .await;
         assert_eq!(
@@ -829,7 +831,7 @@ mod tests {
         );
 
         let conflict = session
-            .download_folder(&client, "Games", Start::Resume, &tx)
+            .download_folder("Games", Start::Resume, &tx)
             .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
@@ -848,14 +850,14 @@ mod tests {
         let local = dir.path().join("a.txt");
         std::fs::write(&local, b"hello")?;
         let files = hotline_server::InMemoryFileProvider::default();
-        let (mut session, client) = file_session(files, dir.path()).await?;
+        let mut session = file_session(files, dir.path()).await?;
         session.server_version = Some(190);
         session.access = Access::UPLOAD_FOLDER;
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
         assert_eq!(
             session
-                .upload(&client, &local, Start::Ask, &tx)
+                .upload(&local, Start::Ask, &tx)
                 .finish(&mut session)
                 .await,
             None
@@ -867,7 +869,7 @@ mod tests {
         session.access = Access::UPLOAD_FILE;
         assert_eq!(
             session
-                .upload(&client, dir.path(), Start::Ask, &tx)
+                .upload(dir.path(), Start::Ask, &tx)
                 .finish(&mut session)
                 .await,
             None
@@ -887,26 +889,28 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let local = dir.path().join("a.txt");
         std::fs::write(&local, b"hello")?;
-        let (mut session, client) = file_session(files, dir.path()).await?;
-        ClientSession::get_file_name_list(&client, uploads.clone())
+        let mut session = file_session(files, dir.path()).await?;
+        session
+            .get_file_name_list(uploads.clone())
             .finish(&mut session)
             .await;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
-            .upload(&client, &local, Start::Ask, &tx)
+            .upload(&local, Start::Ask, &tx)
             .finish(&mut session)
             .await;
         assert!(matches!(conflict, Some(Conflict::PartialUpload { .. })));
 
         let conflict = session
-            .upload(&client, &local, Start::Resume, &tx)
+            .upload(&local, Start::Resume, &tx)
             .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
         let line = transfer_done(&mut rx).await?;
         assert_eq!(line.kind, LineKind::System, "{}", line.text);
 
+        let client = session.client.clone().context("no client")?;
         let download = client.download_file(&uploads, "a.txt", 0).await?;
         let mut data = Vec::new();
         download.receive(&mut data).await?;

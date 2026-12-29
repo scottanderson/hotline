@@ -1,7 +1,7 @@
 //! Threaded news: a tree of bundles and categories, the article threads of
 //! one category, and a preview of one article.
 
-use hotline_client::{HotlineClient, TEXT_PLAIN};
+use hotline_client::TEXT_PLAIN;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding;
 use hotline_proto::types::{HlDate, HlPath, NewsArticleSummary, NewsCategoryListEntry};
@@ -163,23 +163,22 @@ fn threaded(articles: Vec<NewsArticleSummary>) -> Vec<NewsThread> {
 
 impl ClientSession {
     /// List the root of the tree, and close every bundle.
-    pub(crate) fn list_threaded_news(&mut self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn list_threaded_news(&mut self) -> Pending<()> {
         self.news_category = None;
         self.news_threads.clear();
         self.news_preview = None;
-        let client = client.clone();
-        Pending::new(async move {
-            let root = HlPath::default();
-            let entries = client.get_news_cat_name_list(&root).await;
-            move |session: &mut Self| match entries {
-                Ok(entries) => {
-                    let nodes = entries.into_iter().map(|e| NewsFolderNode::new(&root, e));
-                    session.news_folders = Some(nodes.collect());
-                }
-                Err(e) => {
-                    session.news_folders = Some(Vec::new());
-                    session.push(failure("failed to list news", &e), LineKind::Error);
-                }
+        let client = self.client();
+        let root = HlPath::default();
+        let reply = async move { client?.get_news_cat_name_list(&root).await };
+        Pending::wait(reply).map(|session, entries| match entries {
+            Ok(entries) => {
+                let root = HlPath::default();
+                let nodes = entries.into_iter().map(|e| NewsFolderNode::new(&root, e));
+                session.news_folders = Some(nodes.collect());
+            }
+            Err(e) => {
+                session.news_folders = Some(Vec::new());
+                session.push(failure("failed to list news", &e), LineKind::Error);
             }
         })
     }
@@ -189,11 +188,7 @@ impl ClientSession {
     }
 
     /// Show the threads of the category at `index`. A bundle shows none.
-    pub(crate) fn highlight_news_folder(
-        &mut self,
-        client: &HotlineClient,
-        index: usize,
-    ) -> Pending<()> {
+    pub(crate) fn highlight_news_folder(&mut self, index: usize) -> Pending<()> {
         let Some(node) = self.news_folder(index) else {
             return Pending::ready(());
         };
@@ -204,18 +199,18 @@ impl ClientSession {
         self.news_category = category;
         self.news_threads.clear();
         self.news_preview = None;
-        self.list_news_threads(client)
+        self.list_news_threads()
     }
 
     /// List the threads of `news_category` again.
-    fn list_news_threads(&self, client: &HotlineClient) -> Pending<()> {
+    fn list_news_threads(&self) -> Pending<()> {
         let Some(path) = self.news_category.clone() else {
             return Pending::ready(());
         };
-        let client = client.clone();
+        let client = self.client();
         Pending::report(
             async move {
-                client
+                client?
                     .get_news_art_name_list(&path)
                     .await
                     .map(|articles| (articles, path))
@@ -230,23 +225,19 @@ impl ClientSession {
     }
 
     /// Show the contents of the bundle at `index`, or hide them.
-    pub(crate) fn toggle_news_folder(
-        &mut self,
-        client: &HotlineClient,
-        index: usize,
-    ) -> Pending<()> {
+    pub(crate) fn toggle_news_folder(&mut self, index: usize) -> Pending<()> {
         match self.news_folder(index) {
             Some(node) if node.kind == NewsFolder::Bundle && node.expanded => {
                 self.collapse_news_folder(index);
                 Pending::ready(())
             }
-            Some(node) if node.kind == NewsFolder::Bundle => self.expand_news_folder(client, index),
+            Some(node) if node.kind == NewsFolder::Bundle => self.expand_news_folder(index),
             _ => Pending::ready(()),
         }
     }
 
     /// Show the contents of the bundle at `index`.
-    pub(crate) fn expand_news_folder(&self, client: &HotlineClient, index: usize) -> Pending<()> {
+    pub(crate) fn expand_news_folder(&self, index: usize) -> Pending<()> {
         let Some(node) = self.news_folder(index) else {
             return Pending::ready(());
         };
@@ -254,10 +245,10 @@ impl ClientSession {
             return Pending::ready(());
         }
         let path = node.path.clone();
-        let client = client.clone();
+        let client = self.client();
         Pending::report(
             async move {
-                client
+                client?
                     .get_news_cat_name_list(&path)
                     .await
                     .map(|entries| (entries, path))
@@ -328,32 +319,30 @@ impl ClientSession {
     }
 
     /// Show the article at `index` of the thread list in the preview.
-    pub(crate) fn preview_article(&self, client: &HotlineClient, index: usize) -> Pending<()> {
+    pub(crate) fn preview_article(&self, index: usize) -> Pending<()> {
         let Some(summary) = self.news_threads.get(index).map(|t| t.summary.clone()) else {
             return Pending::ready(());
         };
         let category = self.news_category.clone();
-        self.read_article(client, &summary)
-            .map(move |session, article| {
-                if session.news_category == category {
-                    session.news_preview = article;
-                }
-            })
+        self.read_article(&summary).map(move |session, article| {
+            if session.news_category == category {
+                session.news_preview = article;
+            }
+        })
     }
 
     /// Read the article of `summary` in `news_category`.
     pub(crate) fn read_article(
         &self,
-        client: &HotlineClient,
         summary: &NewsArticleSummary,
     ) -> Pending<Option<ArticleText>> {
         let Some(path) = self.news_category.clone() else {
             return Pending::ready(None);
         };
-        let client = client.clone();
+        let client = self.client();
         let (id, date) = (summary.id, summary.date);
         Pending::report(
-            async move { client.get_news_art_data(&path, id, TEXT_PLAIN).await },
+            async move { client?.get_news_art_data(&path, id, TEXT_PLAIN).await },
             "failed to read the article",
             move |session: &mut Self, article| {
                 Some(ArticleText {
@@ -377,27 +366,20 @@ impl ClientSession {
 
     /// Post an article to the open category as a reply to `parent_id`, or
     /// `0` for a new thread.
-    pub(crate) fn post_article(
-        &self,
-        client: &HotlineClient,
-        parent_id: u32,
-        title: &str,
-        text: &str,
-    ) -> Pending<()> {
+    pub(crate) fn post_article(&self, parent_id: u32, title: &str, text: &str) -> Pending<()> {
         let Some(path) = self.news_category.clone() else {
             return Pending::ready(());
         };
         let title = title.to_string();
         let text = text_encoding::to_wire_lines(text);
-        let client = client.clone();
+        let client = self.client();
         Pending::wait(async move {
-            client
+            client?
                 .post_news_art(&path, parent_id, &title, &text)
                 .await
                 .map_err(|e| Line::error(failure("failed to post", &e)))
-                .map(|()| client)
         })
-        .report_then(|session, client| session.list_news_threads(&client))
+        .report_then(|session, ()| session.list_news_threads())
     }
 
     /// `true` if the user may delete the folder at `index`. A bundle needs
@@ -463,20 +445,15 @@ impl ClientSession {
 
     /// Delete the folder or the article at `target`. The replies of an
     /// article go with it if `replies`.
-    pub(crate) fn delete_news_item(
-        &self,
-        client: &HotlineClient,
-        target: NewsTarget,
-        replies: bool,
-    ) -> Pending<()> {
+    pub(crate) fn delete_news_item(&self, target: NewsTarget, replies: bool) -> Pending<()> {
         match target {
             NewsTarget::Folder(index) => {
                 let Some(path) = self.news_folder(index).map(|node| node.path.clone()) else {
                     return Pending::ready(());
                 };
-                let client = client.clone();
+                let client = self.client();
                 Pending::report(
-                    async move { client.del_news_item(&path).await.map(|()| path) },
+                    async move { client?.del_news_item(&path).await.map(|()| path) },
                     "failed to delete",
                     |session: &mut Self, path| session.remove_news_folder(&path),
                 )
@@ -488,17 +465,16 @@ impl ClientSession {
                     return Pending::ready(());
                 };
                 let id = thread.summary.id;
-                let client = client.clone();
+                let client = self.client();
                 Pending::wait(async move {
-                    client
+                    client?
                         .del_news_art(&path, id, replies)
                         .await
                         .map_err(|e| Line::error(failure("failed to delete", &e)))
-                        .map(|()| client)
                 })
-                .report_then(move |session, client| {
+                .report_then(move |session, ()| {
                     session.news_preview.take_if(|article| article.id == id);
-                    session.list_news_threads(&client)
+                    session.list_news_threads()
                 })
             }
         }
@@ -524,7 +500,6 @@ impl ClientSession {
     /// `index` is, or is in. `None` creates it at the root.
     pub(crate) fn new_news_item(
         &self,
-        client: &HotlineClient,
         index: Option<usize>,
         name: &str,
         kind: NewsFolder,
@@ -540,22 +515,23 @@ impl ClientSession {
             .and_then(|index| self.news_folder_path(index))
             .unwrap_or_default();
         let name = name.to_string();
-        let client = client.clone();
+        let client = self.client();
         Pending::wait(async move {
+            let client = client?;
             let created = match kind {
                 NewsFolder::Category => client.new_news_cat(&path, &name).await,
                 NewsFolder::Bundle => client.new_news_fldr(&path, &name).await,
             };
             created
                 .map_err(|e| Line::error(failure(format_args!("failed to create {name}"), &e)))
-                .map(|()| (client, path))
+                .map(|()| path)
         })
-        .report_then(|session, (client, path)| {
+        .report_then(|session, path| {
             let Some(index) = session.news_folder_row(&path) else {
-                return session.list_threaded_news(&client);
+                return session.list_threaded_news();
             };
             session.collapse_news_folder(index);
-            session.expand_news_folder(&client, index)
+            session.expand_news_folder(index)
         })
     }
 }
@@ -680,13 +656,14 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
 
         session
-            .new_news_item(&client, None, "Top", NewsFolder::Bundle)
+            .new_news_item(None, "Top", NewsFolder::Bundle)
             .finish(&mut session)
             .await;
         session
-            .new_news_item(&client, Some(0), "General", NewsFolder::Category)
+            .new_news_item(Some(0), "General", NewsFolder::Category)
             .finish(&mut session)
             .await;
         let names = |session: &ClientSession| -> Vec<String> {
@@ -696,43 +673,31 @@ mod tests {
         assert_eq!(names(&session), ["Top", "General"]);
         assert_eq!(session.news_folder_parent(1), Some(0));
 
-        session
-            .highlight_news_folder(&client, 1)
-            .finish(&mut session)
-            .await;
+        session.highlight_news_folder(1).finish(&mut session).await;
         assert_eq!(session.news_category, Some(HlPath::new(["Top", "General"])));
         session
-            .post_article(&client, 0, "Hello", "line one\nline two")
+            .post_article(0, "Hello", "line one\nline two")
             .finish(&mut session)
             .await;
-        session
-            .preview_article(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.preview_article(0).finish(&mut session).await;
         let article = session.news_preview.clone().context("no value is set")?;
         assert_eq!(&*article.title, "Hello");
         assert_eq!(article.text, "line one\rline two");
 
         session
-            .delete_news_item(&client, NewsTarget::Article(0), true)
+            .delete_news_item(NewsTarget::Article(0), true)
             .finish(&mut session)
             .await;
         assert!(session.news_threads.is_empty());
         assert_eq!(session.news_preview, None);
 
-        session
-            .toggle_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.toggle_news_folder(0).finish(&mut session).await;
         assert_eq!(names(&session), ["Top"]);
-        session
-            .toggle_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.toggle_news_folder(0).finish(&mut session).await;
         assert_eq!(names(&session), ["Top", "General"]);
 
         session
-            .delete_news_item(&client, NewsTarget::Folder(0), true)
+            .delete_news_item(NewsTarget::Folder(0), true)
             .finish(&mut session)
             .await;
         assert_eq!(names(&session), Vec::<String>::new());
@@ -745,31 +710,29 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         session
-            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .new_news_item(None, "General", NewsFolder::Category)
             .finish(&mut session)
             .await;
-        session
-            .highlight_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.highlight_news_folder(0).finish(&mut session).await;
         for (parent_id, title) in [(0, "One"), (1, "Two"), (2, "Three")] {
             session
-                .post_article(&client, parent_id, title, "text")
+                .post_article(parent_id, title, "text")
                 .finish(&mut session)
                 .await;
         }
         assert_eq!(session.news_threads.len(), 3);
 
         session
-            .delete_news_item(&client, NewsTarget::Article(0), false)
+            .delete_news_item(NewsTarget::Article(0), false)
             .finish(&mut session)
             .await;
         let titles = session.news_threads.iter().map(|t| &*t.summary.title);
         assert_eq!(titles.collect::<Vec<_>>(), ["Two", "Three"]);
 
         session
-            .delete_news_item(&client, NewsTarget::Article(0), true)
+            .delete_news_item(NewsTarget::Article(0), true)
             .finish(&mut session)
             .await;
         assert!(session.news_threads.is_empty());
@@ -781,28 +744,23 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         session
-            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .new_news_item(None, "General", NewsFolder::Category)
             .finish(&mut session)
             .await;
-        session
-            .highlight_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.highlight_news_folder(0).finish(&mut session).await;
         for title in ["One", "Two"] {
             session
-                .post_article(&client, 0, title, "text")
+                .post_article(0, title, "text")
                 .finish(&mut session)
                 .await;
         }
-        session
-            .preview_article(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.preview_article(0).finish(&mut session).await;
 
         // The user goes to the second article and back before a reply comes.
-        let second = session.preview_article(&client, 1);
-        let first = session.preview_article(&client, 0);
+        let second = session.preview_article(1);
+        let first = session.preview_article(0);
         second.finish(&mut session).await;
         first.finish(&mut session).await;
 
@@ -816,13 +774,14 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
 
         session
-            .new_news_item(&client, None, "Top", NewsFolder::Bundle)
+            .new_news_item(None, "Top", NewsFolder::Bundle)
             .finish(&mut session)
             .await;
         session
-            .new_news_item(&client, None, "Other", NewsFolder::Category)
+            .new_news_item(None, "Other", NewsFolder::Category)
             .finish(&mut session)
             .await;
         let row = |session: &ClientSession, name: &str| {
@@ -831,27 +790,24 @@ mod tests {
         };
         let top = row(&session, "Top").context("no Top row")?;
         session
-            .new_news_item(&client, Some(top), "General", NewsFolder::Category)
+            .new_news_item(Some(top), "General", NewsFolder::Category)
             .finish(&mut session)
             .await;
         let general = row(&session, "General").context("no General row")?;
         session
-            .highlight_news_folder(&client, general)
+            .highlight_news_folder(general)
             .finish(&mut session)
             .await;
         assert_eq!(session.news_category, Some(HlPath::new(["Top", "General"])));
 
         session
-            .delete_news_item(&client, NewsTarget::Folder(top), true)
+            .delete_news_item(NewsTarget::Folder(top), true)
             .finish(&mut session)
             .await;
         assert_eq!(session.news_category, None);
         let folders = session.news_folders.clone().unwrap_or_default();
         assert_eq!(folders.len(), 1);
-        session
-            .highlight_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.highlight_news_folder(0).finish(&mut session).await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
         Ok(())
     }
@@ -861,8 +817,9 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         session
-            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .new_news_item(None, "General", NewsFolder::Category)
             .finish(&mut session)
             .await;
         session.news_category = Some(HlPath::new(["General"]));
@@ -890,27 +847,22 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
 
         session
-            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .new_news_item(None, "General", NewsFolder::Category)
             .finish(&mut session)
             .await;
-        session
-            .highlight_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.highlight_news_folder(0).finish(&mut session).await;
         assert_eq!(session.news_category, Some(HlPath::new(["General"])));
 
         session
-            .new_news_item(&client, None, "Other", NewsFolder::Category)
+            .new_news_item(None, "Other", NewsFolder::Category)
             .finish(&mut session)
             .await;
         assert_eq!(session.news_category, None);
         let folders = session.news_folders.clone().unwrap_or_default();
-        session
-            .highlight_news_folder(&client, 0)
-            .finish(&mut session)
-            .await;
+        session.highlight_news_folder(0).finish(&mut session).await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
         Ok(())
     }

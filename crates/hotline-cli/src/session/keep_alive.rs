@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-use hotline_client::HotlineClient;
-
 use super::{ClientSession, Pending};
 
 /// The time without traffic before [`ClientSession::keep_alive`] runs.
@@ -20,17 +18,17 @@ impl ClientSession {
     ///
     /// [`myTran_KeepConnectionAlive`]: hotline_proto::Opcode::KeepConnectionAlive
     /// [`myTran_GetUserNameList`]: hotline_proto::Opcode::GetUserNameList
-    pub(crate) fn keep_alive(&self, client: &HotlineClient) -> Pending<()> {
-        let client = client.clone();
+    pub(crate) fn keep_alive(&self) -> Pending<()> {
+        let client = self.client();
         if self.server_at_least(KEEP_ALIVE_VERSION) {
             return Pending::report(
-                async move { client.keep_connection_alive().await },
+                async move { client?.keep_connection_alive().await },
                 "failed to keep the connection",
                 |_, ()| {},
             );
         }
         Pending::report(
-            async move { client.get_user_name_list().await },
+            async move { client?.get_user_name_list().await },
             "failed to fetch user list",
             |session: &mut Self, users| session.users = users,
         )
@@ -47,14 +45,15 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         let before = session.lines.len();
 
         session.server_version = Some(190);
-        session.keep_alive(&client).finish(&mut session).await;
+        session.keep_alive().finish(&mut session).await;
         assert!(session.users.is_empty());
 
         session.server_version = Some(151);
-        session.keep_alive(&client).finish(&mut session).await;
+        session.keep_alive().finish(&mut session).await;
         assert_eq!(session.users.len(), 1);
         assert_eq!(session.lines.len(), before);
         Ok(())

@@ -7,7 +7,6 @@ use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Instant;
 
-use hotline_client::HotlineClient;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
@@ -378,7 +377,7 @@ impl ClientSession {
     /// a resume. An upload closes its transfer connection.
     ///
     /// [`myTran_KillDownload`]: hotline_proto::Opcode::KillDownload
-    pub(crate) fn cancel_transfer(&mut self, client: &HotlineClient, id: u64) -> Pending<()> {
+    pub(crate) fn cancel_transfer(&mut self, id: u64) -> Pending<()> {
         let Some(pos) = self.transfers.iter().position(|t| t.id == id) else {
             return Pending::ready(());
         };
@@ -398,10 +397,10 @@ impl ClientSession {
             self.push(text, LineKind::System);
             return Pending::ready(());
         };
-        let client = client.clone();
+        let client = self.client();
         let failed = format!("failed to cancel {}", transfer.name);
         Pending::report(
-            async move { client.kill_download(reference).await },
+            async move { client?.kill_download(reference).await },
             failed,
             move |session: &mut Self, ()| session.push(text, LineKind::System),
         )
@@ -529,14 +528,16 @@ mod tests {
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let dir = tempfile::tempdir()?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         session.download_dir = dir.path().to_path_buf();
         session.server_version = Some(190);
         let root = HlPath::default();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
+        let client = session.client.clone().context("no client")?;
         let _first = client.download_file(&root, "a.txt", 0).await?;
         let _ = session
-            .download_file(&client, "a.txt", "b.txt", Start::Ask, &tx)
+            .download_file("a.txt", "b.txt", Start::Ask, &tx)
             .finish(&mut session)
             .await;
         let label = || session.running_transfers()[0].label.clone();
@@ -554,10 +555,7 @@ mod tests {
         );
         assert_eq!(running[0].ratio, Some(0.0));
 
-        session
-            .cancel_transfer(&client, 1)
-            .finish(&mut session)
-            .await;
+        session.cancel_transfer(1).finish(&mut session).await;
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
             "cancelled the download of a.txt"
@@ -573,14 +571,12 @@ mod tests {
         let addr = test_support::start_server(Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         let task = track(&mut session, Kind::Upload, Arc::default());
         let _ = track(&mut session, Kind::Upload, Arc::default());
         assert!(session.running_transfers()[1].queued);
 
-        session
-            .cancel_transfer(&client, 1)
-            .finish(&mut session)
-            .await;
+        session.cancel_transfer(1).finish(&mut session).await;
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
             "cancelled the upload of f"

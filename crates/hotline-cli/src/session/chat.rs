@@ -129,10 +129,10 @@ impl ClientSession {
     /// Returns the room's ID.
     ///
     /// [`myTran_InviteNewChat`]: hotline_proto::Opcode::InviteNewChat
-    pub(crate) fn invite_new_chat(client: &HotlineClient, user_id: u16) -> Pending<Option<u32>> {
-        let client = client.clone();
+    pub(crate) fn invite_new_chat(&self, user_id: u16) -> Pending<Option<u32>> {
+        let client = self.client();
         Pending::report(
-            async move { client.invite_new_chat(user_id).await },
+            async move { client?.invite_new_chat(user_id).await },
             "failed to open a chat",
             |session: &mut Self, joined| Some(session.add_room(joined)),
         )
@@ -160,10 +160,10 @@ impl ClientSession {
     /// Join the room `chat_id`, [`myTran_JoinChat`] (115). Returns the room's ID.
     ///
     /// [`myTran_JoinChat`]: hotline_proto::Opcode::JoinChat
-    pub(crate) fn join_chat(client: &HotlineClient, chat_id: u32) -> Pending<Option<u32>> {
-        let client = client.clone();
+    pub(crate) fn join_chat(&self, chat_id: u32) -> Pending<Option<u32>> {
+        let client = self.client();
         Pending::report(
-            async move { client.join_chat(chat_id).await },
+            async move { client?.join_chat(chat_id).await },
             "failed to join the chat",
             |session: &mut Self, joined| Some(session.add_room(joined)),
         )
@@ -435,13 +435,16 @@ mod tests {
             .user_id;
 
         let mut alice_session = ClientSession::new("alice", 0, alice.encoding());
-        let chat_id = ClientSession::invite_new_chat(&alice, bob_id)
+        alice_session.client = Some(alice);
+        let chat_id = alice_session
+            .invite_new_chat(bob_id)
             .finish(&mut alice_session)
             .await
             .context("the request failed")?;
 
         let invite = test_support::next_request(&mut bob_events, Opcode::InviteToChat).await?;
         let mut bob_session = ClientSession::new("bob", 0, bob.encoding());
+        bob_session.client = Some(bob.clone());
         let _ = bob_session.apply_server_event(&invite);
         let invite = bob_session
             .invites
@@ -449,7 +452,8 @@ mod tests {
             .context("the queue is empty")?;
         assert_eq!(invite.chat_id, chat_id);
 
-        ClientSession::join_chat(&bob, chat_id)
+        bob_session
+            .join_chat(chat_id)
             .finish(&mut bob_session)
             .await
             .context("the request failed")?;

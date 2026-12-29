@@ -11,7 +11,7 @@
 //! [`myTran_GetUser`]: hotline_proto::Opcode::GetUser
 //! [`myTran_SetUser`]: hotline_proto::Opcode::SetUser
 
-use hotline_client::{AccountChange, HotlineClient, UserAccount};
+use hotline_client::{AccountChange, UserAccount};
 use hotline_proto::consts::Access;
 
 use super::{ClientSession, Pending, failure};
@@ -28,7 +28,7 @@ impl ClientSession {
 
     /// List every account, or keep the accounts opened so far on an older
     /// server. Without the open user privilege, it lists none.
-    pub(crate) fn list_accounts(&mut self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn list_accounts(&mut self) -> Pending<()> {
         if !self.granted().contains(Access::OPEN_USER) {
             self.accounts.get_or_insert_default();
             return Pending::ready(());
@@ -43,32 +43,27 @@ impl ClientSession {
             }
             return Pending::ready(());
         }
-        let client = client.clone();
-        Pending::new(async move {
-            let accounts = client.get_user_list().await;
-            move |session: &mut Self| match accounts {
-                Ok(mut accounts) => {
-                    accounts.sort_by(|a, b| a.login.cmp(&b.login));
-                    session.accounts = Some(accounts);
-                }
-                Err(e) => {
-                    session.accounts = Some(Vec::new());
-                    session.push(failure("failed to list accounts", &e), LineKind::Error);
-                }
+        let client = self.client();
+        let reply = async move { client?.get_user_list().await };
+        Pending::wait(reply).map(|session, accounts| match accounts {
+            Ok(mut accounts) => {
+                accounts.sort_by(|a, b| a.login.cmp(&b.login));
+                session.accounts = Some(accounts);
+            }
+            Err(e) => {
+                session.accounts = Some(Vec::new());
+                session.push(failure("failed to list accounts", &e), LineKind::Error);
             }
         })
     }
 
     /// Read the account `login` and add it to the list.
-    pub(crate) fn open_account(
-        client: &HotlineClient,
-        login: &str,
-    ) -> Pending<Option<UserAccount>> {
-        let client = client.clone();
+    pub(crate) fn open_account(&self, login: &str) -> Pending<Option<UserAccount>> {
+        let client = self.client();
         let login = login.to_string();
         let failed = format!("failed to open {login}");
         Pending::report(
-            async move { client.get_user(&login).await },
+            async move { client?.get_user(&login).await },
             failed,
             |session: &mut Self, account| {
                 session.keep_account(account.clone());
@@ -80,7 +75,6 @@ impl ClientSession {
     /// Create `account`, or replace the account `old_login`.
     pub(crate) fn save_account(
         &mut self,
-        client: &HotlineClient,
         old_login: Option<Box<str>>,
         account: UserAccount,
     ) -> Pending<()> {
@@ -89,9 +83,10 @@ impl ClientSession {
             self.push("this server cannot rename an account", LineKind::Error);
             return Pending::ready(());
         }
-        let client = client.clone();
+        let client = self.client();
         let login = account.login.clone();
         Pending::wait(async move {
+            let client = client?;
             if bulk {
                 let change = AccountChange::Save { old_login, account };
                 client.set_user_list(&[change]).await
@@ -101,25 +96,26 @@ impl ClientSession {
                 client.set_user(&account).await
             }
             .map_err(|e| Line::error(failure(format_args!("failed to save {login}"), &e)))?;
-            Ok((client, login))
+            Ok(login)
         })
-        .report_then(move |session, (client, login)| {
+        .report_then(move |session, login| {
             if bulk {
-                session.list_accounts(&client)
+                session.list_accounts()
             } else {
-                Self::open_account(&client, &login).map(|_, _| ())
+                session.open_account(&login).map(|_, _| ())
             }
         })
     }
 
     /// Delete the account `login`.
-    pub(crate) fn delete_account(&self, client: &HotlineClient, login: &str) -> Pending<()> {
+    pub(crate) fn delete_account(&self, login: &str) -> Pending<()> {
         let bulk = self.bulk_accounts();
-        let client = client.clone();
+        let client = self.client();
         let login = login.to_string();
         let failed = format!("failed to delete {login}");
         Pending::report(
             async move {
+                let client = client?;
                 let deleted = if bulk {
                     let change = AccountChange::Delete(login.as_str().into());
                     client.set_user_list(&[change]).await
@@ -171,75 +167,71 @@ mod tests {
         accounts.iter().map(|a| &*a.login).collect()
     }
 
-    async fn session(version: u16) -> anyhow::Result<(ClientSession, HotlineClient)> {
+    async fn session(version: u16) -> anyhow::Result<ClientSession> {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         session.server_version = Some(version);
         session.access = Access::all();
-        Ok((session, client))
+        Ok(session)
     }
 
     #[tokio::test]
     async fn list_accounts_lists_none_without_open_user() -> anyhow::Result<()> {
-        let (mut session, client) = session(190).await?;
+        let mut session = session(190).await?;
         session.access = Access::CREATE_USER;
-        session.list_accounts(&client).finish(&mut session).await;
+        session.list_accounts().finish(&mut session).await;
         assert_eq!(session.accounts, Some(Vec::new()));
         Ok(())
     }
 
     #[tokio::test]
     async fn a_new_server_lists_saves_and_deletes_in_bulk() -> anyhow::Result<()> {
-        let (mut session, client) = session(184).await?;
-        session.list_accounts(&client).finish(&mut session).await;
+        let mut session = session(184).await?;
+        session.list_accounts().finish(&mut session).await;
         assert_eq!(logins(&session), ["admin", "guest"]);
 
         session
-            .save_account(&client, None, account("bo"))
+            .save_account(None, account("bo"))
             .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin", "bo", "guest"]);
         session
-            .save_account(&client, Some("bo".into()), account("cy"))
+            .save_account(Some("bo".into()), account("cy"))
             .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin", "cy", "guest"]);
-        session
-            .delete_account(&client, "cy")
-            .finish(&mut session)
-            .await;
+        session.delete_account("cy").finish(&mut session).await;
         assert_eq!(logins(&session), ["admin", "guest"]);
         Ok(())
     }
 
     #[tokio::test]
     async fn an_old_server_opens_saves_and_deletes_one_account() -> anyhow::Result<()> {
-        let (mut session, client) = session(151).await?;
-        session.list_accounts(&client).finish(&mut session).await;
+        let mut session = session(151).await?;
+        session.list_accounts().finish(&mut session).await;
         assert_eq!(logins(&session), Vec::<&str>::new());
 
         session
-            .save_account(&client, None, account("bo"))
+            .save_account(None, account("bo"))
             .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["bo"]);
         session
-            .save_account(&client, Some("bo".into()), account("cy"))
+            .save_account(Some("bo".into()), account("cy"))
             .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["bo"]);
         assert!(
-            ClientSession::open_account(&client, "admin")
+            session
+                .open_account("admin")
                 .finish(&mut session)
                 .await
                 .is_some()
         );
         assert_eq!(logins(&session), ["admin", "bo"]);
-        session
-            .delete_account(&client, "bo")
-            .finish(&mut session)
-            .await;
+        session.delete_account("bo").finish(&mut session).await;
         assert_eq!(logins(&session), ["admin"]);
         Ok(())
     }

@@ -343,18 +343,18 @@ impl Tasks {
 #[cfg(test)]
 mod tests {
     use anyhow::Context;
-    use hotline_client::HotlineClient;
     use hotline_proto::text_encoding;
     use hotline_proto::types::HlPath;
 
     use super::*;
     use crate::session::test_support;
 
-    async fn tasks() -> anyhow::Result<(Tasks, ClientSession, HotlineClient)> {
+    async fn tasks() -> anyhow::Result<(Tasks, ClientSession)> {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
-        let session = ClientSession::new("me", 0, client.encoding());
-        Ok((Tasks::default(), session, client))
+        let mut session = ClientSession::new("me", 0, client.encoding());
+        session.connected(client, None);
+        Ok((Tasks::default(), session))
     }
 
     /// The rows after an `update`, as the event loop shows them.
@@ -365,8 +365,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_reply_runs_its_then_step() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        let request = ClientSession::get_file_name_list(&client, HlPath::default());
+        let (mut tasks, mut session) = tasks().await?;
+        let request = session.get_file_name_list(HlPath::default());
         tasks.start(
             Task::read("Listing root folder..."),
             request,
@@ -385,8 +385,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_request_gives_no_step() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        let request = ClientSession::get_file_name_list(&client, HlPath::default());
+        let (mut tasks, mut session) = tasks().await?;
+        let request = session.get_file_name_list(HlPath::default());
         tasks.start(
             Task::read("Listing root folder..."),
             request,
@@ -401,8 +401,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_request_cancelled_after_its_reply_gives_no_step() -> anyhow::Result<()> {
-        let (mut tasks, _, client) = tasks().await?;
-        let request = ClientSession::get_file_name_list(&client, HlPath::default());
+        let (mut tasks, session) = tasks().await?;
+        let request = session.get_file_name_list(HlPath::default());
         tasks.start(
             Task::read("Listing root folder..."),
             request,
@@ -421,11 +421,8 @@ mod tests {
 
     #[tokio::test]
     async fn rows_keep_a_finished_request_for_a_moment() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        tasks.run(
-            Task::read("Listing root folder..."),
-            ClientSession::get_msgs(&client),
-        );
+        let (mut tasks, mut session) = tasks().await?;
+        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -442,18 +439,12 @@ mod tests {
 
     #[tokio::test]
     async fn rows_keep_the_order_the_user_started_them() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        tasks.run(
-            Task::read("Listing root folder..."),
-            ClientSession::get_msgs(&client),
-        );
+        let (mut tasks, mut session) = tasks().await?;
+        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
         update(&mut tasks, &mut session);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
-        tasks.run(
-            Task::read("Transferring messages..."),
-            ClientSession::get_msgs(&client),
-        );
+        tasks.run(Task::read("Transferring messages..."), session.get_msgs());
         let rows = update(&mut tasks, &mut session);
         let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(
@@ -466,8 +457,8 @@ mod tests {
 
     #[tokio::test]
     async fn rows_leave_out_an_unlisted_request() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        tasks.run(Task::unlisted(), ClientSession::get_msgs(&client));
+        let (mut tasks, mut session) = tasks().await?;
+        tasks.run(Task::unlisted(), session.get_msgs());
         assert!(tasks.is_busy());
         assert!(update(&mut tasks, &mut session).is_empty());
         let step = tasks.next().await.context("no task gave a step")?;
@@ -478,11 +469,11 @@ mod tests {
 
     #[tokio::test]
     async fn rows_drop_a_failed_request_at_once() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
+        let (mut tasks, mut session) = tasks().await?;
         let missing = HlPath::new(["missing"]);
         tasks.start(
             Task::read("Listing folder “missing”"),
-            ClientSession::get_file_name_list(&client, missing),
+            session.get_file_name_list(missing),
             |_, _, _, _| {},
         );
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
@@ -494,10 +485,10 @@ mod tests {
 
     #[tokio::test]
     async fn rows_drop_a_request_whose_then_shows_an_error() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
+        let (mut tasks, mut session) = tasks().await?;
         tasks.start(
             Task::read("Listing root folder..."),
-            ClientSession::get_msgs(&client),
+            session.get_msgs(),
             |(), session, _, _| session.show_error("not shown"),
         );
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
@@ -509,10 +500,11 @@ mod tests {
 
     #[tokio::test]
     async fn rows_drop_a_chain_whose_first_request_failed() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
+        let (mut tasks, mut session) = tasks().await?;
         let missing = HlPath::new(["missing"]);
-        let request = ClientSession::get_file_name_list(&client, missing)
-            .and_then(move |_, _| ClientSession::get_msgs(&client));
+        let request = session
+            .get_file_name_list(missing)
+            .and_then(|session, _| session.get_msgs());
         tasks.run(Task::read("Listing folder “missing”"), request);
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
@@ -526,11 +518,8 @@ mod tests {
 
     #[tokio::test]
     async fn rows_drop_the_start_of_a_transfer_at_once() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        tasks.run(
-            Task::transfer("Downloading “a”"),
-            ClientSession::get_msgs(&client),
-        );
+        let (mut tasks, mut session) = tasks().await?;
+        tasks.run(Task::transfer("Downloading “a”"), session.get_msgs());
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         let step = tasks.next().await.context("no task gave a step")?;
         step(&mut session, &mut View::default(), &mut tasks);
@@ -540,11 +529,8 @@ mod tests {
 
     #[tokio::test]
     async fn rows_drop_a_cancelled_request_at_once() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        tasks.run(
-            Task::read("Listing root folder..."),
-            ClientSession::get_msgs(&client),
-        );
+        let (mut tasks, mut session) = tasks().await?;
+        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
         assert_eq!(update(&mut tasks, &mut session).len(), 1);
         tasks.cancel(1);
         assert!(update(&mut tasks, &mut session).is_empty());
@@ -553,14 +539,11 @@ mod tests {
 
     #[tokio::test]
     async fn end_connection_keeps_a_tracker_request() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
+        let (mut tasks, mut session) = tasks().await?;
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?.to_string();
         drop(listener);
-        tasks.run(
-            Task::read("Listing root folder..."),
-            ClientSession::get_msgs(&client),
-        );
+        tasks.run(Task::read("Listing root folder..."), session.get_msgs());
         let request = ClientSession::list_tracker(address.into_boxed_str(), text_encoding::DEFAULT);
         tasks.start(
             Task::tracker("Listing tracker “a”"),
@@ -593,11 +576,8 @@ mod tests {
 
     #[tokio::test]
     async fn rows_show_a_request_at_once() -> anyhow::Result<()> {
-        let (mut tasks, mut session, client) = tasks().await?;
-        tasks.run(
-            Task::login("Logging in..."),
-            ClientSession::get_msgs(&client),
-        );
+        let (mut tasks, mut session) = tasks().await?;
+        tasks.run(Task::login("Logging in..."), session.get_msgs());
         assert_eq!(
             update(&mut tasks, &mut session),
             [TaskRow {

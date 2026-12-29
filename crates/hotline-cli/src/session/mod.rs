@@ -31,6 +31,7 @@ use hotline_proto::{IncomingRequest, Opcode, Transaction};
 pub(crate) use keep_alive::KEEP_ALIVE;
 pub(crate) use mode::Mode;
 pub(crate) use private_message::PrivateMessage;
+use request::NotConnected;
 pub(crate) use request::{Next, Pending, failure};
 use running::RunningTransfer;
 pub(crate) use threaded_news::{
@@ -58,6 +59,8 @@ pub(crate) struct ClientSession {
     pub file_path: HlPath,
     /// The folder that downloads are saved in.
     pub download_dir: PathBuf,
+    /// The connection to the server, `None` while there is none.
+    client: Option<HotlineClient>,
     pub access: Access,
     /// The server's version from the login reply.
     pub server_version: Option<u16>,
@@ -108,6 +111,7 @@ impl ClientSession {
             files: None,
             file_path: HlPath::default(),
             download_dir: PathBuf::from("."),
+            client: None,
             access: Access::empty(),
             server_version: None,
             accounts: None,
@@ -143,11 +147,27 @@ impl ClientSession {
         *self = cleared;
     }
 
-    /// Start a new connection with `encoding` to a server of `version`.
-    pub(crate) fn connected(&mut self, encoding: EncodingHandle, version: Option<u16>) {
-        self.encoding = encoding;
+    /// Start a new connection with `client` to a server of `version`.
+    pub(crate) fn connected(&mut self, client: HotlineClient, version: Option<u16>) {
+        self.encoding = client.encoding();
+        self.client = Some(client);
         self.server_version = version;
         self.push(Self::CONNECTED, LineKind::System);
+    }
+
+    /// The connection to the server, `None` while there is none.
+    pub(crate) const fn connection(&self) -> Option<&HotlineClient> {
+        self.client.as_ref()
+    }
+
+    /// Take the connection out of the session, to close it.
+    pub(crate) const fn take_connection(&mut self) -> Option<HotlineClient> {
+        self.client.take()
+    }
+
+    /// The client for one request. With no connection, the request fails.
+    fn client(&self) -> Result<HotlineClient, NotConnected> {
+        self.client.clone().ok_or(NotConnected)
     }
 
     /// Show `text` as a status line in the chat.
@@ -163,14 +183,20 @@ impl ClientSession {
     /// Accept the agreement, [`myTran_Agreed`] (121), and switch to chat.
     ///
     /// [`myTran_Agreed`]: hotline_proto::Opcode::Agreed
-    pub(crate) fn accept_agreement(&mut self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn accept_agreement(&mut self) -> Pending<()> {
         self.mode = Mode::Chat;
-        let client = client.clone();
+        let client = self.client();
         let info = self.user_info();
-        Pending::new(async move {
+        let joined = async move {
+            let client = client?;
             let agreed = client.agree(&info).await;
             let users = client.get_user_name_list().await;
-            move |session: &mut Self| {
+            Ok((agreed, users))
+        };
+        Pending::report(
+            joined,
+            "failed to complete login",
+            |session: &mut Self, (agreed, users)| {
                 if let Err(e) = agreed {
                     session.push(failure("failed to complete login", &e), LineKind::Error);
                 }
@@ -180,8 +206,8 @@ impl ClientSession {
                         session.push(failure("failed to fetch user list", &e), LineKind::Error)
                     }
                 }
-            }
-        })
+            },
+        )
     }
 
     fn push(&mut self, text: impl Into<Box<str>>, kind: LineKind) {
@@ -457,11 +483,11 @@ impl ClientSession {
     /// [`myTran_UserBroadcast`] (355), showing an error line if it fails.
     ///
     /// [`myTran_UserBroadcast`]: hotline_proto::Opcode::UserBroadcast
-    pub(crate) fn user_broadcast(client: &HotlineClient, text: &str) -> Pending<()> {
-        let client = client.clone();
+    pub(crate) fn user_broadcast(&self, text: &str) -> Pending<()> {
+        let client = self.client();
         let text = to_wire_lines(text);
         Pending::report(
-            async move { client.user_broadcast(&text).await },
+            async move { client?.user_broadcast(&text).await },
             "failed to broadcast",
             |_, ()| {},
         )
@@ -478,22 +504,19 @@ impl ClientSession {
     /// [`myTran_GetClientInfoText`] (303), showing an error line if it fails.
     ///
     /// [`myTran_GetClientInfoText`]: hotline_proto::Opcode::GetClientInfoText
-    pub(crate) fn get_client_info_text(
-        client: &HotlineClient,
-        user_id: u16,
-    ) -> Pending<Option<ClientInfoText>> {
-        let client = client.clone();
+    pub(crate) fn get_client_info_text(&self, user_id: u16) -> Pending<Option<ClientInfoText>> {
+        let client = self.client();
         Pending::report(
-            async move { client.get_client_info_text(user_id).await },
+            async move { client?.get_client_info_text(user_id).await },
             "failed to get info",
             |_, info| Some(info),
         )
     }
 
-    pub(crate) fn get_msgs(client: &HotlineClient) -> Pending<()> {
-        let client = client.clone();
+    pub(crate) fn get_msgs(&self) -> Pending<()> {
+        let client = self.client();
         Pending::report(
-            async move { client.get_msgs().await },
+            async move { client?.get_msgs().await },
             "failed to get news",
             |session: &mut Self, news| {
                 if session.news.as_ref() != Some(&news) {
@@ -508,11 +531,11 @@ impl ClientSession {
     /// the current folder and this returns `true`.
     ///
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
-    pub(crate) fn get_file_name_list(client: &HotlineClient, path: HlPath) -> Pending<bool> {
-        let client = client.clone();
+    pub(crate) fn get_file_name_list(&self, path: HlPath) -> Pending<bool> {
+        let client = self.client();
         Pending::report(
             async move {
-                client
+                client?
                     .get_file_name_list(&path)
                     .await
                     .map(|files| (files, path))
@@ -526,11 +549,11 @@ impl ClientSession {
         )
     }
 
-    pub(crate) fn old_post_news(client: &HotlineClient, text: &str) -> Pending<()> {
-        let client = client.clone();
+    pub(crate) fn old_post_news(&self, text: &str) -> Pending<()> {
+        let client = self.client();
         let text = to_wire_lines(text);
         Pending::report(
-            async move { client.old_post_news(&text).await },
+            async move { client?.old_post_news(&text).await },
             "failed to post news",
             |_, ()| {},
         )
@@ -573,17 +596,12 @@ impl ClientSession {
     /// [`myTran_DisconnectUser`] (110), showing an error line if it fails.
     ///
     /// [`myTran_DisconnectUser`]: hotline_proto::Opcode::DisconnectUser
-    pub(crate) fn disconnect_user(
-        &self,
-        client: &HotlineClient,
-        user_id: u16,
-        ban: Ban,
-    ) -> Pending<()> {
-        let client = client.clone();
+    pub(crate) fn disconnect_user(&self, user_id: u16, ban: Ban) -> Pending<()> {
+        let client = self.client();
         let name = self.user_name(user_id);
         let failed = format!("failed to disconnect {name}");
         Pending::report(
-            async move { client.disconnect_user(user_id, &name, ban).await },
+            async move { client?.disconnect_user(user_id, &name, ban).await },
             failed,
             |_, ()| {},
         )
@@ -599,16 +617,16 @@ impl ClientSession {
 
     /// Send `text` to `user_id`, with `quote` when it replies to a message.
     pub(crate) fn send_instant_msg(
-        client: &HotlineClient,
+        &self,
         user_id: u16,
         text: &str,
         quote: Option<Box<str>>,
     ) -> Pending<()> {
-        let client = client.clone();
+        let client = self.client();
         let text = to_wire_lines(text);
         Pending::report(
             async move {
-                client
+                client?
                     .send_instant_msg(user_id, &text, quote.as_deref())
                     .await
                     .map(|()| text)
@@ -713,8 +731,9 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client);
         for _ in 0..2 {
-            let apply = ClientSession::get_msgs(&client).reply().await;
+            let apply = session.get_msgs().reply().await;
             let _ = apply(&mut session);
         }
         assert_eq!(session.news_revision, 1);
@@ -852,6 +871,7 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, mut events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
+        session.client = Some(client.clone());
         let info = ClientUserInfo {
             name: "you".into(),
             icon: 3,
@@ -882,12 +902,25 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn clear_keeps_the_chat_lines_and_the_settings() {
+    #[tokio::test]
+    async fn a_request_with_no_connection_shows_an_error() -> anyhow::Result<()> {
+        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
+        session.join_chat(1).finish(&mut session).await;
+        let line = session.lines.last().context("no line")?;
+        assert_eq!(line.kind, LineKind::Error);
+        assert_eq!(&*line.text, "not connected");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn clear_keeps_the_chat_lines_and_the_settings() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 7, EncodingHandle::default());
         session.options = UserChangeOptions::REFUSE_PM;
         session.queue_transfers = false;
         session.access = Access::all();
+        session.client = Some(client.clone());
         session.server_version = Some(190);
         session.show_status("hello");
         session.messages.push_back(PrivateMessage {
@@ -907,12 +940,15 @@ mod tests {
         assert!(!session.queue_transfers);
         assert_eq!(session.lines.len(), lines);
         assert_eq!(session.access, Access::empty());
+        assert!(session.client.is_none());
         assert_eq!(session.server_version, None);
         assert_eq!(session.news_revision, 3);
 
-        session.connected(EncodingHandle::default(), Some(151));
+        session.connected(client, Some(151));
+        assert!(session.client.is_some());
         assert_eq!(session.server_version, Some(151));
         assert_eq!(session.lines.len(), lines + 1);
+        Ok(())
     }
 
     #[test]
