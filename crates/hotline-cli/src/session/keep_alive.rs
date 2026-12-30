@@ -50,11 +50,11 @@ mod tests {
         let before = session.lines.len();
 
         session.server_version = Some(190);
-        session.keep_alive(&client).run(&mut session).await;
+        session.keep_alive(&client).finish(&mut session).await;
         assert!(session.users.is_empty());
 
         session.server_version = Some(151);
-        session.keep_alive(&client).run(&mut session).await;
+        session.keep_alive(&client).finish(&mut session).await;
         assert_eq!(session.users.len(), 1);
         assert_eq!(session.lines.len(), before);
         Ok(())

@@ -41,7 +41,7 @@ mod tests {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let request = ClientSession::list_tracker(address.into_boxed_str(), text_encoding::DEFAULT);
         let error = request
-            .run(&mut session)
+            .finish(&mut session)
             .await
             .err()
             .context("the call succeeded")?;

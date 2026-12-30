@@ -702,11 +702,11 @@ mod tests {
 
         session
             .new_news_item(&client, None, "Top", NewsFolder::Bundle)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         session
             .new_news_item(&client, Some(0), "General", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         let names = |session: &ClientSession| -> Vec<String> {
             let folders = session.news_folders.as_deref().unwrap_or_default();
@@ -717,39 +717,42 @@ mod tests {
 
         session
             .highlight_news_folder(&client, 1)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, Some(HlPath::new(["Top", "General"])));
         session
             .post_article(&client, 0, "Hello", "line one\nline two")
-            .run(&mut session)
+            .finish(&mut session)
             .await;
-        session.preview_article(&client, 0).run(&mut session).await;
+        session
+            .preview_article(&client, 0)
+            .finish(&mut session)
+            .await;
         let article = session.news_preview.clone().context("no value is set")?;
         assert_eq!(&*article.title, "Hello");
         assert_eq!(article.text, "line one\rline two");
 
         session
             .delete_news_item(&client, NewsTarget::Article(0), true)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert!(session.news_threads.is_empty());
         assert_eq!(session.news_preview, None);
 
         session
             .toggle_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(names(&session), ["Top"]);
         session
             .toggle_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(names(&session), ["Top", "General"]);
 
         session
             .delete_news_item(&client, NewsTarget::Folder(0), true)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(names(&session), Vec::<String>::new());
         assert_eq!(session.news_category, None);
@@ -763,30 +766,30 @@ mod tests {
         let mut session = ClientSession::new("me", 0, client.encoding());
         session
             .new_news_item(&client, None, "General", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         session
             .highlight_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         for (parent_id, title) in [(0, "One"), (1, "Two"), (2, "Three")] {
             session
                 .post_article(&client, parent_id, title, "text")
-                .run(&mut session)
+                .finish(&mut session)
                 .await;
         }
         assert_eq!(session.news_threads.len(), 3);
 
         session
             .delete_news_item(&client, NewsTarget::Article(0), false)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         let titles = session.news_threads.iter().map(|t| &*t.summary.title);
         assert_eq!(titles.collect::<Vec<_>>(), ["Two", "Three"]);
 
         session
             .delete_news_item(&client, NewsTarget::Article(0), true)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert!(session.news_threads.is_empty());
         Ok(())
@@ -799,25 +802,28 @@ mod tests {
         let mut session = ClientSession::new("me", 0, client.encoding());
         session
             .new_news_item(&client, None, "General", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         session
             .highlight_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         for title in ["One", "Two"] {
             session
                 .post_article(&client, 0, title, "text")
-                .run(&mut session)
+                .finish(&mut session)
                 .await;
         }
-        session.preview_article(&client, 0).run(&mut session).await;
+        session
+            .preview_article(&client, 0)
+            .finish(&mut session)
+            .await;
 
         // The user goes to the second article and back before a reply comes.
         let second = session.preview_article(&client, 1);
         let first = session.preview_article(&client, 0);
-        second.run(&mut session).await;
-        first.run(&mut session).await;
+        second.finish(&mut session).await;
+        first.finish(&mut session).await;
 
         let article = session.news_preview.context("no preview")?;
         assert_eq!(&*article.title, "One");
@@ -832,11 +838,11 @@ mod tests {
 
         session
             .new_news_item(&client, None, "Top", NewsFolder::Bundle)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         session
             .new_news_item(&client, None, "Other", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         let row = |session: &ClientSession, name: &str| {
             let folders = session.news_folders.as_deref().unwrap_or_default();
@@ -845,25 +851,25 @@ mod tests {
         let top = row(&session, "Top").context("no Top row")?;
         session
             .new_news_item(&client, Some(top), "General", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         let general = row(&session, "General").context("no General row")?;
         session
             .highlight_news_folder(&client, general)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, Some(HlPath::new(["Top", "General"])));
 
         session
             .delete_news_item(&client, NewsTarget::Folder(top), true)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, None);
         let folders = session.news_folders.clone().unwrap_or_default();
         assert_eq!(folders.len(), 1);
         session
             .highlight_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
         Ok(())
@@ -876,7 +882,7 @@ mod tests {
         let mut session = ClientSession::new("me", 0, client.encoding());
         session
             .new_news_item(&client, None, "General", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         session.news_category = Some(HlPath::new(["General"]));
         session.news_threads = threaded(vec![summary(1, 0), summary(2, 0)]);
@@ -906,23 +912,23 @@ mod tests {
 
         session
             .new_news_item(&client, None, "General", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         session
             .highlight_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, Some(HlPath::new(["General"])));
 
         session
             .new_news_item(&client, None, "Other", NewsFolder::Category)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, None);
         let folders = session.news_folders.clone().unwrap_or_default();
         session
             .highlight_news_folder(&client, 0)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(session.news_category, Some(folders[0].path.clone()));
         Ok(())

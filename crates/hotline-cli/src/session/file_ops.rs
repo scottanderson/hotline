@@ -147,15 +147,18 @@ mod tests {
 
         session
             .edit_file(&client, FileEdit::NewFolder, "", "Docs")
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert!(names(&session).contains(&"Docs".to_string()));
         session
             .edit_file(&client, FileEdit::Move, "a.txt", "/Docs")
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(names(&session), ["Docs"]);
-        session.delete_file(&client, "Docs").run(&mut session).await;
+        session
+            .delete_file(&client, "Docs")
+            .finish(&mut session)
+            .await;
         assert_eq!(names(&session), Vec::<String>::new());
         assert_eq!(session.folder_text(), "/");
         Ok(())

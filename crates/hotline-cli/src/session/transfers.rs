@@ -736,7 +736,7 @@ mod tests {
 
         let conflict = session
             .download_file(&client, "a.txt", "a.txt", Start::Ask, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(
             conflict,
@@ -748,7 +748,7 @@ mod tests {
 
         let conflict = session
             .download_file(&client, "a.txt", "a.txt", Start::Resume, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
         let line = transfer_done(&mut rx).await?;
@@ -786,13 +786,13 @@ mod tests {
 
         let conflict = session
             .download_file(&client, "a.txt", "a.txt", Start::Ask, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert!(matches!(conflict, Some(Conflict::LocalFileExists { .. })));
 
         let conflict = session
             .download_file(&client, "a.txt", "b.txt", Start::Ask, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
         transfer_done(&mut rx).await?;
@@ -819,7 +819,7 @@ mod tests {
 
         let conflict = session
             .download_folder(&client, "Games", Start::Ask, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(
             conflict,
@@ -830,7 +830,7 @@ mod tests {
 
         let conflict = session
             .download_folder(&client, "Games", Start::Resume, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
         let line = transfer_done(&mut rx).await?;
@@ -856,7 +856,7 @@ mod tests {
         assert_eq!(
             session
                 .upload(&client, &local, Start::Ask, &tx)
-                .run(&mut session)
+                .finish(&mut session)
                 .await,
             None
         );
@@ -868,7 +868,7 @@ mod tests {
         assert_eq!(
             session
                 .upload(&client, dir.path(), Start::Ask, &tx)
-                .run(&mut session)
+                .finish(&mut session)
                 .await,
             None
         );
@@ -889,19 +889,19 @@ mod tests {
         std::fs::write(&local, b"hello")?;
         let (mut session, client) = file_session(files, dir.path()).await?;
         ClientSession::get_file_name_list(&client, uploads.clone())
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
         let conflict = session
             .upload(&client, &local, Start::Ask, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert!(matches!(conflict, Some(Conflict::PartialUpload { .. })));
 
         let conflict = session
             .upload(&client, &local, Start::Resume, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(conflict, None);
         let line = transfer_done(&mut rx).await?;

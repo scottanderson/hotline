@@ -186,7 +186,7 @@ mod tests {
     async fn list_accounts_lists_none_without_open_user() -> anyhow::Result<()> {
         let (mut session, client) = session(190).await?;
         session.access = Access::CREATE_USER;
-        session.list_accounts(&client).run(&mut session).await;
+        session.list_accounts(&client).finish(&mut session).await;
         assert_eq!(session.accounts, Some(Vec::new()));
         Ok(())
     }
@@ -194,22 +194,22 @@ mod tests {
     #[tokio::test]
     async fn a_new_server_lists_saves_and_deletes_in_bulk() -> anyhow::Result<()> {
         let (mut session, client) = session(184).await?;
-        session.list_accounts(&client).run(&mut session).await;
+        session.list_accounts(&client).finish(&mut session).await;
         assert_eq!(logins(&session), ["admin", "guest"]);
 
         session
             .save_account(&client, None, account("bo"))
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin", "bo", "guest"]);
         session
             .save_account(&client, Some("bo".into()), account("cy"))
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin", "cy", "guest"]);
         session
             .delete_account(&client, "cy")
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin", "guest"]);
         Ok(())
@@ -218,29 +218,29 @@ mod tests {
     #[tokio::test]
     async fn an_old_server_opens_saves_and_deletes_one_account() -> anyhow::Result<()> {
         let (mut session, client) = session(151).await?;
-        session.list_accounts(&client).run(&mut session).await;
+        session.list_accounts(&client).finish(&mut session).await;
         assert_eq!(logins(&session), Vec::<&str>::new());
 
         session
             .save_account(&client, None, account("bo"))
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["bo"]);
         session
             .save_account(&client, Some("bo".into()), account("cy"))
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["bo"]);
         assert!(
             ClientSession::open_account(&client, "admin")
-                .run(&mut session)
+                .finish(&mut session)
                 .await
                 .is_some()
         );
         assert_eq!(logins(&session), ["admin", "bo"]);
         session
             .delete_account(&client, "bo")
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         assert_eq!(logins(&session), ["admin"]);
         Ok(())

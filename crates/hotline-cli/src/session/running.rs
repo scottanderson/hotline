@@ -540,7 +540,7 @@ mod tests {
         let _first = client.download_file(&root, "a.txt", 0).await?;
         let _ = session
             .download_file(&client, "a.txt", "b.txt", Start::Ask, &tx)
-            .run(&mut session)
+            .finish(&mut session)
             .await;
         let label = || session.running_transfers()[0].label.clone();
         tokio::time::timeout(test_support::WAIT, async {
@@ -557,7 +557,10 @@ mod tests {
         );
         assert_eq!(running[0].ratio, Some(0.0));
 
-        session.cancel_transfer(&client, 1).run(&mut session).await;
+        session
+            .cancel_transfer(&client, 1)
+            .finish(&mut session)
+            .await;
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
             "cancelled the download of a.txt"
@@ -577,7 +580,10 @@ mod tests {
         let _ = track(&mut session, Kind::Upload, Arc::default());
         assert!(session.running_transfers()[1].queued);
 
-        session.cancel_transfer(&client, 1).run(&mut session).await;
+        session
+            .cancel_transfer(&client, 1)
+            .finish(&mut session)
+            .await;
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
             "cancelled the upload of f"

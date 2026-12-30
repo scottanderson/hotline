@@ -124,7 +124,7 @@ impl<T: 'static> Pending<T> {
 
     /// Run the request and each request after it on `session`.
     #[cfg(test)]
-    pub async fn run(mut self, session: &mut ClientSession) -> T {
+    pub async fn finish(mut self, session: &mut ClientSession) -> T {
         loop {
             match (self.0.await)(session) {
                 Next::Done(value) => return value,

@@ -363,7 +363,7 @@ mod tests {
 
         let mut alice_session = ClientSession::new("alice", 0, alice.encoding());
         let chat_id = ClientSession::invite_new_chat(&alice, bob_id)
-            .run(&mut alice_session)
+            .finish(&mut alice_session)
             .await
             .context("the request failed")?;
 
@@ -377,7 +377,7 @@ mod tests {
         assert_eq!(invite.chat_id, chat_id);
 
         ClientSession::join_chat(&bob, chat_id)
-            .run(&mut bob_session)
+            .finish(&mut bob_session)
             .await
             .context("the request failed")?;
         assert_eq!(
