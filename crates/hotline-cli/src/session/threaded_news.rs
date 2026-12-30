@@ -497,13 +497,7 @@ impl ClientSession {
                         .map(|()| client)
                 })
                 .report_then(move |session, client| {
-                    if session
-                        .news_preview
-                        .as_ref()
-                        .is_some_and(|article| article.id == id)
-                    {
-                        session.news_preview = None;
-                    }
+                    session.news_preview.take_if(|article| article.id == id);
                     session.list_news_threads(&client)
                 })
             }
