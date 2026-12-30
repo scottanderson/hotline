@@ -1,6 +1,6 @@
 //! Private chat rooms.
 
-use hotline_client::{HotlineClient, JoinedChat};
+use hotline_client::JoinedChat;
 use hotline_proto::text_encoding;
 use hotline_proto::{FieldId, IncomingRequest, Transaction};
 
@@ -141,20 +141,19 @@ impl ClientSession {
     /// Invite `user_id` to the room `chat_id`, [`myTran_InviteToChat`] (113).
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
-    pub(crate) async fn invite_to_chat(
-        &mut self,
-        client: &HotlineClient,
-        chat_id: u32,
-        user_id: u16,
-    ) {
+    pub(crate) fn invite_to_chat(&self, chat_id: u32, user_id: u16) -> Pending<()> {
+        let client = self.client();
         let name = self.user_name(user_id);
-        let (text, kind) = match client.invite_to_chat(chat_id, user_id).await {
-            Ok(()) => (format!("invited {name}"), LineKind::System),
-            Err(e) => (format!("failed to invite {name}: {e}"), LineKind::Error),
-        };
-        if let Some(room) = self.room_mut(chat_id) {
-            room.push(text, kind);
-        }
+        let reply = async move { client?.invite_to_chat(chat_id, user_id).await };
+        Pending::wait(reply).map(move |session, sent| {
+            let Some(room) = session.room_mut(chat_id) else {
+                return;
+            };
+            match sent {
+                Ok(()) => room.push(format!("invited {name}"), LineKind::System),
+                Err(e) => room.push(format!("failed to invite {name}: {e}"), LineKind::Error),
+            }
+        })
     }
 
     /// Join the room `chat_id`, [`myTran_JoinChat`] (115). Returns the room's ID.
@@ -180,52 +179,56 @@ impl ClientSession {
     /// [`myTran_RejectChatInvite`] (114).
     ///
     /// [`myTran_RejectChatInvite`]: hotline_proto::Opcode::RejectChatInvite
-    pub(crate) async fn reject_chat_invite(&mut self, client: &HotlineClient, chat_id: u32) {
-        if let Err(e) = client.reject_chat_invite(chat_id).await {
-            self.push(format!("failed to decline: {e}"), LineKind::Error);
-        }
+    pub(crate) fn reject_chat_invite(&self, chat_id: u32) -> Pending<()> {
+        let client = self.client();
+        Pending::report(
+            async move { client?.reject_chat_invite(chat_id).await },
+            "failed to decline",
+            |_, ()| {},
+        )
     }
 
     /// Leave the room `chat_id`, [`myTran_LeaveChat`] (116).
     ///
     /// [`myTran_LeaveChat`]: hotline_proto::Opcode::LeaveChat
-    pub(crate) async fn leave_chat(&mut self, client: &HotlineClient, chat_id: u32) {
+    pub(crate) fn leave_chat(&mut self, chat_id: u32) -> Pending<()> {
         self.rooms.retain(|room| room.id != chat_id);
-        if let Err(e) = client.leave_chat(chat_id).await {
-            self.push(format!("failed to leave the chat: {e}"), LineKind::Error);
-        }
+        let client = self.client();
+        Pending::report(
+            async move { client?.leave_chat(chat_id).await },
+            "failed to leave the chat",
+            |_, ()| {},
+        )
     }
 
     /// Set the subject of the room `chat_id`, [`myTran_SetChatSubject`] (120).
     ///
     /// [`myTran_SetChatSubject`]: hotline_proto::Opcode::SetChatSubject
-    pub(crate) async fn set_chat_subject(
-        &mut self,
-        client: &HotlineClient,
-        chat_id: u32,
-        subject: &str,
-    ) {
-        if let Err(e) = client.set_chat_subject(chat_id, subject).await
-            && let Some(room) = self.room_mut(chat_id)
-        {
-            room.push(format!("failed to set the subject: {e}"), LineKind::Error);
-        }
+    pub(crate) fn set_chat_subject(&self, chat_id: u32, subject: &str) -> Pending<()> {
+        let client = self.client();
+        let subject = subject.to_owned();
+        let reply = async move { client?.set_chat_subject(chat_id, &subject).await };
+        Pending::wait(reply).map(move |session, sent| {
+            if let Err(e) = sent
+                && let Some(room) = session.room_mut(chat_id)
+            {
+                room.push(format!("failed to set the subject: {e}"), LineKind::Error);
+            }
+        })
     }
 
     /// Send `line` to the room `chat_id`.
-    pub(crate) async fn send_room_chat(
-        &mut self,
-        client: &HotlineClient,
-        chat_id: u32,
-        line: &str,
-    ) {
-        if let Err(e) = client
-            .send_room_chat(chat_id, &text_encoding::to_wire_lines(line))
-            .await
-            && let Some(room) = self.room_mut(chat_id)
-        {
-            room.push(format!("failed to send: {e}"), LineKind::Error);
-        }
+    pub(crate) fn send_room_chat(&self, chat_id: u32, line: &str) -> Pending<()> {
+        let client = self.client();
+        let line = text_encoding::to_wire_lines(line);
+        let reply = async move { client?.send_room_chat(chat_id, &line).await };
+        Pending::wait(reply).map(move |session, sent| {
+            if let Err(e) = sent
+                && let Some(room) = session.room_mut(chat_id)
+            {
+                room.push(format!("failed to send: {e}"), LineKind::Error);
+            }
+        })
     }
 }
 
@@ -444,7 +447,7 @@ mod tests {
 
         let invite = test_support::next_request(&mut bob_events, Opcode::InviteToChat).await?;
         let mut bob_session = ClientSession::new("bob", 0, bob.encoding());
-        bob_session.client = Some(bob.clone());
+        bob_session.client = Some(bob);
         let _ = bob_session.apply_server_event(&invite);
         let invite = bob_session
             .invites
@@ -466,7 +469,10 @@ mod tests {
             2
         );
 
-        bob_session.leave_chat(&bob, chat_id).await;
+        bob_session
+            .leave_chat(chat_id)
+            .finish(&mut bob_session)
+            .await;
         assert!(bob_session.room(chat_id).is_none());
         Ok(())
     }

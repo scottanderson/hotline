@@ -1,8 +1,11 @@
 //! The requests that run off the event loop, and the rows of the task list.
 
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use tokio::task::{AbortHandle, JoinSet};
+use futures::future::BoxFuture;
+use futures::{FutureExt, Stream};
 
 use crate::session::{ClientSession, Next, Pending};
 use crate::view::View;
@@ -148,12 +151,18 @@ struct Running {
     /// When the user started the first request of the chain.
     started: Instant,
     task: Task,
-    abort: AbortHandle,
+    step: BoxFuture<'static, Step>,
+}
+
+impl Pending<()> {
+    /// Run the request with no row in the task list.
+    pub(crate) fn run(self, tasks: &mut Tasks) {
+        tasks.run(Task::unlisted(), self);
+    }
 }
 
 /// The requests that run off the event loop.
 pub(crate) struct Tasks {
-    set: JoinSet<(u64, Step)>,
     running: Vec<Running>,
     last_id: u64,
     /// The rows of the running tasks at the last `update`, with their start.
@@ -167,7 +176,6 @@ pub(crate) struct Tasks {
 impl Default for Tasks {
     fn default() -> Self {
         Self {
-            set: JoinSet::new(),
             running: Vec::new(),
             last_id: 0,
             shown: Vec::new(),
@@ -203,7 +211,7 @@ impl Tasks {
     ) {
         let next_task = task.clone();
         let keeps_row = task.kind.keeps_row();
-        let abort = self.set.spawn(async move {
+        let step = async move {
             let apply = request.reply().await;
             let step: Step = Box::new(move |session, view, tasks| {
                 let errors = session.error_count();
@@ -223,13 +231,13 @@ impl Tasks {
                     }
                 }
             });
-            (id, step)
-        });
+            step
+        };
         self.running.push(Running {
             id,
             started,
             task,
-            abort,
+            step: step.boxed(),
         });
     }
 
@@ -240,22 +248,14 @@ impl Tasks {
 
     /// Stop the request `id`. Its reply does nothing.
     pub(crate) fn cancel(&mut self, id: u64) {
-        if let Some(pos) = self.running.iter().position(|r| r.id == id) {
-            self.running.remove(pos).abort.abort();
-        }
+        self.running.retain(|r| r.id != id);
         self.forget(TaskId::Request(id));
     }
 
     /// Stop each request of the connection, and drop the rows of the
     /// connection. A request to a tracker goes on.
     pub(crate) fn end_connection(&mut self) {
-        self.running.retain(|r| {
-            let keep = r.task.kind == Kind::Tracker;
-            if !keep {
-                r.abort.abort();
-            }
-            keep
-        });
+        self.running.retain(|r| r.task.kind == Kind::Tracker);
         let running = &self.running;
         self.shown
             .retain(|(_, row)| running.iter().any(|r| TaskId::Request(r.id) == row.id));
@@ -270,23 +270,6 @@ impl Tasks {
     /// `true` while a request waits for its reply.
     pub(crate) const fn is_busy(&self) -> bool {
         !self.running.is_empty()
-    }
-
-    /// The step of the next reply. `None` when no request runs.
-    pub(crate) async fn next(&mut self) -> Option<Step> {
-        loop {
-            match self.set.join_next().await? {
-                Ok((id, step)) => {
-                    // A request that was cancelled after its reply came has no row.
-                    if let Some(pos) = self.running.iter().position(|r| r.id == id) {
-                        self.running.remove(pos);
-                        return Some(step);
-                    }
-                }
-                Err(e) if e.is_cancelled() => {}
-                Err(e) => std::panic::resume_unwind(e.into_panic()),
-            }
-        }
     }
 
     /// End each transfer of `session` that stopped, and start the next
@@ -340,11 +323,31 @@ impl Tasks {
     }
 }
 
+/// The step of each reply, as soon as its request has the reply. The stream
+/// gives `None` while no request runs, and goes on with the next request.
+impl Stream for Tasks {
+    type Item = Step;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if self.running.is_empty() {
+            return Poll::Ready(None);
+        }
+        for (index, request) in self.running.iter_mut().enumerate() {
+            if let Poll::Ready(step) = request.step.poll_unpin(cx) {
+                self.running.remove(index);
+                return Poll::Ready(Some(step));
+            }
+        }
+        Poll::Pending
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use anyhow::Context;
-    use hotline_proto::text_encoding;
+    use futures::StreamExt;
     use hotline_proto::types::HlPath;
+    use hotline_proto::{FieldId, Opcode, text_encoding};
 
     use super::*;
     use crate::session::test_support;
@@ -399,23 +402,24 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn a_request_cancelled_after_its_reply_gives_no_step() -> anyhow::Result<()> {
-        let (mut tasks, session) = tasks().await?;
-        let request = session.get_file_name_list(HlPath::default());
-        tasks.start(
-            Task::read("Listing root folder..."),
-            request,
-            |_, _, _, _| {},
-        );
-        let replied = async {
-            while !tasks.running[0].abort.is_finished() {
-                tokio::task::yield_now().await;
-            }
-        };
-        tokio::time::timeout(test_support::WAIT, replied).await?;
-        tasks.cancel(1);
-        assert!(tasks.next().await.is_none());
+    #[tokio::test(flavor = "multi_thread")]
+    async fn requests_leave_in_the_order_of_their_start() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, mut events) = test_support::join_admin(addr, "me").await?;
+        let (mut tasks, mut view) = (Tasks::default(), View::default());
+        let mut session = ClientSession::new("me", 0, client.encoding());
+        session.connected(client, None);
+        for number in 0..20 {
+            session.send_chat(&format!("line {number}")).run(&mut tasks);
+        }
+        while let Some(step) = tasks.next().await {
+            step(&mut session, &mut view, &mut tasks);
+        }
+        for number in 0..20 {
+            let chat = test_support::next_request(&mut events, Opcode::ChatMsg).await?;
+            let text = chat.string(FieldId::Data).context("no text")?;
+            assert!(text.ends_with(&format!("line {number}")), "{text}");
+        }
         Ok(())
     }
 

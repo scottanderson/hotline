@@ -195,13 +195,15 @@ async fn run(
         let keep_alive = tokio::time::sleep_until(keep_alive_at.into());
         let request = OptionFuture::from(events.as_mut().map(mpsc::UnboundedReceiver::recv));
         let wake = tokio::select! {
+            // The requests come before a key, which can quit.
+            biased;
             Some(line) = lines_rx.recv() => Wake::Transfer(line),
             Some(step) = tasks.next() => Wake::Reply(step),
             _ = tick.tick(), if tasks.is_busy() || !view.tasks.is_empty() => Wake::Tick,
             () = keep_alive, if client.is_some() && matches!(session.mode, Mode::Chat) => Wake::KeepAlive,
             Some(result) = OptionFuture::from(connecting.as_mut()) => Wake::Connected(result),
-            Some(event) = request => Wake::Server(event),
             ev = term_events.next() => Wake::Terminal(ev),
+            Some(event) = request => Wake::Server(event),
         };
         match wake {
             Wake::Transfer(TransferLine::Started(line)) => session.lines.push(line),
@@ -215,7 +217,7 @@ async fn run(
                 if let Some(client) = &client
                     && idle_since(client, last_keep_alive).elapsed() >= KEEP_ALIVE
                 {
-                    tasks.run(Task::unlisted(), session.keep_alive());
+                    session.keep_alive().run(&mut tasks);
                     last_keep_alive = Instant::now();
                 }
             }
@@ -289,17 +291,19 @@ async fn run(
                     }
                     _ => Action::None,
                 };
-                flow = perform(action, session, &mut view, &mut tasks, &lines_tx, file).await;
+                flow = perform(action, session, &mut view, &mut tasks, &lines_tx, file);
             }
             Wake::Terminal(_) => break,
         }
         if ended.is_some() {
-            if let Some(client) = session.take_connection() {
+            let client = session.take_connection();
+            // A request that is half sent holds the writer.
+            end_connection(session, &mut tasks);
+            if let Some(client) = client {
                 // The server may be gone already.
                 let _ = client.close().await;
             }
             events = None;
-            end_connection(session, &mut tasks);
         }
         let transfers = session.connection().map_or(0, |_| session.transfer_count());
         let flow = gate(
@@ -459,11 +463,12 @@ fn keep_alive_due(client: Option<&HotlineClient>, last_keep_alive: Instant) -> I
 
 /// End the connection to `client`, and drop its state.
 async fn disconnect(client: &HotlineClient, session: &mut ClientSession, tasks: &mut Tasks) {
+    // A request that is half sent holds the writer.
+    end_connection(session, tasks);
     if let Err(e) = client.close().await {
         session.show_error(format!("failed to disconnect: {e}"));
     }
     session.show_status("disconnected");
-    end_connection(session, tasks);
 }
 
 /// Drop the state of the connection that ended, and stop its tasks.
@@ -610,7 +615,7 @@ fn gate(
 
 /// Run `action`. An action that sends a request shows an error when
 /// there is no connection. A transfer sends its lines to `lines`.
-async fn perform(
+fn perform(
     action: Action,
     session: &mut ClientSession,
     view: &mut View,
@@ -741,8 +746,8 @@ async fn perform(
             if let Err(e) = file.save() {
                 session.show_error(format!("failed to save the settings: {e:#}"));
             }
-            match session.connection().cloned() {
-                Some(client) => session.set_client_user_info(&client, info).await,
+            match session.connection() {
+                Some(_) => session.set_client_user_info(info).run(tasks),
                 None => session.set_user_info(info),
             }
         }
@@ -752,8 +757,8 @@ async fn perform(
             }
             return Flow::Disconnect;
         }
-        action => match session.connection().cloned() {
-            Some(client) => request(action, &client, session, view, tasks, lines).await,
+        action => match session.connection() {
+            Some(_) => request(action, session, view, tasks, lines),
             None => session.show_error("not connected"),
         },
     }
@@ -768,20 +773,18 @@ fn save(file: &ConfigFile, session: &mut ClientSession, status: String) {
     }
 }
 
-/// Run `action`, which sends a request to `client`. A transfer sends its
-/// lines to `lines`.
-async fn request(
+/// Run `action`, which sends a request. A transfer sends its lines to `lines`.
+fn request(
     action: Action,
-    client: &HotlineClient,
     session: &mut ClientSession,
     view: &mut View,
     tasks: &mut Tasks,
     lines: &mpsc::UnboundedSender<TransferLine>,
 ) {
     match action {
-        Action::SendChat(text) => session.send_chat(client, &text).await,
+        Action::SendChat(text) => session.send_chat(&text).run(tasks),
         Action::SendRoomChat { chat_id, text } => {
-            session.send_room_chat(client, chat_id, &text).await;
+            session.send_room_chat(chat_id, &text).run(tasks);
         }
         Action::InviteNewChat(user_id) => {
             let request = session.invite_new_chat(user_id);
@@ -802,14 +805,14 @@ async fn request(
             });
         }
         Action::InviteToChat { chat_id, user_id } => {
-            session.invite_to_chat(client, chat_id, user_id).await;
+            session.invite_to_chat(chat_id, user_id).run(tasks);
         }
         Action::JoinChat(chat_id) => {
             let request = session.join_chat(chat_id);
             tasks.start(Task::change("Joining private chat..."), request, show_room);
         }
-        Action::RejectChatInvite(chat_id) => session.reject_chat_invite(client, chat_id).await,
-        Action::LeaveChat(chat_id) => session.leave_chat(client, chat_id).await,
+        Action::RejectChatInvite(chat_id) => session.reject_chat_invite(chat_id).run(tasks),
+        Action::LeaveChat(chat_id) => session.leave_chat(chat_id).run(tasks),
         Action::EditChatSubject(chat_id) => {
             let input = session
                 .room(chat_id)
@@ -821,7 +824,7 @@ async fn request(
             });
         }
         Action::SetChatSubject { chat_id, subject } => {
-            session.set_chat_subject(client, chat_id, &subject).await;
+            session.set_chat_subject(chat_id, &subject).run(tasks);
         }
         Action::SendInstantMsg {
             user_id,
@@ -877,8 +880,7 @@ async fn request(
         Action::StartTransfer(id) => session.start_transfer(id),
         Action::CancelTask(TaskId::Transfer(id)) => {
             tasks.forget(TaskId::Transfer(id));
-            let request = session.cancel_transfer(id);
-            tasks.run(Task::unlisted(), request);
+            session.cancel_transfer(id).run(tasks);
         }
         Action::Upload { path, start } => {
             let path = std::path::Path::new(&path);
@@ -1360,8 +1362,7 @@ mod tests {
             &mut Tasks::default(),
             &lines,
             &mut file,
-        )
-        .await;
+        );
 
         assert_eq!(file.config, config);
         let form = ConnectForm {

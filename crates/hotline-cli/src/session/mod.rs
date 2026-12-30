@@ -495,10 +495,14 @@ impl ClientSession {
 
     /// Send `line` as chat, reporting a failed send as a local error line
     /// (a transport error may never come back as a server request).
-    pub(crate) async fn send_chat(&mut self, client: &HotlineClient, line: &str) {
-        if let Err(e) = client.send_chat(&to_wire_lines(line)).await {
-            self.push(format!("failed to send: {e}"), LineKind::Error);
-        }
+    pub(crate) fn send_chat(&self, line: &str) -> Pending<()> {
+        let client = self.client();
+        let line = to_wire_lines(line);
+        Pending::report(
+            async move { client?.send_chat(&line).await },
+            "failed to send",
+            |_, ()| {},
+        )
     }
 
     /// [`myTran_GetClientInfoText`] (303), showing an error line if it fails.
@@ -573,15 +577,10 @@ impl ClientSession {
     /// [`myTran_SetClientUserInfo`] (304).
     ///
     /// [`myTran_SetClientUserInfo`]: hotline_proto::Opcode::SetClientUserInfo
-    pub(crate) async fn set_client_user_info(
-        &mut self,
-        client: &HotlineClient,
-        info: ClientUserInfo,
-    ) {
-        if let Err(e) = client.set_client_user_info(&info).await {
-            return self.push(format!("failed to change options: {e}"), LineKind::Error);
-        }
-        self.set_user_info(info);
+    pub(crate) fn set_client_user_info(&self, info: ClientUserInfo) -> Pending<()> {
+        let client = self.client();
+        let reply = async move { client?.set_client_user_info(&info).await.map(|()| info) };
+        Pending::report(reply, "failed to change options", Self::set_user_info)
     }
 
     /// Keep `info` as this user's name, icon, and options for the next
@@ -871,7 +870,7 @@ mod tests {
         let addr = test_support::start_server(hotline_server::Providers::default()).await?;
         let (client, mut events) = test_support::join_admin(addr, "me").await?;
         let mut session = ClientSession::new("me", 0, client.encoding());
-        session.client = Some(client.clone());
+        session.client = Some(client);
         let info = ClientUserInfo {
             name: "you".into(),
             icon: 3,
@@ -879,7 +878,10 @@ mod tests {
             automatic_response: Box::default(),
         };
 
-        session.set_client_user_info(&client, info.clone()).await;
+        session
+            .set_client_user_info(info.clone())
+            .finish(&mut session)
+            .await;
         assert_eq!(session.user_info(), info);
         let change = test_support::next_request(&mut events, Opcode::NotifyChangeUser).await?;
         let user = change.user_entry().context("no user in the change")?;
