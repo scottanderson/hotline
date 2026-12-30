@@ -15,7 +15,7 @@ pub struct UserEntry {
     /// Socket/user ID assigned at connect time.
     pub user_id: u16,
     /// Account login this session authenticated as. Also kept in
-    /// [`crate::session::Session`].
+    /// `Session`.
     pub login: Box<str>,
     /// The account's own registered display name, which can differ from
     /// `name` if `USE_ANY_NAME` lets this session pick its own.
@@ -35,24 +35,21 @@ pub struct UserEntry {
     pub remote_addr: SocketAddr,
     /// When this connection was accepted.
     pub connected_at: Instant,
-    /// Privileges granted at login. Also kept in
-    /// [`crate::session::Session`], which is what handlers check against.
+    /// Privileges granted at login. Also kept in `Session`, which is
+    /// what handlers check against.
     pub access: Access,
     /// Server-side-only account settings granted at login, also kept in
-    /// [`crate::session::Session`].
+    /// `Session`.
     pub access_extra: AccessExtra,
     /// Last time this user sent any request. Compared against
     /// `IDLE_THRESHOLD` by [`UserEntry::is_idle`].
     pub last_active: Instant,
-    /// Refuses incoming private messages. Also kept in
-    /// [`crate::session::Session`].
+    /// Refuses incoming private messages. Also kept in `Session`.
     pub refuses_pm: bool,
-    /// Refuses incoming private chat invites. Also kept in
-    /// [`crate::session::Session`].
+    /// Refuses incoming private chat invites. Also kept in `Session`.
     pub refuses_chat: bool,
     /// Custom automatic-response text sent to private-message senders,
-    /// `None` when the feature is off. Also kept in
-    /// [`crate::session::Session`].
+    /// `None` when the feature is off. Also kept in `Session`.
     pub automatic_response: Option<Box<str>>,
 }
 

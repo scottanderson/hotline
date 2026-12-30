@@ -1,7 +1,7 @@
 //! Async Hotline server framework.
 //!
 //! [`Server`] owns a `TcpListener` and the [`SharedState`] of all
-//! connections. Each accepted connection becomes a [`Session`]. The
+//! connections. Each accepted connection becomes a `Session`. The
 //! session does the `TRTP` handshake and then handles each transaction
 //! by its opcode. [`Providers`] holds the storage for accounts, files,
 //! news, bans, the online users, and the chat rooms.
@@ -68,7 +68,6 @@ pub use server::{
     DEFAULT_LOGIN_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,
     DEFAULT_MAX_DOWNLOADS, DEFAULT_MAX_DOWNLOADS_PER_CLIENT, Server, ServerConfig,
 };
-pub use session::Session;
 pub use state::{SharedState, TransferProgress, TransferReport, TransferSection, UserEntry};
 pub use user_list::{InMemoryUserListProvider, UserListProvider};
 

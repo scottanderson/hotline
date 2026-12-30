@@ -7,4 +7,4 @@ mod news;
 mod test_support;
 mod users;
 
-pub use connection::Session;
+pub(crate) use connection::Session;

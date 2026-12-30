@@ -153,7 +153,7 @@ enum SessionEnd {
 
 /// A single client connection: handshake state plus the transaction
 /// dispatch loop. Not `Clone`, one per socket.
-pub struct Session {
+pub(crate) struct Session {
     pub(super) user_id: u16,
     pub(super) name: Box<str>,
     /// The cleaned name the client last sent. The user name while the
@@ -197,7 +197,7 @@ pub struct Session {
 impl Session {
     /// Run the full lifecycle of one connection: handshake, then dispatch
     /// loop until the client disconnects.
-    pub async fn run(
+    pub(crate) async fn run(
         mut stream: TcpStream,
         state: Arc<SharedState>,
         config: ServerConfig,

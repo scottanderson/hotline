@@ -98,7 +98,7 @@ impl NonZeroCounter {
     }
 }
 
-/// State shared by every [`crate::Session`], behind one `Arc`.
+/// State shared by every `Session`, behind one `Arc`.
 pub struct SharedState {
     /// Gives out the user IDs.
     user_id_counter: NonZeroCounter,
