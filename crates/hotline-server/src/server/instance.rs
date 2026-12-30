@@ -8,7 +8,7 @@ use crate::error::Result;
 use crate::flood::FloodDecision;
 use crate::providers::Providers;
 use crate::server::ServerConfig;
-use crate::server::connections::ConnectionLimits;
+use crate::server::connections::{ACCEPT_RETRY, ConnectionLimits};
 use crate::server::htxf::run_htxf_listener;
 use crate::session::Session;
 use crate::state::SharedState;
@@ -73,6 +73,7 @@ impl Server {
                 Ok(x) => x,
                 Err(e) => {
                     tracing::warn!(error = %e, "accept failed");
+                    tokio::time::sleep(ACCEPT_RETRY).await;
                     continue;
                 }
             };

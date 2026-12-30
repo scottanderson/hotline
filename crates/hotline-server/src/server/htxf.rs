@@ -15,6 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::error::Result;
 use crate::file::{BoxedReader, FileProvider, FileRequester};
+use crate::server::connections::ACCEPT_RETRY;
 use crate::server::counting_stream::CountingStream;
 use crate::server::idle_stream::IdleStream;
 use crate::state::{
@@ -37,6 +38,7 @@ pub(crate) async fn run_htxf_listener(listener: TcpListener, state: Arc<SharedSt
             Ok(x) => x,
             Err(e) => {
                 tracing::warn!(error = %e, "htxf: accept failed");
+                tokio::time::sleep(ACCEPT_RETRY).await;
                 continue;
             }
         };

@@ -3,8 +3,13 @@ use std::collections::hash_map::Entry;
 use std::net::IpAddr;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::sync::lock;
+
+/// The wait after a failed accept. Each accept fails at once while the
+/// program has no file descriptor left.
+pub(crate) const ACCEPT_RETRY: Duration = Duration::from_secs(1);
 
 /// Counts open connections, in total and for each address.
 #[derive(Debug)]
