@@ -178,7 +178,10 @@ pub enum Action {
     },
     /// Ask before this threaded news folder or article is deleted.
     AskDeleteNews(NewsTarget),
-    DeleteNewsItem(NewsItem),
+    DeleteNewsItem {
+        item: NewsItem,
+        replies: bool,
+    },
     /// Create a bundle or category in the selected bundle.
     NewNewsItem {
         name: String,

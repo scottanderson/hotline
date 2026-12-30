@@ -18,7 +18,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::config::Tracker;
 use crate::line::{Line, LineKind};
-use crate::session::{ClientSession, Mode, NewsFolderNode, NewsThread, PrivateMessage};
+use crate::session::{ClientSession, Mode, NewsFolderNode, NewsItem, NewsThread, PrivateMessage};
 use crate::transfer::file_size_text;
 use crate::view::{
     AccountForm, BookmarkRow, ConnectForm, Focus, Hint, MenuItem, Modal, OPTIONS, OptionsForm,
@@ -1187,6 +1187,13 @@ fn draw_modal(frame: &mut Frame, screen: Rect, modal: &mut Modal, access: Access
         }
         Modal::Disconnected(reason) => {
             draw_text_modal(frame, screen, 60, reason.title().into(), &reason.text());
+        }
+        Modal::DeleteNews {
+            target: NewsItem::Article { .. },
+            name,
+        } => {
+            let text = format!("Delete only the article “{name}” or all its replies as well?");
+            draw_text_modal(frame, screen, 60, "delete article".into(), &text);
         }
         Modal::DeleteNews { name, .. } => {
             draw_question(frame, screen, "delete?", format!("Delete {name}?"));

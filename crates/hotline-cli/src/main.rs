@@ -1064,7 +1064,7 @@ async fn request(
             let target = session.news_item(target);
             view.modal = target.map(|target| Modal::DeleteNews { target, name });
         }
-        Action::DeleteNewsItem(item) => {
+        Action::DeleteNewsItem { item, replies } => {
             let Some(target) = session.news_target(&item) else {
                 return;
             };
@@ -1081,7 +1081,7 @@ async fn request(
             };
             tasks.start(
                 Task::change(label),
-                session.delete_news_item(client, target),
+                session.delete_news_item(client, target, replies),
                 {
                     let client = client.clone();
                     move |(), session, view, tasks| match target {

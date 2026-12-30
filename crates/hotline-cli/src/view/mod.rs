@@ -1077,7 +1077,16 @@ impl View {
                 return Action::DeleteFile(std::mem::take(name));
             }
             (Modal::DeleteNews { target, .. }, Intent::Delete) => {
-                return Action::DeleteNewsItem(target.clone());
+                return Action::DeleteNewsItem {
+                    item: target.clone(),
+                    replies: false,
+                };
+            }
+            (Modal::DeleteNews { target, .. }, Intent::DeleteReplies) => {
+                return Action::DeleteNewsItem {
+                    item: target.clone(),
+                    replies: true,
+                };
             }
             (Modal::DeleteAccount { login }, Intent::Delete) => {
                 return Action::DeleteAccount(std::mem::take(login));
@@ -4357,8 +4366,30 @@ mod tests {
         });
         assert_eq!(
             view.handle_key(key(KeyCode::Char('y')), &users(), &files()),
-            Action::DeleteNewsItem(item)
+            Action::DeleteNewsItem {
+                item,
+                replies: false,
+            }
         );
+    }
+
+    #[test]
+    fn delete_news_box_of_an_article_asks_about_its_replies() {
+        for (c, replies) in [('y', false), ('r', true)] {
+            let mut view = View::default();
+            let item = NewsItem::Article {
+                category: HlPath::new(["Gen"]),
+                id: 1,
+            };
+            view.modal = Some(Modal::DeleteNews {
+                target: item.clone(),
+                name: "First".into(),
+            });
+            assert_eq!(
+                view.handle_key(key(KeyCode::Char(c)), &users(), &files()),
+                Action::DeleteNewsItem { item, replies }
+            );
+        }
     }
 
     #[test]

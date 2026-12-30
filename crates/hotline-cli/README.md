@@ -224,8 +224,10 @@ threads. Each move in the thread list shows that article in the preview,
 and Enter opens it. ← goes back to the tree. `p` posts, `r` replies to
 the open article, `x` deletes, and `b` and `c` create a bundle or a
 category in the selected bundle, or in the bundle that holds the
-selected category. A post with no text asks first: Enter goes back to
-the article, and Esc drops it.
+selected category. Before it deletes an article, `hlc` asks about the
+replies: `y` deletes only the article, and `r` deletes the replies too.
+A post with no text asks first: Enter goes back to the article, and Esc
+drops it.
 
 "Bookmarks" in the palette, or Alt-R, lists the bookmarks of the
 settings file. A star marks the bookmark that connects at the start.

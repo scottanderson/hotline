@@ -54,6 +54,8 @@ pub enum Intent {
     PermanentBan,
     /// Delete the item that the box names.
     Delete,
+    /// Delete the article that the box names, with its replies.
+    DeleteReplies,
     /// Write a reply to an article.
     Reply,
     /// Join a private chat room.
@@ -226,6 +228,7 @@ impl Intent {
         Self::SetSubject,
         Self::Create,
         Self::Delete,
+        Self::DeleteReplies,
         Self::Info,
         Self::DisconnectUser,
         Self::TemporaryBan,
@@ -293,6 +296,7 @@ impl Intent {
             Self::TemporaryBan => "temporary ban",
             Self::PermanentBan => "permanent ban",
             Self::Delete => "delete",
+            Self::DeleteReplies => "delete with replies",
             Self::Reply => "reply",
             Self::Join => "join",
             Self::Reconnect => "reconnect",
@@ -565,7 +569,7 @@ impl Default for Keymap {
             key(KeyCode::Up, Intent::RowUp),
             key(KeyCode::Down, Intent::RowDown),
         ];
-        let modals: [(ModalKind, &[(KeyChord, Intent)]); 37] = [
+        let modals: [(ModalKind, &[(KeyChord, Intent)]); 38] = [
             (
                 ModalKind::Account,
                 &[
@@ -673,6 +677,14 @@ impl Default for Keymap {
             ),
             (ModalKind::DeleteFile, DELETE),
             (ModalKind::DeleteNews, DELETE),
+            (
+                ModalKind::DeleteArticle,
+                &[
+                    key(KeyCode::Char('y'), Intent::Delete),
+                    key(KeyCode::Char('r'), Intent::DeleteReplies),
+                    CANCEL,
+                ],
+            ),
             (ModalKind::DeleteAccount, DELETE),
             (ModalKind::DeleteBookmark, DELETE),
             (

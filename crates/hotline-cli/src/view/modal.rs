@@ -178,6 +178,10 @@ impl Modal {
             Self::Post { .. } => ModalKind::Post,
             Self::EmptyPost { .. } => ModalKind::EmptyPost,
             Self::NewsName { .. } => ModalKind::NewsName,
+            Self::DeleteNews {
+                target: NewsItem::Article { .. },
+                ..
+            } => ModalKind::DeleteArticle,
             Self::DeleteNews { .. } => ModalKind::DeleteNews,
             Self::Account(_) => ModalKind::Account,
             Self::OpenAccount { .. } => ModalKind::OpenAccount,
@@ -299,6 +303,7 @@ pub enum ModalKind {
     EmptyPost,
     NewsName,
     DeleteNews,
+    DeleteArticle,
     Account,
     OpenAccount,
     DeleteAccount,

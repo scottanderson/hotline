@@ -460,9 +460,14 @@ impl ClientSession {
         }
     }
 
-    /// Delete the folder or the article at `target`. An article goes with
-    /// its replies.
-    pub fn delete_news_item(&self, client: &HotlineClient, target: NewsTarget) -> Pending<()> {
+    /// Delete the folder or the article at `target`. The replies of an
+    /// article go with it if `replies`.
+    pub fn delete_news_item(
+        &self,
+        client: &HotlineClient,
+        target: NewsTarget,
+        replies: bool,
+    ) -> Pending<()> {
         match target {
             NewsTarget::Folder(index) => {
                 let Some(path) = self.news_folder(index).map(|node| node.path.clone()) else {
@@ -484,7 +489,7 @@ impl ClientSession {
                 let id = thread.summary.id;
                 Pending::wait({
                     let client = client.clone();
-                    async move { client.del_news_art(&path, id, true).await }
+                    async move { client.del_news_art(&path, id, replies).await }
                 })
                 .and_then({
                     let client = client.clone();
@@ -725,7 +730,7 @@ mod tests {
         assert_eq!(article.text, "line one\rline two");
 
         session
-            .delete_news_item(&client, NewsTarget::Article(0))
+            .delete_news_item(&client, NewsTarget::Article(0), true)
             .run(&mut session)
             .await;
         assert!(session.news_threads.is_empty());
@@ -743,11 +748,47 @@ mod tests {
         assert_eq!(names(&session), ["Top", "General"]);
 
         session
-            .delete_news_item(&client, NewsTarget::Folder(0))
+            .delete_news_item(&client, NewsTarget::Folder(0), true)
             .run(&mut session)
             .await;
         assert_eq!(names(&session), Vec::<String>::new());
         assert_eq!(session.news_category, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn delete_news_item_takes_the_replies_of_an_article_when_told() -> anyhow::Result<()> {
+        let addr = test_support::start_server(hotline_server::Providers::default()).await?;
+        let (client, _events) = test_support::join_admin(addr, "me").await?;
+        let mut session = ClientSession::new("me", 0, client.encoding());
+        session
+            .new_news_item(&client, None, "General", NewsFolder::Category)
+            .run(&mut session)
+            .await;
+        session
+            .highlight_news_folder(&client, 0)
+            .run(&mut session)
+            .await;
+        for (parent_id, title) in [(0, "One"), (1, "Two"), (2, "Three")] {
+            session
+                .post_article(&client, parent_id, title, "text")
+                .run(&mut session)
+                .await;
+        }
+        assert_eq!(session.news_threads.len(), 3);
+
+        session
+            .delete_news_item(&client, NewsTarget::Article(0), false)
+            .run(&mut session)
+            .await;
+        let titles = session.news_threads.iter().map(|t| &*t.summary.title);
+        assert_eq!(titles.collect::<Vec<_>>(), ["Two", "Three"]);
+
+        session
+            .delete_news_item(&client, NewsTarget::Article(0), true)
+            .run(&mut session)
+            .await;
+        assert!(session.news_threads.is_empty());
         Ok(())
     }
 
@@ -814,7 +855,7 @@ mod tests {
         assert_eq!(session.news_category, Some(HlPath::new(["Top", "General"])));
 
         session
-            .delete_news_item(&client, NewsTarget::Folder(top))
+            .delete_news_item(&client, NewsTarget::Folder(top), true)
             .run(&mut session)
             .await;
         assert_eq!(session.news_category, None);
