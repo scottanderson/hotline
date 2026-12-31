@@ -28,6 +28,9 @@ voice. This applies to replies, comments, docs, and commit messages.
   the result is the same for each input. Keep openline's form only
   where it changes the behavior, such as the order of side effects or
   a boundary.
+- Read the code path in openline before you state how openline behaves.
+- Record each deliberate difference from openline's behavior in
+  `plan.md`, with its reason. Correct a difference that is not safe.
 - Ask when a behavior is unclear.
 
 ## Changes
@@ -47,6 +50,13 @@ voice. This applies to replies, comments, docs, and commit messages.
   use it now.
 - Each commit stands alone. It adds no code that only a later commit
   uses, and its message does not name a later commit or a review.
+- Fold a fix into the commit that made the problem, when that commit is
+  not in `origin/main`. Keep the fix apart when the fold makes the
+  commit harder to review.
+- Check each claim in a message, a comment or a doc against the code of
+  that commit.
+- Give a reason for the size of each new dependency. State in the
+  message how much it adds to the stripped release program.
 - A commit for speed gives a measurement and each loss in its message.
   Measure it again after a rebase onto a change to the same path.
 - Do not make a release build slower for style.
@@ -99,6 +109,21 @@ voice. This applies to replies, comments, docs, and commit messages.
 - Give a parameter the loosest type that the function uses: a
   reference when the function only reads it, a value when the type is a
   small `Copy` type, and no `self` when the function does not use it.
+- Call a function on its receiver, as in `session.send_chat(text)`, not
+  `ClientSession::send_chat(session, text)`.
+- Put a value that is used once into the expression that uses it. Keep a
+  `let` that names an unclear value, holds a `?`, or ends a borrow.
+- Do the work that only a failure needs, such as a `format!` for an
+  error text, where the failure occurs. Do not do it before each
+  success.
+- Pass a future as it is. Use an `async` block only to join steps or to
+  own what the future borrows, and `move` only when the block must own
+  its values.
+- After an `.await`, check again each fact that another task can change,
+  such as a privilege, a connection or a selection.
+- Put a check that each caller needs into the function that they call.
+- Give an item the least visibility that its users need. In a program
+  crate, write `pub(crate)`, not `pub`.
 - Use `saturating_*` only where a clamped value is correct, such as a
   screen size, a capacity hint, a counter, or a comparison. Where a
   value from the wire or a file gives an offset, a length, or the place
@@ -132,6 +157,8 @@ voice. This applies to replies, comments, docs, and commit messages.
   the crate root, and keep its module private. Keep a type that goes
   with the other items of a public module, such as `wire` or `htxf`,
   only in that module.
+- List the fields of a message, where it is built, exactly as they are
+  sent. No later step removes, adds or skips a field.
 - Write each part of a message straight into the buffer that is sent. Do
   not make a `Vec` for each part. Give the buffer its full size at the
   start when that size is known without an encode.
