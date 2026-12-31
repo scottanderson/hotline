@@ -338,7 +338,7 @@ impl ClientSession {
 
     /// The row of each transfer, oldest first.
     #[cfg(test)]
-    pub fn running_transfers(&self) -> Vec<TaskRow> {
+    pub(crate) fn running_transfers(&self) -> Vec<TaskRow> {
         self.transfer_rows().map(|(_, row)| row).collect()
     }
 

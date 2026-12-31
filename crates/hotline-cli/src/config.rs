@@ -265,7 +265,7 @@ impl ConfigFile {
 
     /// `config` with no file.
     #[cfg(test)]
-    pub const fn unsaved(config: Config) -> Self {
+    pub(crate) const fn unsaved(config: Config) -> Self {
         Self { config, path: None }
     }
 

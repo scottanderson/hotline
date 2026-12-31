@@ -87,7 +87,7 @@ pub struct Side {
 #[cfg(test)]
 impl Side {
     /// The default right column.
-    pub const USERS: Self = Self { width: 24 };
+    pub(crate) const USERS: Self = Self { width: 24 };
 }
 
 /// `input` is the text in the input line, which grows to fit it. With `None`,

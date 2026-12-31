@@ -13,7 +13,7 @@ use crate::view::Tab;
 bitflags::bitflags! {
     /// The events that ring the bell.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct Bell: u8 {
+    pub(crate) struct Bell: u8 {
         /// A chat line in the Chat tab that the user cannot see.
         const CHAT = 1 << 0;
         /// A chat line in a room tab that the user cannot see.

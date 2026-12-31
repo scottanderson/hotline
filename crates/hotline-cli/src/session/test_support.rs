@@ -11,7 +11,7 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 
-pub const WAIT: Duration = Duration::from_secs(5);
+pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
 /// A listener on a free port, and one on the next port for HTXF.
 async fn listeners() -> anyhow::Result<(TcpListener, TcpListener)> {
@@ -28,12 +28,12 @@ async fn listeners() -> anyhow::Result<(TcpListener, TcpListener)> {
 }
 
 /// Start a server with `providers` and return its address.
-pub async fn start_server(providers: Providers) -> anyhow::Result<SocketAddr> {
+pub(crate) async fn start_server(providers: Providers) -> anyhow::Result<SocketAddr> {
     start_server_config(ServerConfig::default(), providers).await
 }
 
 /// Start a server with `config` on a free port and `providers`, and return its address.
-pub async fn start_server_config(
+pub(crate) async fn start_server_config(
     config: ServerConfig,
     providers: Providers,
 ) -> anyhow::Result<SocketAddr> {
@@ -44,7 +44,7 @@ pub async fn start_server_config(
 }
 
 /// A request as the client reads it in the default encoding.
-pub fn request(
+pub(crate) fn request(
     opcode: Opcode,
     fields: Vec<Field>,
 ) -> hotline_proto::Result<Transaction<IncomingRequest>> {
@@ -52,7 +52,7 @@ pub fn request(
 }
 
 /// The next request with `opcode`, skipping every other request.
-pub async fn next_request(
+pub(crate) async fn next_request(
     events: &mut UnboundedReceiver<ClientEvent>,
     opcode: Opcode,
 ) -> anyhow::Result<Transaction<IncomingRequest>> {
@@ -72,7 +72,7 @@ pub async fn next_request(
 }
 
 /// Log in as `admin` under `name` and accept the agreement.
-pub async fn join_admin(
+pub(crate) async fn join_admin(
     addr: SocketAddr,
     name: &str,
 ) -> anyhow::Result<(HotlineClient, UnboundedReceiver<ClientEvent>)> {
