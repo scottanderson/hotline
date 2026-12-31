@@ -14,11 +14,12 @@ use std::borrow::Cow;
 
 use smallvec::SmallVec;
 
+use crate::TryEncode;
 use crate::error::{ProtoError, Result};
 use crate::numbers::decode as decode_number;
 use crate::text_encoding::Encoding;
+use crate::types::HlPath;
 use crate::wire::{ArrayReader, ArrayWriter, Placeholder, TextWriter, Writer};
-use crate::{Encode, TryEncode};
 
 mod field_list;
 mod id;
@@ -132,6 +133,20 @@ impl<'a> Field<Built<'a>> {
         Self::new(id, FieldValue::ObfuscatedText(value.into()))
     }
 
+    /// Build a path field, such as [`myField_FilePath`] (202) or
+    /// [`myField_NewsPath`] (325), written to the wire in the encoding
+    /// that [`Field::try_encode`] gets. `None` at the root, which has no
+    /// path field.
+    ///
+    /// [`myField_FilePath`]: crate::FieldId::FilePath
+    /// [`myField_NewsPath`]: crate::FieldId::NewsPath
+    pub const fn path(id: FieldId, path: &'a HlPath) -> Option<Self> {
+        if path.components.is_empty() {
+            return None;
+        }
+        Some(Self::new(id, FieldValue::Path(path)))
+    }
+
     /// The bytes before `len` bytes of data: `field_id (2) | field_size (2)`.
     fn header(&self, len: usize) -> Result<[u8; PREFIX_LEN]> {
         let size = u16::try_from(len).map_err(|_| ProtoError::TooLong {
@@ -172,7 +187,7 @@ impl TryEncode for Field<Built<'_>> {
             }
             value => {
                 let prefix = Placeholder::new(w.vec());
-                value.encode_into(w);
+                value.try_encode_into(w)?;
                 let header = self.header(prefix.body_len(w.vec()))?;
                 prefix.fill(w.vec(), header);
             }
@@ -283,6 +298,8 @@ fn xor_ff(bytes: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
+
     use super::*;
     use crate::field::id::FieldId;
     use crate::text_encoding;
@@ -309,6 +326,16 @@ mod tests {
     }
 
     #[test]
+    fn path_field_uses_the_encoding_of_try_encode() -> anyhow::Result<()> {
+        let encoding = text_encoding::DEFAULT;
+        let path = HlPath::new(["caf\u{e9}"]);
+        let f = Field::path(FieldId::FilePath, &path).context("no field")?;
+        let (decoded, _) = Field::decode(&f.try_encode(encoding)?, encoding)?;
+        assert_eq!(decoded.as_bytes(), path.try_encode(encoding)?);
+        Ok(())
+    }
+
+    #[test]
     fn non_empty_string_gives_no_field_for_an_empty_string() {
         let id = FieldId::FileNewName;
         assert_eq!(Field::non_empty_string(id, None), None);
@@ -317,6 +344,11 @@ mod tests {
             Field::non_empty_string(id, "a"),
             Some(Field::string(id, "a"))
         );
+    }
+
+    #[test]
+    fn path_gives_no_field_for_the_root() {
+        assert_eq!(Field::path(FieldId::FilePath, &HlPath::default()), None);
     }
 
     #[test]

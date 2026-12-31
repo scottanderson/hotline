@@ -11,9 +11,8 @@ const fn room(value: &impl ?Sized) -> usize {
 }
 
 /// A value that goes on the wire as it is, and always encodes, such as a
-/// [`FieldValue`] or a [`FileNameWithInfo`].
+/// [`FileNameWithInfo`].
 ///
-/// [`FieldValue`]: crate::FieldValue
 /// [`FileNameWithInfo`]: crate::types::FileNameWithInfo
 pub trait Encode {
     /// Write the wire bytes of this value to `w`, with each text in the
@@ -29,11 +28,12 @@ pub trait Encode {
 }
 
 /// A value that goes on the wire as it is, and can fail to encode, such
-/// as a [`Field`], a [`Fields`], an [`HlPath`], a [`StampedRequest`], or
-/// an [`OutgoingReply`]. Each [`Encode`] value is also a `TryEncode`
-/// value.
+/// as a [`Field`], a [`FieldValue`], a [`Fields`], an [`HlPath`], a
+/// [`StampedRequest`], or an [`OutgoingReply`]. Each [`Encode`] value is
+/// also a `TryEncode` value.
 ///
 /// [`Field`]: crate::Field
+/// [`FieldValue`]: crate::FieldValue
 /// [`Fields`]: crate::Fields
 /// [`HlPath`]: crate::types::HlPath
 /// [`StampedRequest`]: crate::StampedRequest

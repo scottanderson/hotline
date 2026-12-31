@@ -11,7 +11,7 @@ use hotline_proto::text_encoding::EncodingHandle;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, MsgOption, UserNameWithInfo};
 use hotline_proto::{
     Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, Opcode, OutgoingRequest,
-    ServerHandshake, Transaction, TryEncode,
+    ServerHandshake, Transaction,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -24,6 +24,7 @@ use crate::client_event::ClientEvent;
 use crate::client_info_text::ClientInfoText;
 use crate::client_user_info::ClientUserInfo;
 use crate::error::{ClientError, Result};
+use crate::fields::fields;
 use crate::file_download::FileDownload;
 use crate::file_upload::FileUpload;
 use crate::folder_download::FolderDownload;
@@ -514,7 +515,7 @@ impl HotlineClient {
     ///
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
     pub async fn get_file_name_list(&self, path: &HlPath) -> Result<Vec<FileNameWithInfo>> {
-        let fields = self.file_path_field(path)?.into_iter().collect();
+        let fields = fields![Field::path(FieldId::FilePath, path)];
         let reply = self.request(Opcode::GetFileNameList, fields).await?;
         let files = reply.file_list_entries()?;
         Ok(files)
@@ -533,18 +534,18 @@ impl HotlineClient {
         name: &str,
         offset: u32,
     ) -> Result<FileDownload> {
-        let mut fields = self.name_fields(path, name)?;
-        if offset > 0 {
-            fields.push(Field::bytes(
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+            (offset > 0).then(|| Field::bytes(
                 FieldId::FileResumeData,
                 types::ResumeData {
                     data: offset,
                     resource: 0,
                 }
-                .encode()
-                .to_vec(),
-            ));
-        }
+                .encode(),
+            )),
+        ];
         let reply = self.request(Opcode::DownloadFile, fields).await?;
         let u32_field = |id| reply.field(id).map(Field::as_u32);
         Ok(FileDownload {
@@ -575,7 +576,10 @@ impl HotlineClient {
     ///
     /// [`myTran_DownloadFldr`]: hotline_proto::Opcode::DownloadFldr
     pub async fn download_folder(&self, path: &HlPath, name: &str) -> Result<FolderDownload> {
-        let fields = self.name_fields(path, name)?;
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+        ];
         let reply = self.request(Opcode::DownloadFldr, fields).await?;
         let u32_field = |id| reply.field(id).map(Field::as_u32);
         let item_count = u32_field(FieldId::FldrItemCount).unwrap_or_default();
@@ -611,12 +615,15 @@ impl HotlineClient {
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "the file is too large")
             })?;
-        let mut fields = self.name_fields(path, name)?;
-        fields.push(if resume {
-            Field::u16(FieldId::FileXferOptions, RESUME)
-        } else {
-            Field::u32(FieldId::TransferSize, transfer_size)
-        });
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+            if resume {
+                Field::u16(FieldId::FileXferOptions, RESUME)
+            } else {
+                Field::u32(FieldId::TransferSize, transfer_size)
+            },
+        ];
         let reply = self.request(Opcode::UploadFile, fields).await?;
         let offset = if resume {
             let field = reply
@@ -652,12 +659,13 @@ impl HotlineClient {
         resume: bool,
     ) -> Result<FolderUpload> {
         let total_size = total_size as u32;
-        let mut fields = self.name_fields(path, name)?;
-        fields.push(Field::u32(FieldId::TransferSize, total_size));
-        fields.push(Field::u32(FieldId::FldrItemCount, item_count));
-        if resume {
-            fields.push(Field::u16(FieldId::FileXferOptions, RESUME));
-        }
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+            Field::u32(FieldId::TransferSize, total_size),
+            Field::u32(FieldId::FldrItemCount, item_count),
+            resume.then_some(Field::u16(FieldId::FileXferOptions, RESUME)),
+        ];
         let reply = self.request(Opcode::UploadFldr, fields).await?;
         Ok(FolderUpload {
             reference: (item_count > 0).then(|| reference(&reply)).transpose()?,
@@ -676,23 +684,6 @@ impl HotlineClient {
             )
         })?;
         Ok(SocketAddr::new(self.peer.ip(), port))
-    }
-
-    /// A [`myField_FilePath`] (202) field for `path`, `None` at the root.
-    ///
-    /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
-    pub(crate) fn file_path_field(&self, path: &HlPath) -> Result<Option<Field>> {
-        self.path_field(FieldId::FilePath, path)
-    }
-
-    /// An `id` field for `path`, `None` at the root.
-    pub(crate) fn path_field(&self, id: FieldId, path: &HlPath) -> Result<Option<Field>> {
-        if path.components.is_empty() {
-            return Ok(None);
-        }
-        let encoding = self.encoding.get();
-        let bytes = path.try_encode(encoding)?;
-        Ok(Some(Field::bytes(id, bytes)))
     }
 }
 
@@ -881,6 +872,20 @@ mod tests {
         );
         client.close().await?;
         assert!(events.recv().await.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn move_file_sends_no_path_field_for_the_root() -> anyhow::Result<()> {
+        let addr = answer_once(|request| {
+            assert!(request.field(FieldId::FilePath).is_none());
+            assert!(request.field(FieldId::FileNewPath).is_some());
+            request.reply(vec![])
+        })
+        .await?;
+        let (client, _events) = HotlineClient::connect(addr).await?;
+        let (root, games) = (HlPath::default(), HlPath::new(["Games"]));
+        client.move_file(&root, "a.txt", &games).await?;
         Ok(())
     }
 

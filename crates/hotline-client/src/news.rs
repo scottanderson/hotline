@@ -8,6 +8,7 @@ use hotline_proto::{Field, FieldId, Opcode, Transaction};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
+use crate::fields::fields;
 
 /// The entries of a [`myTran_GetNewsCatNameList`] (370) reply. A reply whose
 /// first field is not [`myField_NewsCatListData15`] (323) lists
@@ -71,7 +72,7 @@ impl HotlineClient {
         &self,
         path: &HlPath,
     ) -> Result<Vec<NewsCategoryListEntry>> {
-        let fields = self.news_path_field(path)?.into_iter().collect();
+        let fields = fields![Field::path(FieldId::NewsPath, path)];
         let reply = self.request(Opcode::GetNewsCatNameList, fields).await?;
         let categories = category_entries(&reply)?;
         Ok(categories)
@@ -82,7 +83,7 @@ impl HotlineClient {
     ///
     /// [`myTran_GetNewsArtNameList`]: hotline_proto::Opcode::GetNewsArtNameList
     pub async fn get_news_art_name_list(&self, path: &HlPath) -> Result<Vec<NewsArticleSummary>> {
-        let fields = self.news_path_field(path)?.into_iter().collect();
+        let fields = fields![Field::path(FieldId::NewsPath, path)];
         let reply = self.request(Opcode::GetNewsArtNameList, fields).await?;
         match reply.field(FieldId::NewsArtListData) {
             Some(field) => {
@@ -103,9 +104,11 @@ impl HotlineClient {
         id: u32,
         flavor: &str,
     ) -> Result<NewsArticle> {
-        let mut fields: Vec<_> = self.news_path_field(path)?.into_iter().collect();
-        fields.push(Field::u32(FieldId::NewsArtID, id));
-        fields.push(Field::string(FieldId::NewsArtDataFlav, flavor));
+        let fields = fields![
+            Field::path(FieldId::NewsPath, path),
+            Field::u32(FieldId::NewsArtID, id),
+            Field::string(FieldId::NewsArtDataFlav, flavor),
+        ];
         let reply = self.request(Opcode::GetNewsArtData, fields).await?;
         let text = |id| reply.string(id).unwrap_or_default().into();
         let article_id = |field| reply.field(field).map(Field::as_u32).unwrap_or_default();
@@ -137,14 +140,14 @@ impl HotlineClient {
         title: &str,
         text: &str,
     ) -> Result<()> {
-        let mut fields: Vec<_> = self.news_path_field(path)?.into_iter().collect();
-        fields.extend([
+        let fields = fields![
+            Field::path(FieldId::NewsPath, path),
             Field::u32(FieldId::NewsArtID, parent_id),
             Field::string(FieldId::NewsArtTitle, title),
             Field::u32(FieldId::NewsArtFlags, 0),
             Field::string(FieldId::NewsArtDataFlav, TEXT_PLAIN),
             Field::string(FieldId::NewsArtData, text),
-        ]);
+        ];
         self.request(Opcode::PostNewsArt, fields).await?;
         Ok(())
     }
@@ -154,9 +157,11 @@ impl HotlineClient {
     ///
     /// [`myTran_DelNewsArt`]: hotline_proto::Opcode::DelNewsArt
     pub async fn del_news_art(&self, path: &HlPath, id: u32, recursive: bool) -> Result<()> {
-        let mut fields: Vec<_> = self.news_path_field(path)?.into_iter().collect();
-        fields.push(Field::u32(FieldId::NewsArtID, id));
-        fields.push(Field::u32(FieldId::NewsArtRecurseDel, u32::from(recursive)));
+        let fields = fields![
+            Field::path(FieldId::NewsPath, path),
+            Field::u32(FieldId::NewsArtID, id),
+            Field::u32(FieldId::NewsArtRecurseDel, u32::from(recursive)),
+        ];
         self.request(Opcode::DelNewsArt, fields).await?;
         Ok(())
     }
@@ -165,7 +170,7 @@ impl HotlineClient {
     ///
     /// [`myTran_DelNewsItem`]: hotline_proto::Opcode::DelNewsItem
     pub async fn del_news_item(&self, path: &HlPath) -> Result<()> {
-        let fields = self.news_path_field(path)?.into_iter().collect();
+        let fields = fields![Field::path(FieldId::NewsPath, path)];
         self.request(Opcode::DelNewsItem, fields).await?;
         Ok(())
     }
@@ -175,8 +180,10 @@ impl HotlineClient {
     ///
     /// [`myTran_NewNewsFldr`]: hotline_proto::Opcode::NewNewsFldr
     pub async fn new_news_fldr(&self, path: &HlPath, name: &str) -> Result<()> {
-        let mut fields: Vec<_> = self.news_path_field(path)?.into_iter().collect();
-        fields.push(Field::string(FieldId::FileName, name));
+        let fields = fields![
+            Field::path(FieldId::NewsPath, path),
+            Field::string(FieldId::FileName, name),
+        ];
         self.request(Opcode::NewNewsFldr, fields).await?;
         Ok(())
     }
@@ -186,17 +193,12 @@ impl HotlineClient {
     ///
     /// [`myTran_NewNewsCat`]: hotline_proto::Opcode::NewNewsCat
     pub async fn new_news_cat(&self, path: &HlPath, name: &str) -> Result<()> {
-        let mut fields: Vec<_> = self.news_path_field(path)?.into_iter().collect();
-        fields.push(Field::string(FieldId::NewsCatName, name));
+        let fields = fields![
+            Field::path(FieldId::NewsPath, path),
+            Field::string(FieldId::NewsCatName, name),
+        ];
         self.request(Opcode::NewNewsCat, fields).await?;
         Ok(())
-    }
-
-    /// A [`myField_NewsPath`] (325) field for `path`, `None` at the root.
-    ///
-    /// [`myField_NewsPath`]: hotline_proto::FieldId::NewsPath
-    fn news_path_field(&self, path: &HlPath) -> Result<Option<Field>> {
-        self.path_field(FieldId::NewsPath, path)
     }
 }
 

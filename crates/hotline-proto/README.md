@@ -48,10 +48,11 @@ fn main() -> anyhow::Result<()> {
   A `StampedRequest` has its ID. `Incoming` and `Outgoing` hold a
   request or a reply.
 - The `TryEncode` trait writes a value that can fail to encode, such as
-  a `Field`, a `Fields`, an `HlPath`, a `StampedRequest` or an
-  `OutgoingReply`. No other kind of transaction encodes. The `Encode`
-  trait writes a value that always encodes, such as a `FieldValue` or a
-  `FileNameWithInfo`. Each `Encode` value is also a `TryEncode` value.
+  a `Field`, a `FieldValue`, a `Fields`, an `HlPath`, a
+  `StampedRequest` or an `OutgoingReply`. No other kind of transaction
+  encodes. The `Encode` trait writes a value that always encodes, such
+  as a `FileNameWithInfo`. Each `Encode` value is also a `TryEncode`
+  value.
 - Each type has one path. The core types, such as `Transaction`, `Field`
   and `Opcode`, are at the crate root. The other types are in their
   modules: `consts`, `htxf`, `text_encoding`, `types` and `wire`. An

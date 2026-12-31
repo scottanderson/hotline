@@ -1,8 +1,10 @@
 use std::borrow::Cow;
 
 use super::xor_ff;
-use crate::Encode;
+use crate::TryEncode;
+use crate::error::Result;
 use crate::numbers::encode;
+use crate::types::HlPath;
 use crate::wire::{TextWriter, Writer};
 
 /// The value of a [`Built`](super::Built) field, kept as its real type
@@ -24,14 +26,16 @@ pub enum FieldValue<'a> {
     ///
     /// [`myField_UserAccess`]: crate::FieldId::UserAccess
     U64(u64),
+    /// A file or news path. Its names are written as [`Self::Text`] is.
+    Path(&'a HlPath),
     /// Any other data, such as a packed record or an image.
     Bytes(Vec<u8>),
 }
 
-impl Encode for FieldValue<'_> {
+impl TryEncode for FieldValue<'_> {
     /// Append the wire bytes to `w`; text fields are encoded as the
     /// encoding of `w`.
-    fn encode_into(&self, w: &mut TextWriter<'_>) {
+    fn try_encode_into(&self, w: &mut TextWriter<'_>) -> Result<()> {
         let encoding = w.encoding();
         let out = w.vec();
         match self {
@@ -46,7 +50,9 @@ impl Encode for FieldValue<'_> {
             Self::U16(v) => out.extend_from_slice(&v.to_be_bytes()),
             Self::U32(v) => out.extend_from_slice(&encode(*v)),
             Self::U64(v) => out.extend_from_slice(&v.to_be_bytes()),
+            Self::Path(path) => path.try_encode_into(w)?,
             Self::Bytes(b) => out.extend_from_slice(b),
         }
+        Ok(())
     }
 }

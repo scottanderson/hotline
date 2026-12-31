@@ -1,10 +1,11 @@
 //! File and folder operations other than transfers and listings.
 
 use hotline_proto::types::HlPath;
-use hotline_proto::{Built, Field, FieldId, Opcode};
+use hotline_proto::{Field, FieldId, Opcode};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
+use crate::fields::fields;
 
 /// A file or folder's [`myTran_GetFileInfo`] (206) reply.
 ///
@@ -27,24 +28,15 @@ pub struct FileInfo {
 const CLEARED: &str = "\0";
 
 impl HotlineClient {
-    /// The file or folder `name` in the folder at `path` and its path field.
-    pub(crate) fn name_fields<'a>(
-        &self,
-        path: &HlPath,
-        name: &'a str,
-    ) -> Result<Vec<Field<Built<'a>>>> {
-        let mut fields = vec![Field::string(FieldId::FileName, name)];
-        let field = self.file_path_field(path)?;
-        fields.extend(field);
-        Ok(fields)
-    }
-
     /// Delete the file or folder `name` in the folder at `path`, with
     /// everything inside it, [`myTran_DeleteFile`] (204).
     ///
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
     pub async fn delete_file(&self, path: &HlPath, name: &str) -> Result<()> {
-        let fields = self.name_fields(path, name)?;
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+        ];
         self.request(Opcode::DeleteFile, fields).await?;
         Ok(())
     }
@@ -53,7 +45,10 @@ impl HotlineClient {
     ///
     /// [`myTran_NewFolder`]: hotline_proto::Opcode::NewFolder
     pub async fn new_folder(&self, path: &HlPath, name: &str) -> Result<()> {
-        let fields = self.name_fields(path, name)?;
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+        ];
         self.request(Opcode::NewFolder, fields).await?;
         Ok(())
     }
@@ -62,7 +57,10 @@ impl HotlineClient {
     ///
     /// [`myTran_GetFileInfo`]: hotline_proto::Opcode::GetFileInfo
     pub async fn get_file_info(&self, path: &HlPath, name: &str) -> Result<FileInfo> {
-        let fields = self.name_fields(path, name)?;
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+        ];
         let reply = self.request(Opcode::GetFileInfo, fields).await?;
         let text = |id| reply.string(id).map(Into::into);
         Ok(FileInfo {
@@ -91,9 +89,12 @@ impl HotlineClient {
         comment: Option<&str>,
     ) -> Result<()> {
         let comment = comment.map(|comment| if comment.is_empty() { CLEARED } else { comment });
-        let mut fields = self.name_fields(path, name)?;
-        fields.extend(Field::non_empty_string(FieldId::FileNewName, new_name));
-        fields.extend(Field::non_empty_string(FieldId::FileComment, comment));
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+            Field::non_empty_string(FieldId::FileNewName, new_name),
+            Field::non_empty_string(FieldId::FileComment, comment),
+        ];
         self.request(Opcode::SetFileInfo, fields).await?;
         Ok(())
     }
@@ -103,9 +104,11 @@ impl HotlineClient {
     ///
     /// [`myTran_MoveFile`]: hotline_proto::Opcode::MoveFile
     pub async fn move_file(&self, path: &HlPath, name: &str, new_path: &HlPath) -> Result<()> {
-        let mut fields = self.name_fields(path, name)?;
-        let field = self.path_field(FieldId::FileNewPath, new_path)?;
-        fields.extend(field);
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+            Field::path(FieldId::FileNewPath, new_path),
+        ];
         self.request(Opcode::MoveFile, fields).await?;
         Ok(())
     }
@@ -120,9 +123,11 @@ impl HotlineClient {
         name: &str,
         new_path: &HlPath,
     ) -> Result<()> {
-        let mut fields = self.name_fields(path, name)?;
-        let field = self.path_field(FieldId::FileNewPath, new_path)?;
-        fields.extend(field);
+        let fields = fields![
+            Field::string(FieldId::FileName, name),
+            Field::path(FieldId::FilePath, path),
+            Field::path(FieldId::FileNewPath, new_path),
+        ];
         self.request(Opcode::MakeFileAlias, fields).await?;
         Ok(())
     }
