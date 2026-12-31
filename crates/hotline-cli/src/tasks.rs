@@ -12,11 +12,11 @@ use crate::view::View;
 const KEEP_FINISHED: Duration = Duration::from_millis(500);
 
 /// What a reply does to the session and the view.
-pub type Step = Box<dyn FnOnce(&mut ClientSession, &mut View, &mut Tasks) + Send>;
+pub(crate) type Step = Box<dyn FnOnce(&mut ClientSession, &mut View, &mut Tasks) + Send>;
 
 /// What Enter does on a task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
+pub(crate) enum Stop {
     /// Cancel the task.
     Cancel,
     /// Cancel the task and end the connection.
@@ -57,7 +57,7 @@ impl Kind {
 
 /// A request as the task list shows it.
 #[derive(Debug, Clone)]
-pub struct Task {
+pub(crate) struct Task {
     /// The text of the row, `None` for a request with no row.
     label: Option<Box<str>>,
     kind: Kind,
@@ -65,32 +65,32 @@ pub struct Task {
 
 impl Task {
     /// A request that only reads.
-    pub fn read(label: impl Into<Box<str>>) -> Self {
+    pub(crate) fn read(label: impl Into<Box<str>>) -> Self {
         Self::new(Kind::Read, label)
     }
 
     /// A request that changes the server.
-    pub fn change(label: impl Into<Box<str>>) -> Self {
+    pub(crate) fn change(label: impl Into<Box<str>>) -> Self {
         Self::new(Kind::Change, label)
     }
 
     /// A step of the login.
-    pub fn login(label: impl Into<Box<str>>) -> Self {
+    pub(crate) fn login(label: impl Into<Box<str>>) -> Self {
         Self::new(Kind::Login, label)
     }
 
     /// The start of a transfer.
-    pub fn transfer(label: impl Into<Box<str>>) -> Self {
+    pub(crate) fn transfer(label: impl Into<Box<str>>) -> Self {
         Self::new(Kind::Transfer, label)
     }
 
     /// A request to a tracker.
-    pub fn tracker(label: impl Into<Box<str>>) -> Self {
+    pub(crate) fn tracker(label: impl Into<Box<str>>) -> Self {
         Self::new(Kind::Tracker, label)
     }
 
     /// A request with no row, such as a keep-alive.
-    pub const fn unlisted() -> Self {
+    pub(crate) const fn unlisted() -> Self {
         Self {
             label: None,
             kind: Kind::Change,
@@ -107,14 +107,14 @@ impl Task {
 
 /// A task in the task list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskId {
+pub(crate) enum TaskId {
     Request(u64),
     Transfer(u64),
 }
 
 /// One row of the task list.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TaskRow {
+pub(crate) struct TaskRow {
     pub id: TaskId,
     pub label: String,
     /// What Enter does, `None` if the task cannot stop.
@@ -127,7 +127,7 @@ pub struct TaskRow {
 
 impl TaskRow {
     /// The lines of the row: the label, and a gauge when the ratio is known.
-    pub fn height(&self) -> u16 {
+    pub(crate) fn height(&self) -> u16 {
         u16::from(self.ratio.is_some()).saturating_add(1)
     }
 
@@ -152,7 +152,7 @@ struct Running {
 }
 
 /// The requests that run off the event loop.
-pub struct Tasks {
+pub(crate) struct Tasks {
     set: JoinSet<(u64, Step)>,
     running: Vec<Running>,
     last_id: u64,
@@ -180,7 +180,7 @@ impl Default for Tasks {
 impl Tasks {
     /// Run `request` as `task`, then give its value to `then`. Each request
     /// after it in a chain runs as the same task, in the same row.
-    pub fn start<T: Send + 'static>(
+    pub(crate) fn start<T: Send + 'static>(
         &mut self,
         task: Task,
         request: Pending<T>,
@@ -234,12 +234,12 @@ impl Tasks {
     }
 
     /// Run `request` as `task`.
-    pub fn run(&mut self, task: Task, request: Pending<()>) {
+    pub(crate) fn run(&mut self, task: Task, request: Pending<()>) {
         self.start(task, request, |(), _, _, _| {});
     }
 
     /// Stop the request `id`. Its reply does nothing.
-    pub fn cancel(&mut self, id: u64) {
+    pub(crate) fn cancel(&mut self, id: u64) {
         if let Some(pos) = self.running.iter().position(|r| r.id == id) {
             self.running.remove(pos).abort.abort();
         }
@@ -248,7 +248,7 @@ impl Tasks {
 
     /// Stop each request of the connection, and drop the rows of the
     /// connection. A request to a tracker goes on.
-    pub fn end_connection(&mut self) {
+    pub(crate) fn end_connection(&mut self) {
         self.running.retain(|r| {
             let keep = r.task.kind == Kind::Tracker;
             if !keep {
@@ -263,17 +263,17 @@ impl Tasks {
     }
 
     /// Remove task `id` from the list when it ends, with no finished row.
-    pub fn forget(&mut self, id: TaskId) {
+    pub(crate) fn forget(&mut self, id: TaskId) {
         self.shown.retain(|(_, row)| row.id != id);
     }
 
     /// `true` while a request waits for its reply.
-    pub const fn is_busy(&self) -> bool {
+    pub(crate) const fn is_busy(&self) -> bool {
         !self.running.is_empty()
     }
 
     /// The step of the next reply. `None` when no request runs.
-    pub async fn next(&mut self) -> Option<Step> {
+    pub(crate) async fn next(&mut self) -> Option<Step> {
         loop {
             match self.set.join_next().await? {
                 Ok((id, step)) => {
@@ -293,7 +293,7 @@ impl Tasks {
     /// queued one. A task that ended well gets a finished row. The finished
     /// rows go [`KEEP_FINISHED`] after the last task ends. A transfer that
     /// failed goes at once.
-    pub fn update(&mut self, session: &mut ClientSession) {
+    pub(crate) fn update(&mut self, session: &mut ClientSession) {
         for id in session.end_transfers() {
             self.forget(id);
         }
@@ -316,7 +316,7 @@ impl Tasks {
 
     /// The rows of the task list: each transfer of `session`, each request,
     /// and each task that ended well, in the order the user started them.
-    pub fn rows(&self, session: &ClientSession) -> Vec<TaskRow> {
+    pub(crate) fn rows(&self, session: &ClientSession) -> Vec<TaskRow> {
         let mut rows = self.running_rows(session);
         rows.extend(self.finished.iter().cloned());
         rows.sort_by_key(|&(started, _)| started);

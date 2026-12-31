@@ -11,7 +11,7 @@ use crate::line::LineKind;
 
 /// The error line of a request that fails with `e`. A server error shows
 /// only its text, or `failed` with "unknown error" when it has no text.
-pub fn failure(failed: impl Display, e: &ClientError) -> String {
+pub(crate) fn failure(failed: impl Display, e: &ClientError) -> String {
     match e {
         ClientError::Server(Some(text)) => display_text(text),
         ClientError::Server(None) => format!("{failed}: unknown error"),
@@ -23,7 +23,7 @@ pub fn failure(failed: impl Display, e: &ClientError) -> String {
 type Apply<T> = Box<dyn FnOnce(&mut ClientSession) -> Next<T> + Send>;
 
 /// The result of a reply: a value, or the next request of a chain.
-pub enum Next<T> {
+pub(crate) enum Next<T> {
     Done(T),
     Then(Pending<T>),
 }
@@ -31,7 +31,7 @@ pub enum Next<T> {
 /// A request whose future needs no session. Its reply then changes the
 /// session and gives a `T`.
 #[must_use]
-pub struct Pending<T>(BoxFuture<'static, Apply<T>>);
+pub(crate) struct Pending<T>(BoxFuture<'static, Apply<T>>);
 
 impl<T: 'static> Pending<T> {
     /// Wait for `future`, then apply its output to the session.
@@ -90,7 +90,7 @@ impl<T: 'static> Pending<T> {
     }
 
     /// After this reply, run the request that `next` makes from its value.
-    pub fn and_then<U: 'static>(
+    pub(crate) fn and_then<U: 'static>(
         self,
         next: impl FnOnce(&mut ClientSession, T) -> Pending<U> + Send + 'static,
     ) -> Pending<U> {
@@ -104,7 +104,7 @@ impl<T: 'static> Pending<T> {
     }
 
     /// After this reply, change its value with `f`.
-    pub fn map<U: 'static>(
+    pub(crate) fn map<U: 'static>(
         self,
         f: impl FnOnce(&mut ClientSession, T) -> U + Send + 'static,
     ) -> Pending<U> {
@@ -118,7 +118,7 @@ impl<T: 'static> Pending<T> {
     }
 
     /// Wait for the reply. The caller applies it to the session.
-    pub async fn reply(self) -> impl FnOnce(&mut ClientSession) -> Next<T> + Send {
+    pub(crate) async fn reply(self) -> impl FnOnce(&mut ClientSession) -> Next<T> + Send {
         self.0.await
     }
 

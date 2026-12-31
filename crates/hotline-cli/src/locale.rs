@@ -4,7 +4,7 @@ use chrono::Locale;
 
 /// The locale for dates: `LC_ALL`, then `LC_TIME`, then `LANG`, then the
 /// system's locale. `POSIX` when none is known.
-pub fn user_locale() -> Locale {
+pub(crate) fn user_locale() -> Locale {
     ["LC_ALL", "LC_TIME", "LANG"]
         .into_iter()
         .filter_map(|name| std::env::var(name).ok())

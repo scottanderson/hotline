@@ -5,7 +5,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// The text of a text box and the cursor in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TextBox {
+pub(crate) struct TextBox {
     text: String,
     /// The byte offset of the cursor. A move or a delete leaves it on a
     /// grapheme boundary.
@@ -76,7 +76,7 @@ fn is_not_space(grapheme: &str) -> bool {
 
 impl TextBox {
     /// An empty text box.
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             text: String::new(),
             cursor: 0,
@@ -86,16 +86,16 @@ impl TextBox {
         }
     }
 
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.text
     }
 
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
     /// The text before the cursor.
-    pub fn before_cursor(&self) -> &str {
+    pub(crate) fn before_cursor(&self) -> &str {
         self.text.get(..self.cursor).unwrap_or_default()
     }
 
@@ -105,7 +105,7 @@ impl TextBox {
     }
 
     /// Take the text, and leave the box empty. The cut text stays.
-    pub fn take(&mut self) -> String {
+    pub(crate) fn take(&mut self) -> String {
         self.cursor = 0;
         self.undo.clear();
         self.last = Last::Other;
@@ -113,13 +113,13 @@ impl TextBox {
     }
 
     /// Type `c` at the cursor.
-    pub fn insert(&mut self, c: char) {
+    pub(crate) fn insert(&mut self, c: char) {
         self.apply(Edit::Insert(c));
     }
 
     /// Type or edit with `key`. Returns `false` for a key that is not a
     /// text key.
-    pub fn edit(&mut self, key: KeyEvent) -> bool {
+    pub(crate) fn edit(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let only_ctrl = ctrl && !alt;

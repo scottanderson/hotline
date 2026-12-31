@@ -26,7 +26,7 @@ use crate::view::{
 };
 
 /// Where each part of the main screen is drawn.
-pub struct Areas {
+pub(crate) struct Areas {
     pub screen: Rect,
     pub tabs: Rect,
     /// The row under the Chat or the News tab.
@@ -79,7 +79,7 @@ fn hint_rows<'a>(hints: &'a [Hint<'a>], width: u16) -> Vec<&'a [Hint<'a>]> {
 
 /// The right column of the screen, which holds the user list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Side {
+pub(crate) struct Side {
     /// The columns of the right column.
     pub width: u16,
 }
@@ -94,7 +94,7 @@ impl Side {
 /// the input line has no rows. The hint line grows to fit `hints`. `side`
 /// is the right column, and `None` hides it. Without `sub_row`, the row
 /// under the tab bar has no rows.
-pub fn areas(
+pub(crate) fn areas(
     screen: Rect,
     input: Option<&str>,
     hints: &[Hint],
@@ -135,7 +135,7 @@ pub fn areas(
 
 /// The folder tree, the thread list, and the article preview of the
 /// Threaded News tab in `body`, sized by `splits`.
-pub fn news_areas(body: Rect, splits: Splits) -> [Rect; 3] {
+pub(crate) fn news_areas(body: Rect, splits: Splits) -> [Rect; 3] {
     let folders = splits
         .news_folders
         .map_or(Constraint::Percentage(30), Constraint::Length);
@@ -177,14 +177,14 @@ fn focus_area(view: &View, areas: &Areas) -> Option<Rect> {
 }
 
 /// `rect` inside its border.
-pub fn inner(rect: Rect) -> Rect {
+pub(crate) fn inner(rect: Rect) -> Rect {
     Block::bordered().inner(rect)
 }
 
 /// Each tab and its label: the tabs of the tab bar, then the threaded
 /// news, then one for each room. Each of the first nine labels of the tab
 /// bar starts with its number, the key of the tab.
-pub fn tab_labels(session: &ClientSession) -> Vec<(Tab, String)> {
+pub(crate) fn tab_labels(session: &ClientSession) -> Vec<(Tab, String)> {
     let fixed = Tab::FIXED
         .iter()
         .map(|&(tab, label)| (tab, label.to_string()));
@@ -223,7 +223,7 @@ fn tab_columns(
 }
 
 /// The tab in `labels` whose label is at `x`, `y`.
-pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Tab> {
+pub(crate) fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Tab> {
     if !contains(tabs, x, y) {
         return None;
     }
@@ -231,7 +231,10 @@ pub fn tab_at(tabs: Rect, x: u16, y: u16, labels: &[(Tab, String)]) -> Option<Ta
 }
 
 /// The tab that gets a chat line or a news post from the request `tx`.
-pub fn request_tab(session: &ClientSession, tx: &Transaction<IncomingRequest>) -> Option<Tab> {
+pub(crate) fn request_tab(
+    session: &ClientSession,
+    tx: &Transaction<IncomingRequest>,
+) -> Option<Tab> {
     match tx.opcode() {
         Opcode::ChatMsg => match tx.field(FieldId::ChatID).map(Field::as_u32) {
             None | Some(0) => Some(Tab::Chat),
@@ -244,7 +247,7 @@ pub fn request_tab(session: &ClientSession, tx: &Transaction<IncomingRequest>) -
 
 /// The revision of each tab that changes without the user: the chat, the
 /// classic news, and each room.
-pub fn tab_revisions(session: &ClientSession) -> impl Iterator<Item = (Tab, u64)> + '_ {
+pub(crate) fn tab_revisions(session: &ClientSession) -> impl Iterator<Item = (Tab, u64)> + '_ {
     let rooms = session
         .rooms
         .iter()
@@ -258,7 +261,7 @@ pub fn tab_revisions(session: &ClientSession) -> impl Iterator<Item = (Tab, u64)
 }
 
 /// The users shown beside `tab`: a room's members, or everyone.
-pub fn tab_users(session: &ClientSession, tab: Tab) -> &[UserNameWithInfo] {
+pub(crate) fn tab_users(session: &ClientSession, tab: Tab) -> &[UserNameWithInfo] {
     match tab {
         Tab::Room(id) => session.room(id).map_or(&[], |room| &room.users),
         _ => &session.users,
@@ -266,7 +269,7 @@ pub fn tab_users(session: &ClientSession, tab: Tab) -> &[UserNameWithInfo] {
 }
 
 /// The user menu of `items` opened at `at`, kept on screen.
-pub fn menu_rect(at: (u16, u16), items: &[MenuItem], screen: Rect) -> Rect {
+pub(crate) fn menu_rect(at: (u16, u16), items: &[MenuItem], screen: Rect) -> Rect {
     let width = items
         .iter()
         .map(|item| item.label().len() as u16)
@@ -280,7 +283,7 @@ pub fn menu_rect(at: (u16, u16), items: &[MenuItem], screen: Rect) -> Rect {
 }
 
 /// The item of `items` at `x`, `y` in the menu drawn at `menu`.
-pub fn menu_item_at(menu: Rect, items: &[MenuItem], x: u16, y: u16) -> Option<MenuItem> {
+pub(crate) fn menu_item_at(menu: Rect, items: &[MenuItem], x: u16, y: u16) -> Option<MenuItem> {
     let inner = inner(menu);
     if !contains(inner, x, y) {
         return None;
@@ -296,7 +299,7 @@ fn border(focused: bool) -> Style {
     }
 }
 
-pub fn draw(frame: &mut Frame, session: &ClientSession, view: &mut View) {
+pub(crate) fn draw(frame: &mut Frame, session: &ClientSession, view: &mut View) {
     if let Mode::Agreement(text) = &session.mode {
         draw_agreement(frame, text);
         return;

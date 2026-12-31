@@ -18,7 +18,7 @@ const QUEUE_LEN: usize = 1024;
 
 /// One optional log file for each kind of activity. An unset path logs nothing.
 #[derive(Debug, Default)]
-pub struct LogPaths {
+pub(crate) struct LogPaths {
     pub downloads: Option<PathBuf>,
     pub uploads: Option<PathBuf>,
     pub connects: Option<PathBuf>,
@@ -27,7 +27,7 @@ pub struct LogPaths {
 
 impl LogPaths {
     /// Check that each set path opens for appending.
-    pub async fn check(&self) -> anyhow::Result<()> {
+    pub(crate) async fn check(&self) -> anyhow::Result<()> {
         let flags = [
             (&self.downloads, "--download-log"),
             (&self.uploads, "--upload-log"),
@@ -64,21 +64,21 @@ enum Request {
 /// Queues each [`ActivityEntry`] for a writer task that appends it to its
 /// file in [`LogPaths`].
 #[derive(Debug)]
-pub struct FileActivityLog {
+pub(crate) struct FileActivityLog {
     paths: LogPaths,
     queue: mpsc::Sender<Request>,
 }
 
 impl FileActivityLog {
     /// Start the writer task. It stops after the log is dropped.
-    pub fn new(paths: LogPaths) -> Self {
+    pub(crate) fn new(paths: LogPaths) -> Self {
         let (queue, requests) = mpsc::channel(QUEUE_LEN);
         tokio::spawn(write_lines(requests));
         Self { paths, queue }
     }
 
     /// Wait until every line recorded so far is written.
-    pub async fn flush(&self) {
+    pub(crate) async fn flush(&self) {
         let (done, written) = oneshot::channel();
         if self.queue.send(Request::Flush(done)).await.is_ok() {
             let _ = written.await;

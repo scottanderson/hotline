@@ -23,7 +23,7 @@ const MAX_REPLY_LEN: usize = 4 * 1024 * 1024;
 ///
 /// A tracker doesn't close after sending, so this reads until the list
 /// is complete.
-pub async fn query(address: &str, encoding: Encoding) -> anyhow::Result<ServerList> {
+pub(crate) async fn query(address: &str, encoding: Encoding) -> anyhow::Result<ServerList> {
     query_until(address, encoding, REPLY_TIMEOUT).await
 }
 
@@ -79,7 +79,7 @@ async fn query_until(
 }
 
 /// One server per line: address, users, name, then description.
-pub fn format_list(list: &ServerList) -> String {
+pub(crate) fn format_list(list: &ServerList) -> String {
     let mut out = format!("{} server(s)\n", list.total);
     for server in &list.servers {
         let ip = Ipv4Addr::from(server.ip);

@@ -28,7 +28,7 @@ impl ClientSession {
 
     /// List every account, or keep the accounts opened so far on an older
     /// server. Without the open user privilege, it lists none.
-    pub fn list_accounts(&mut self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn list_accounts(&mut self, client: &HotlineClient) -> Pending<()> {
         if !self.granted().contains(Access::OPEN_USER) {
             self.accounts.get_or_insert_default();
             return Pending::ready(());
@@ -60,7 +60,10 @@ impl ClientSession {
     }
 
     /// Read the account `login` and add it to the list.
-    pub fn open_account(client: &HotlineClient, login: &str) -> Pending<Option<UserAccount>> {
+    pub(crate) fn open_account(
+        client: &HotlineClient,
+        login: &str,
+    ) -> Pending<Option<UserAccount>> {
         let client = client.clone();
         let login = login.to_string();
         let failed = format!("failed to open {login}");
@@ -75,7 +78,7 @@ impl ClientSession {
     }
 
     /// Create `account`, or replace the account `old_login`.
-    pub fn save_account(
+    pub(crate) fn save_account(
         &mut self,
         client: &HotlineClient,
         old_login: Option<Box<str>>,
@@ -115,7 +118,7 @@ impl ClientSession {
     }
 
     /// Delete the account `login`.
-    pub fn delete_account(&self, client: &HotlineClient, login: &str) -> Pending<()> {
+    pub(crate) fn delete_account(&self, client: &HotlineClient, login: &str) -> Pending<()> {
         let bulk = self.bulk_accounts();
         let client = client.clone();
         let login = login.to_string();

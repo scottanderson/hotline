@@ -1,40 +1,40 @@
 /// One line in the scrollback: a chat message, a system notice (user
 /// joined/left, a permission-denied notice, ...), or an error.
-pub struct Line {
+pub(crate) struct Line {
     pub text: Box<str>,
     pub kind: LineKind,
 }
 
 impl Line {
-    pub fn new(text: impl Into<Box<str>>, kind: LineKind) -> Self {
+    pub(crate) fn new(text: impl Into<Box<str>>, kind: LineKind) -> Self {
         Self {
             text: text.into(),
             kind,
         }
     }
 
-    pub fn system(text: impl Into<Box<str>>) -> Self {
+    pub(crate) fn system(text: impl Into<Box<str>>) -> Self {
         Self::new(text, LineKind::System)
     }
 
-    pub fn error(text: impl Into<Box<str>>) -> Self {
+    pub(crate) fn error(text: impl Into<Box<str>>) -> Self {
         Self::new(text, LineKind::Error)
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LineKind {
+pub(crate) enum LineKind {
     Chat,
     System,
     Error,
 }
 
 /// The number of newest lines that a scrollback keeps when it trims.
-pub const MAX_LINES: usize = 5000;
+pub(crate) const MAX_LINES: usize = 5000;
 
 /// The lines of a chat or a room, and a count of its pushes.
 #[derive(Default)]
-pub struct Scrollback {
+pub(crate) struct Scrollback {
     lines: Vec<Line>,
     revision: u64,
 }
@@ -42,7 +42,7 @@ pub struct Scrollback {
 impl Scrollback {
     /// Append `line`, one row for each `\r`-separated part. Past 1.25
     /// times [`MAX_LINES`], keep only the newest [`MAX_LINES`].
-    pub fn push(&mut self, line: Line) {
+    pub(crate) fn push(&mut self, line: Line) {
         let lines = &mut self.lines;
         if line.text.contains('\r') {
             lines.extend(line.text.split('\r').map(|part| Line::new(part, line.kind)));
@@ -56,7 +56,7 @@ impl Scrollback {
     }
 
     /// The number of pushes.
-    pub const fn revision(&self) -> u64 {
+    pub(crate) const fn revision(&self) -> u64 {
         self.revision
     }
 }

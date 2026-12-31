@@ -29,7 +29,7 @@ enum Stop {
 }
 
 /// A line from a transfer that runs on its own task.
-pub enum TransferLine {
+pub(crate) enum TransferLine {
     /// The server took the transfer.
     Started(Line),
     /// The transfer ended, well or not.
@@ -45,7 +45,7 @@ impl ClientSession {
     /// `save_as.hpf` stops the download and comes back as a [`Conflict`].
     ///
     /// [`myTran_DownloadFile`]: hotline_proto::Opcode::DownloadFile
-    pub fn download_file(
+    pub(crate) fn download_file(
         &self,
         client: &HotlineClient,
         name: &str,
@@ -149,7 +149,7 @@ impl ClientSession {
     /// each file that is there and continues each `.hpf` file.
     ///
     /// [`myTran_DownloadFldr`]: hotline_proto::Opcode::DownloadFldr
-    pub fn download_folder(
+    pub(crate) fn download_folder(
         &self,
         client: &HotlineClient,
         name: &str,
@@ -253,7 +253,7 @@ impl ClientSession {
     /// turn comes, and sends its lines to `lines`. With [`Start::Ask`], a
     /// partial upload or a folder of that name in the listing stops the
     /// upload and comes back as a [`Conflict`].
-    pub fn upload(
+    pub(crate) fn upload(
         &mut self,
         client: &HotlineClient,
         local: &Path,
@@ -347,7 +347,7 @@ impl ClientSession {
     }
 
     /// `true` if the current folder's listing has a folder called `name`.
-    pub fn lists_folder(&self, name: &str) -> bool {
+    pub(crate) fn lists_folder(&self, name: &str) -> bool {
         self.files
             .iter()
             .flatten()
@@ -615,7 +615,7 @@ async fn send_folder(
 
 /// `name` without a ".lnk" at its end, in any case, as the default name of
 /// a download. A name of only ".lnk" stays.
-pub fn without_lnk(name: &str) -> &str {
+pub(crate) fn without_lnk(name: &str) -> &str {
     name.len()
         .checked_sub(4)
         .filter(|&split| split > 0)

@@ -4,10 +4,10 @@ use hotline_proto::types::UserChangeOptions;
 use super::TextBox;
 
 /// The rows above the option rows: name, icon, and automatic response.
-pub const TEXT_ROWS: usize = 3;
+pub(super) const TEXT_ROWS: usize = 3;
 
 /// Each option and its label.
-pub const OPTIONS: [(&str, UserChangeOptions); 3] = [
+pub(crate) const OPTIONS: [(&str, UserChangeOptions); 3] = [
     ("refuse private messages", UserChangeOptions::REFUSE_PM),
     ("refuse private chat", UserChangeOptions::REFUSE_CHAT),
     (
@@ -20,12 +20,12 @@ pub const OPTIONS: [(&str, UserChangeOptions); 3] = [
 const DEFAULT_AUTOMATIC_RESPONSE: &str = "I'm not able to respond right now. Please try later!";
 
 /// The label of the last row, which only `hlc` keeps.
-pub const QUEUE_TRANSFERS: &str = "queue transfers";
+pub(crate) const QUEUE_TRANSFERS: &str = "queue transfers";
 
 /// This user's name, icon, and options being edited: three text rows, one
 /// row for each option, and a row for [`QUEUE_TRANSFERS`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OptionsForm {
+pub(crate) struct OptionsForm {
     pub name: TextBox,
     pub icon: TextBox,
     pub automatic_response: TextBox,
@@ -38,7 +38,7 @@ pub struct OptionsForm {
 
 impl OptionsForm {
     /// A form that edits `info` and `queue_transfers`.
-    pub fn edit(info: &ClientUserInfo, queue_transfers: bool) -> Self {
+    pub(crate) fn edit(info: &ClientUserInfo, queue_transfers: bool) -> Self {
         Self {
             name: info.name.as_ref().into(),
             icon: info.icon.to_string().into(),
@@ -50,12 +50,12 @@ impl OptionsForm {
     }
 
     /// The number of rows.
-    pub const fn rows() -> usize {
+    pub(crate) const fn rows() -> usize {
         TEXT_ROWS.saturating_add(OPTIONS.len()).saturating_add(1)
     }
 
     /// The text of the selected row, `None` on an option row.
-    pub const fn text_mut(&mut self) -> Option<&mut TextBox> {
+    pub(crate) const fn text_mut(&mut self) -> Option<&mut TextBox> {
         match self.row {
             0 => Some(&mut self.name),
             1 => Some(&mut self.icon),
@@ -65,7 +65,7 @@ impl OptionsForm {
     }
 
     /// Turn the option on the selected row on or off.
-    pub fn toggle(&mut self) {
+    pub(crate) fn toggle(&mut self) {
         match OPTIONS.get(self.row.wrapping_sub(TEXT_ROWS)) {
             Some((_, flag)) => self.options.toggle(*flag),
             None if self.row == Self::rows().saturating_sub(1) => {
@@ -77,7 +77,7 @@ impl OptionsForm {
 
     /// The info to send, `None` if the icon is not a number. An empty
     /// automatic response that is on becomes [`DEFAULT_AUTOMATIC_RESPONSE`].
-    pub fn info(&self) -> Option<ClientUserInfo> {
+    pub(crate) fn info(&self) -> Option<ClientUserInfo> {
         Some(ClientUserInfo {
             name: self.name.as_str().into(),
             icon: self.icon.as_str().trim().parse().ok()?,

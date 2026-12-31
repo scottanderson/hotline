@@ -19,13 +19,13 @@ use crate::fork_store::ForkStoreKind;
 use crate::news::FileThreadedNewsProvider;
 
 /// The seeded account with full access.
-pub const ADMIN_LOGIN: &str = "admin";
+pub(crate) const ADMIN_LOGIN: &str = "admin";
 
 /// The seeded account with default access.
-pub const GUEST_LOGIN: &str = "guest";
+pub(crate) const GUEST_LOGIN: &str = "guest";
 
 /// 16 random hex digits from the OS random source.
-pub fn random_password() -> std::io::Result<String> {
+pub(crate) fn random_password() -> std::io::Result<String> {
     getrandom::u64()
         .map(|bits| format!("{bits:016x}"))
         .map_err(std::io::Error::other)
@@ -42,7 +42,7 @@ const NEWS_FILE: &str = "news.json";
 
 /// What a delete does with the folder of an account.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AccountDeletion {
+pub(crate) enum AccountDeletion {
     /// Move the folder into this trash folder.
     Trash(PathBuf),
     /// Remove the folder with all that it holds.
@@ -55,7 +55,7 @@ pub enum AccountDeletion {
 /// An account's own stores are in its `<login>` folder too: `files/` and
 /// `news.json`. Each store that exists replaces the shared one for that
 /// account.
-pub struct FileAccountProvider {
+pub(crate) struct FileAccountProvider {
     dir: PathBuf,
     cache: RwLock<HashMap<Box<str>, Account>>,
     fork_store: ForkStoreKind,
@@ -70,7 +70,7 @@ type Stores<T> = std::sync::RwLock<HashMap<Box<str>, Arc<T>>>;
 impl FileAccountProvider {
     /// Loads every account under `dir`. A new `dir` is private to this
     /// user on Unix. A delete moves the folder into `trash/`.
-    pub async fn open(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
+    pub(crate) async fn open(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
         let dir = dir.into();
         create_private_dir(&dir).await?;
 
@@ -109,19 +109,19 @@ impl FileAccountProvider {
     }
 
     /// Keep the Mac metadata of each account's own files in `fork_store`.
-    pub const fn with_fork_store(mut self, fork_store: ForkStoreKind) -> Self {
+    pub(crate) const fn with_fork_store(mut self, fork_store: ForkStoreKind) -> Self {
         self.fork_store = fork_store;
         self
     }
 
     /// Delete the folder of an account as `deletion` says.
-    pub fn with_deletion(mut self, deletion: AccountDeletion) -> Self {
+    pub(crate) fn with_deletion(mut self, deletion: AccountDeletion) -> Self {
         self.deletion = deletion;
         self
     }
 
     /// Whether the directory holds no accounts.
-    pub async fn is_empty(&self) -> bool {
+    pub(crate) async fn is_empty(&self) -> bool {
         self.cache.read().await.is_empty()
     }
 

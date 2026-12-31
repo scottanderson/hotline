@@ -13,7 +13,7 @@ use crate::fork_store::ForkStoreKind;
 /// A minimal Hotline server.
 #[derive(Parser, Debug)]
 #[command(name = "hls", version, about)]
-pub struct Args {
+pub(crate) struct Args {
     /// Port to listen on. File transfers use the next port.
     #[arg(long, default_value_t = 5500)]
     pub port: u16,
@@ -155,13 +155,13 @@ const MAX_AGREEMENT: usize = u16::MAX as usize;
 
 impl Args {
     /// The agreement text with CR line endings, cut to 64K in `encoding`.
-    pub fn agreement(&self) -> Box<str> {
+    pub(crate) fn agreement(&self) -> Box<str> {
         let text = text_encoding::to_wire_lines(&self.agreement);
         self.encoding.cut(&text, MAX_AGREEMENT).into()
     }
 
     /// The log level that `-v` and `-q` set, with INFO as the default.
-    pub fn log_level(&self) -> LevelFilter {
+    pub(crate) fn log_level(&self) -> LevelFilter {
         match i16::from(self.verbose).saturating_sub(self.quiet.into()) {
             ..=-3 => LevelFilter::OFF,
             -2 => LevelFilter::ERROR,

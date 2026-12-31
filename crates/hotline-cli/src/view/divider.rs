@@ -11,7 +11,7 @@ const MIN_BODY: u16 = 20;
 
 /// A border between two panes that the user can drag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Divider {
+pub(crate) enum Divider {
     /// The left border of the right column.
     Side,
     /// The right border of the Threaded News folder tree.
@@ -22,7 +22,7 @@ pub enum Divider {
 
 /// The pane sizes that the user sets with a drag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Splits {
+pub(crate) struct Splits {
     /// The columns of the right column, which holds the user list.
     pub side: u16,
     /// The columns of the folder tree, or `None` for 30% of the body.
@@ -48,14 +48,14 @@ fn bound(n: u16, min: u16, max: u16) -> u16 {
 
 impl View {
     /// The right column, or `None` while it hides.
-    pub fn side(&self) -> Option<Side> {
+    pub(crate) fn side(&self) -> Option<Side> {
         self.shows_users().then_some(Side {
             width: self.splits.side,
         })
     }
 
     /// `true` if the tab shows the Threaded News panes.
-    pub fn shows_news_panes(&self) -> bool {
+    pub(crate) fn shows_news_panes(&self) -> bool {
         self.tab == Tab::Threaded && self.may(self.tab.enabled_by())
     }
 

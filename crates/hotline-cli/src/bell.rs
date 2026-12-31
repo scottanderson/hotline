@@ -31,13 +31,13 @@ bitflags::bitflags! {
 
 impl Bell {
     /// The events that ring the bell by default.
-    pub const DEFAULT: Self = Self::ROOM
+    pub(crate) const DEFAULT: Self = Self::ROOM
         .union(Self::MESSAGE)
         .union(Self::INVITE)
         .union(Self::TRANSFER);
 
     /// The event of a request with `opcode`.
-    pub const fn for_request(opcode: Opcode) -> Self {
+    pub(crate) const fn for_request(opcode: Opcode) -> Self {
         match opcode {
             Opcode::ServerMsg | Opcode::UserBroadcast => Self::MESSAGE,
             Opcode::InviteToChat => Self::INVITE,
@@ -47,7 +47,7 @@ impl Bell {
 
     /// The event of a chat line or a news post in `tab`. The event is empty
     /// when `tab` is the `shown` tab and the terminal has the focus.
-    pub fn for_tab(tab: Tab, shown: Tab, focused: bool) -> Self {
+    pub(crate) fn for_tab(tab: Tab, shown: Tab, focused: bool) -> Self {
         if focused && tab == shown {
             return Self::empty();
         }
@@ -60,7 +60,7 @@ impl Bell {
     }
 
     /// Ring the bell if one of `events` is in `self`.
-    pub fn ring(self, events: Self) -> io::Result<()> {
+    pub(crate) fn ring(self, events: Self) -> io::Result<()> {
         if self.intersects(events) {
             let mut out = io::stdout();
             out.write_all(b"\x07")?;

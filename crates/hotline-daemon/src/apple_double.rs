@@ -32,7 +32,7 @@ use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::bplist;
 
 /// The start of a sidecar's name.
-pub const PREFIX: &str = "._";
+pub(crate) const PREFIX: &str = "._";
 
 /// The extended attribute that holds the comment.
 const COMMENT_NAME: &str = "com.apple.metadata:kMDItemFinderComment";
@@ -321,7 +321,7 @@ impl Info {
 
 /// What a read of a sidecar finds.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct Sidecar {
+pub(crate) struct Sidecar {
     finder_info: [u8; FINDER_INFO_LEN as usize],
     /// The comment.
     pub comment: Option<String>,
@@ -330,12 +330,12 @@ pub struct Sidecar {
 
 impl Sidecar {
     /// The type, creator, and flags in the Finder info.
-    pub fn finder_info(&self) -> FinderInfo {
+    pub(crate) fn finder_info(&self) -> FinderInfo {
         finder_info_of(&self.finder_info)
     }
 
     /// The byte length of the resource fork.
-    pub const fn resource_fork_len(&self) -> u64 {
+    pub(crate) const fn resource_fork_len(&self) -> u64 {
         self.resource_fork.len
     }
 }
@@ -362,25 +362,25 @@ fn finder_info_of(bytes: &[u8; FINDER_INFO_LEN as usize]) -> FinderInfo {
 /// The lock on the sidecars, and the sidecars that have an open
 /// [`ResourceForkWriter`].
 #[derive(Debug, Default)]
-pub struct Sidecars {
+pub(crate) struct Sidecars {
     changing: Mutex<()>,
     open: Mutex<HashSet<PathBuf>>,
 }
 
 impl Sidecars {
     /// Hold the lock while a sidecar changes or moves.
-    pub fn lock(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, ()> {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `true` if the sidecar at `path` has an open fork writer.
-    pub fn contains(&self, path: &Path) -> bool {
+    pub(crate) fn contains(&self, path: &Path) -> bool {
         self.paths().contains(path)
     }
 
     /// Mark the sidecar at `path` as open until the claim drops. `None` if
     /// it is open already.
-    pub fn claim(self: &Arc<Self>, path: &Path) -> Option<ForkClaim> {
+    pub(crate) fn claim(self: &Arc<Self>, path: &Path) -> Option<ForkClaim> {
         self.paths().insert(path.to_path_buf()).then(|| ForkClaim {
             sidecars: Arc::clone(self),
             path: path.to_path_buf(),
@@ -394,7 +394,7 @@ impl Sidecars {
 
 /// A sidecar's mark in [`Sidecars`]. Drop removes it.
 #[derive(Debug)]
-pub struct ForkClaim {
+pub(crate) struct ForkClaim {
     sidecars: Arc<Sidecars>,
     path: PathBuf,
 }
@@ -406,7 +406,7 @@ impl Drop for ForkClaim {
 }
 
 /// The sidecar path of the item at `item`.
-pub fn path_of(item: &Path) -> PathBuf {
+pub(crate) fn path_of(item: &Path) -> PathBuf {
     let mut name = OsString::from(PREFIX);
     name.push(item.file_name().unwrap_or_default());
     item.with_file_name(name)
@@ -414,7 +414,7 @@ pub fn path_of(item: &Path) -> PathBuf {
 
 /// Read the sidecar of `item`. Empty if there is none, or if it fails a
 /// check.
-pub fn read(item: &Path) -> io::Result<Sidecar> {
+pub(crate) fn read(item: &Path) -> io::Result<Sidecar> {
     let Some(file) = open_sidecar(item, Access::Read)? else {
         return Ok(Sidecar::default());
     };
@@ -445,7 +445,7 @@ pub fn read(item: &Path) -> io::Result<Sidecar> {
 
 /// Set the type, creator, and flags in the Finder info of `item`, and keep
 /// the rest of its Finder info. A Finder info of all zero removes it.
-pub fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
+pub(crate) fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
     let mut bytes = read(item)?.finder_info;
     let fields = ArrayWriter::<10>::new()
         .bytes(&info.file_type)
@@ -469,7 +469,7 @@ pub fn set_finder_info(item: &Path, info: FinderInfo) -> io::Result<()> {
 }
 
 /// Set the comment of `item`. An empty comment removes it.
-pub fn set_comment(item: &Path, comment: &str) -> io::Result<()> {
+pub(crate) fn set_comment(item: &Path, comment: &str) -> io::Result<()> {
     if comment.is_empty() {
         return ignore_no_attr(remove_attr(item, AttrName::Other(COMMENT_NAME)));
     }
@@ -478,7 +478,7 @@ pub fn set_comment(item: &Path, comment: &str) -> io::Result<()> {
 
 /// Open the resource fork of `item` for reading from `at` onward. Empty if
 /// there is no fork.
-pub fn open_resource_read(item: &Path, at: u64) -> io::Result<BoxedReader> {
+pub(crate) fn open_resource_read(item: &Path, at: u64) -> io::Result<BoxedReader> {
     let Span { offset, len } = read(item)?.resource_fork;
     if at >= len {
         return Ok(Box::new(tokio::io::empty()));
@@ -494,7 +494,7 @@ pub fn open_resource_read(item: &Path, at: u64) -> io::Result<BoxedReader> {
 /// longer than `at` is cut to `at`. `PermissionDenied` if another entry
 /// starts after the fork. Call with the [`Sidecars`] lock held. The writer
 /// keeps `claim` until it drops.
-pub fn open_resource_write(
+pub(crate) fn open_resource_write(
     item: &Path,
     at: u64,
     claim: ForkClaim,
@@ -554,7 +554,7 @@ fn fork_is_last(item: &Path) -> io::Result<bool> {
 /// Writes a resource fork from [`open_resource_write`]. Shutdown writes a
 /// longer length into the fork's entry, with the [`Sidecars`] lock held,
 /// and then [`touch`]es the item.
-pub struct ResourceForkWriter {
+pub(crate) struct ResourceForkWriter {
     file: Option<tokio::fs::File>,
     /// The end of the bytes written, from the start of the fork.
     end: u64,
@@ -629,7 +629,7 @@ impl AsyncWrite for ResourceForkWriter {
 }
 
 /// Remove the sidecar at `path`, if there is one.
-pub fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
@@ -637,7 +637,7 @@ pub fn remove(path: &Path) -> io::Result<()> {
 }
 
 /// Move the sidecar at `from` to `to`, replacing any sidecar at `to`.
-pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     match std::fs::rename(from, to) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => remove(to),
         result => result,

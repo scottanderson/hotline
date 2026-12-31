@@ -6,7 +6,7 @@ use crate::connect::{parse_address, short_address};
 
 /// A server to connect to, and the login on it: three text rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConnectForm {
+pub(crate) struct ConnectForm {
     /// `host` or `host:port`.
     pub address: TextBox,
     pub login: TextBox,
@@ -22,10 +22,10 @@ pub struct ConnectForm {
 
 impl ConnectForm {
     /// The number of rows.
-    pub const ROWS: usize = 3;
+    pub(crate) const ROWS: usize = 3;
 
     /// A form filled with `address`, `login`, and `password`.
-    pub fn new(address: &str, login: &str, password: &str) -> Self {
+    pub(crate) fn new(address: &str, login: &str, password: &str) -> Self {
         Self {
             address: address.into(),
             login: login.into(),
@@ -37,18 +37,18 @@ impl ConnectForm {
     }
 
     /// Select the next row, or the first row after the last.
-    pub const fn next_row(&mut self) {
+    pub(crate) const fn next_row(&mut self) {
         self.row = self.row.saturating_add(1) % Self::ROWS;
     }
 
     /// Select the previous row, or the last row before the first.
-    pub fn previous_row(&mut self) {
+    pub(crate) fn previous_row(&mut self) {
         self.row = self.row.checked_sub(1).unwrap_or(Self::ROWS - 1);
     }
 
     /// A form that edits `bookmark`. The name is empty when the bookmark
     /// has no name, or the default name.
-    pub fn edit(bookmark: &Bookmark) -> Self {
+    pub(crate) fn edit(bookmark: &Bookmark) -> Self {
         let default = Bookmark::default_name(&bookmark.login, &bookmark.address);
         let name = bookmark.name.as_deref().filter(|name| *name != default);
         Self {
@@ -59,7 +59,7 @@ impl ConnectForm {
     }
 
     /// The text of the selected row.
-    pub const fn text_mut(&mut self) -> &mut TextBox {
+    pub(crate) const fn text_mut(&mut self) -> &mut TextBox {
         match self.row {
             0 => &mut self.address,
             1 => &mut self.login,
@@ -68,13 +68,13 @@ impl ConnectForm {
     }
 
     /// The password as the form shows it: a star for each character.
-    pub fn password_text(&self) -> String {
+    pub(crate) fn password_text(&self) -> String {
         "*".repeat(self.password.as_str().graphemes(true).count())
     }
 
     /// The host and the port of the address, as [`parse_address`] gives
     /// them.
-    pub fn server(&self) -> Option<(String, u16)> {
+    pub(crate) fn server(&self) -> Option<(String, u16)> {
         parse_address(self.address.as_str())
     }
 
@@ -87,7 +87,7 @@ impl ConnectForm {
 
     /// The name of the bookmark when [`ConnectForm::name`] is empty:
     /// `[login@]host[:port]`, without an empty login.
-    pub fn default_name(&self) -> Option<Box<str>> {
+    pub(crate) fn default_name(&self) -> Option<Box<str>> {
         let address = self.bookmark_address()?;
         Some(Bookmark::default_name(self.login.as_str(), &address).into())
     }
@@ -95,7 +95,7 @@ impl ConnectForm {
     /// The form as a bookmark. An empty name, or the default name, gives
     /// the bookmark no name of its own. `None` when [`ConnectForm::server`]
     /// refuses the address.
-    pub fn bookmark(&self) -> Option<Bookmark> {
+    pub(crate) fn bookmark(&self) -> Option<Bookmark> {
         let default = self.default_name()?;
         let named = !self.name.is_empty() && self.name != default;
         Some(Bookmark {

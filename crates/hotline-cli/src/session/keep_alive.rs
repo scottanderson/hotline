@@ -7,7 +7,7 @@ use hotline_client::HotlineClient;
 use super::{ClientSession, Pending};
 
 /// The time without traffic before [`ClientSession::keep_alive`] runs.
-pub const KEEP_ALIVE: Duration = Duration::from_secs(180);
+pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(180);
 
 /// The lowest server version that takes [`myTran_KeepConnectionAlive`] (500).
 ///
@@ -20,7 +20,7 @@ impl ClientSession {
     ///
     /// [`myTran_KeepConnectionAlive`]: hotline_proto::Opcode::KeepConnectionAlive
     /// [`myTran_GetUserNameList`]: hotline_proto::Opcode::GetUserNameList
-    pub fn keep_alive(&self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn keep_alive(&self, client: &HotlineClient) -> Pending<()> {
         let client = client.clone();
         if self.server_at_least(KEEP_ALIVE_VERSION) {
             return Pending::report(

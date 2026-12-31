@@ -11,11 +11,11 @@ use hotline_tracker::{ServerBeacon, UDP_PORT, with_default_port};
 use tokio::net::UdpSocket;
 
 /// How often to re-register.
-pub const BEACON_INTERVAL: Duration = Duration::from_secs(300);
+pub(crate) const BEACON_INTERVAL: Duration = Duration::from_secs(300);
 
 /// One tracker to register with, and the shared secret it expects.
 #[derive(Debug, Clone)]
-pub struct TrackerTarget {
+pub(crate) struct TrackerTarget {
     /// `host` or `host:port`; the port defaults to [`UDP_PORT`].
     pub address: Box<str>,
     /// Tracker password, empty when the tracker takes unauthenticated
@@ -25,7 +25,7 @@ pub struct TrackerTarget {
 
 impl TrackerTarget {
     /// Parse a `[password@]host[:port]` argument.
-    pub fn parse(value: &str) -> Self {
+    pub(crate) fn parse(value: &str) -> Self {
         let (password, address) = value.rsplit_once('@').unwrap_or(("", value));
         let address = with_default_port(address, UDP_PORT);
         Self {
@@ -36,7 +36,7 @@ impl TrackerTarget {
 }
 
 /// Fail if `name` is empty.
-pub fn check(name: &str) -> anyhow::Result<()> {
+pub(crate) fn check(name: &str) -> anyhow::Result<()> {
     if name.is_empty() {
         bail!("a tracker registration needs a non-empty --name");
     }
@@ -64,7 +64,7 @@ fn beacon(
 
 /// Beacon `state`'s user count to every target, forever, resolving each
 /// address again every cycle.
-pub async fn run_beacon(
+pub(crate) async fn run_beacon(
     state: Arc<SharedState>,
     targets: Vec<TrackerTarget>,
     port: u16,
@@ -97,7 +97,7 @@ pub async fn run_beacon(
 
 /// Read the tracker ID saved at `path`, saving a new random one if it is
 /// missing or `0`.
-pub async fn load_pass_id(path: &Path) -> anyhow::Result<u32> {
+pub(crate) async fn load_pass_id(path: &Path) -> anyhow::Result<u32> {
     let saved = match tokio::fs::read_to_string(path).await {
         Ok(text) => text
             .trim()

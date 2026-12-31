@@ -11,7 +11,7 @@ use hotline_server::{BannerKind, BannerProvider, BoxedReader};
 /// download returns.
 ///
 /// [`myTran_DownloadBanner`]: hotline_proto::Opcode::DownloadBanner
-pub struct FileBannerProvider {
+pub(crate) struct FileBannerProvider {
     path: PathBuf,
     format: [u8; 4],
 }
@@ -21,7 +21,7 @@ impl FileBannerProvider {
     /// (`.jpg`/`.jpeg` -> `JPEG`, `.gif` -> `GIFf`, `.pct`/`.pict` ->
     /// `PICT`, `.bmp`/`.dib` -> `BMP `). Fails if `path` doesn't exist or
     /// its extension isn't one of those.
-    pub async fn open(path: impl Into<PathBuf>) -> io::Result<Self> {
+    pub(crate) async fn open(path: impl Into<PathBuf>) -> io::Result<Self> {
         let path = path.into();
         tokio::fs::metadata(&path).await?;
         let format = format_from_extension(&path).ok_or_else(|| {

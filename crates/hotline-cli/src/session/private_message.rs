@@ -10,7 +10,7 @@ const MAX_MESSAGES: usize = 100;
 
 /// A private message that waits to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrivateMessage {
+pub(crate) struct PrivateMessage {
     pub user_id: u16,
     /// The name of the user who sent it.
     pub from: Box<str>,

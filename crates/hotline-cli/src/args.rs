@@ -11,7 +11,7 @@ use crate::connect::{DEFAULT_PORT, Target};
 /// name in the settings file.
 #[derive(Parser, Debug)]
 #[command(name = "hlc", version, about)]
-pub struct Args {
+pub(crate) struct Args {
     /// Server host. Without it, `hlc` connects to the bookmark that the
     /// settings file names in `auto_connect`, if any.
     #[arg(long)]
@@ -63,7 +63,7 @@ pub struct Args {
 impl Args {
     /// The events that ring the bell, given the events of the settings file.
     /// `--bell` with no events in the file gives [`Bell::DEFAULT`].
-    pub const fn bell(&self, file: Bell) -> Bell {
+    pub(crate) const fn bell(&self, file: Bell) -> Bell {
         match (self.bell, self.no_bell) {
             (_, true) => Bell::empty(),
             (true, false) if file.is_empty() => Bell::DEFAULT,
@@ -73,7 +73,7 @@ impl Args {
 
     /// The server to connect to at the start: `--host`, or else the
     /// bookmark that `config` names in `auto_connect`.
-    pub fn target(&self, config: &Config) -> Option<Target> {
+    pub(crate) fn target(&self, config: &Config) -> Option<Target> {
         match &self.host {
             Some(host) => Some(Target {
                 name: None,

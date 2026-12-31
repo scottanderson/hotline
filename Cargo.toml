@@ -20,6 +20,7 @@ keywords = ["hotline", "trtp", "chat", "bbs", "protocol"]
 
 [workspace.lints.rust]
 missing_docs = "warn"
+unreachable_pub = "warn"
 unsafe_code = "warn"
 
 [workspace.lints.clippy]

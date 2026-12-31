@@ -10,7 +10,7 @@ const TRAILER_LEN: usize = 32;
 
 /// `s` as a property list. An ASCII string is one byte for each
 /// character, and another string is UTF-16BE.
-pub fn encode_string(s: &str) -> Vec<u8> {
+pub(crate) fn encode_string(s: &str) -> Vec<u8> {
     let mut list = Vec::new();
     let list = list.bytes(MAGIC);
     let list = if s.is_ascii() {
@@ -51,7 +51,7 @@ fn write_marker(list: &mut Vec<u8>, kind: u8, count: usize) -> &mut Vec<u8> {
 
 /// The string at the top of the property list `list`. `None` if `list` is
 /// not a property list, or if its top object is not a string.
-pub fn decode_string(list: &[u8]) -> Option<String> {
+pub(crate) fn decode_string(list: &[u8]) -> Option<String> {
     if !list.starts_with(MAGIC) {
         return None;
     }

@@ -21,28 +21,28 @@ use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
-pub use account_form::{AccountForm, privileges};
-pub use action::Action;
-pub use command::{Command, Palette};
-pub use connect_form::ConnectForm;
-pub use divider::{Divider, Splits};
-pub use hint::Hint;
+pub(crate) use account_form::{AccountForm, privileges};
+pub(crate) use action::Action;
+pub(crate) use command::{Command, Palette};
+pub(crate) use connect_form::ConnectForm;
+pub(crate) use divider::{Divider, Splits};
+pub(crate) use hint::Hint;
 use hotline_client::Ban;
 use hotline_proto::consts::Access;
 use hotline_proto::types::{FileNameWithInfo, UserNameWithInfo};
 use hotline_tracker::ServerList;
-pub use keymap::{Intent, KeyChord, Keymap, Pane, Scope};
-pub use modal::{BookmarkRow, MenuItem, Modal};
-pub use options_form::{OPTIONS, OptionsForm, QUEUE_TRANSFERS};
+pub(crate) use keymap::{Intent, KeyChord, Keymap, Pane, Scope};
+pub(crate) use modal::{BookmarkRow, MenuItem, Modal};
+pub(crate) use options_form::{OPTIONS, OptionsForm, QUEUE_TRANSFERS};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::Rect;
 use ratatui::widgets::{ListState, TableState};
-pub use scroll::Scroll;
-pub use servers_box::ServersBox;
-pub use tab::Tab;
-pub use text_box::TextBox;
+pub(crate) use scroll::Scroll;
+pub(crate) use servers_box::ServersBox;
+pub(crate) use tab::Tab;
+pub(crate) use text_box::TextBox;
 
 use crate::connect::short_address;
 use crate::file_edit::FileEdit;
@@ -71,13 +71,13 @@ fn is_modified_char(key: KeyEvent) -> bool {
 }
 
 /// `true` if `enabled_by` is empty, or `access` has one of its privileges.
-pub const fn allows(access: Access, enabled_by: Access) -> bool {
+pub(crate) const fn allows(access: Access, enabled_by: Access) -> bool {
     enabled_by.is_empty() || access.intersects(enabled_by)
 }
 
 /// The pane that takes keys when no modal is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Focus {
+pub(crate) enum Focus {
     Input,
     Users,
     /// The file list on the Files tab.
@@ -145,7 +145,7 @@ enum Clicked {
     Account(usize),
 }
 
-pub struct View {
+pub(crate) struct View {
     pub tab: Tab,
     pub focus: Focus,
     pub modal: Option<Modal>,
@@ -245,13 +245,13 @@ impl Default for View {
 
 impl View {
     /// The selected user's ID, if that user is still connected.
-    pub fn selected_user(&self, users: &[UserNameWithInfo]) -> Option<u16> {
+    pub(crate) fn selected_user(&self, users: &[UserNameWithInfo]) -> Option<u16> {
         self.selected_user
             .filter(|&id| users.iter().any(|u| u.user_id == id))
     }
 
     /// The input line for the current tab, `None` on a tab with no input line.
-    pub fn input(&self) -> Option<&TextBox> {
+    pub(crate) fn input(&self) -> Option<&TextBox> {
         static EMPTY: TextBox = TextBox::new();
         match self.tab {
             Tab::Chat => Some(&self.chat_input),
@@ -271,7 +271,7 @@ impl View {
     }
 
     /// Replace the tab list. A room tab that is gone goes back to chat.
-    pub fn set_tabs(&mut self, tabs: Vec<(Tab, String)>) {
+    pub(crate) fn set_tabs(&mut self, tabs: Vec<(Tab, String)>) {
         self.room_inputs
             .retain(|&id, _| tabs.iter().any(|&(tab, _)| tab == Tab::Room(id)));
         self.updated
@@ -293,14 +293,14 @@ impl View {
     }
 
     /// The tabs of the tab bar.
-    pub fn bar_tabs(&self) -> &[(Tab, String)] {
+    pub(crate) fn bar_tabs(&self) -> &[(Tab, String)] {
         self.tabs.get(..self.first_sub()).unwrap_or_default()
     }
 
     /// The row under the shown tab of the tab bar: Public and each room
     /// under Chat, or the message board and the threaded news under News.
     /// It is empty when the bar tab has nothing under it.
-    pub fn sub_row(&self) -> Vec<(Tab, String)> {
+    pub(crate) fn sub_row(&self) -> Vec<(Tab, String)> {
         let top = self.tab.top();
         let subs = self.tabs.get(self.first_sub()..).unwrap_or_default();
         let mut subs = subs.iter().filter(|&&(tab, _)| tab.top() == top).peekable();
@@ -313,7 +313,7 @@ impl View {
     }
 
     /// Whether the row under the tab bar shows.
-    pub fn has_sub_row(&self) -> bool {
+    pub(crate) fn has_sub_row(&self) -> bool {
         !self.sub_row().is_empty()
     }
 
@@ -332,7 +332,7 @@ impl View {
 
     /// Mark each tab whose revision changed while it was hidden. Clear the
     /// mark of the shown tab.
-    pub fn note_revisions(&mut self, revisions: impl IntoIterator<Item = (Tab, u64)>) {
+    pub(crate) fn note_revisions(&mut self, revisions: impl IntoIterator<Item = (Tab, u64)>) {
         for (tab, revision) in revisions {
             let seen = self.seen.entry(tab).or_insert(revision);
             if tab == self.tab {
@@ -346,17 +346,17 @@ impl View {
 
     /// `true` if `enabled_by` is empty, or the user has one of its
     /// privileges.
-    pub const fn may(&self, enabled_by: Access) -> bool {
+    pub(crate) const fn may(&self, enabled_by: Access) -> bool {
         allows(self.access, enabled_by)
     }
 
     /// Show the room tab `chat_id`.
-    pub fn show_room(&mut self, chat_id: u32) {
+    pub(crate) fn show_room(&mut self, chat_id: u32) {
         let _ = self.set_tab(Tab::Room(chat_id));
     }
 
     /// The keys of the modal or the focused pane.
-    pub fn hints(&self, files: &[FileNameWithInfo]) -> Vec<Hint<'_>> {
+    pub(crate) fn hints(&self, files: &[FileNameWithInfo]) -> Vec<Hint<'_>> {
         self.keymap_hints(files)
     }
 
@@ -389,7 +389,7 @@ impl View {
 
     /// The scopes of the keys, in the order that the dispatch reads them:
     /// the global keys first, then from the most specific.
-    pub fn scopes(&self) -> Vec<Scope> {
+    pub(crate) fn scopes(&self) -> Vec<Scope> {
         match &self.modal {
             Some(modal) => modal_scopes(modal),
             None => [Scope::Global]
@@ -525,7 +525,7 @@ impl View {
             })
     }
 
-    pub fn handle_key(
+    pub(crate) fn handle_key(
         &mut self,
         key: KeyEvent,
         users: &[UserNameWithInfo],
@@ -1448,7 +1448,7 @@ impl View {
         Action::None
     }
 
-    pub fn handle_mouse(
+    pub(crate) fn handle_mouse(
         &mut self,
         mouse: MouseEvent,
         areas: &Areas,
@@ -1714,13 +1714,13 @@ impl View {
     }
 
     /// Show the public chat, as a new connection does.
-    pub fn show_chat(&mut self) {
+    pub(crate) fn show_chat(&mut self) {
         let _ = self.set_tab(Tab::Chat);
     }
 
     /// Show `message` in a box that takes no key for [`MESSAGE_KEY_DELAY`]
     /// from `now`.
-    pub fn show_message(&mut self, message: PrivateMessage, now: Instant) {
+    pub(crate) fn show_message(&mut self, message: PrivateMessage, now: Instant) {
         self.modal = Some(Modal::PrivateMessage {
             message,
             shown: now,
@@ -1731,7 +1731,7 @@ impl View {
     /// Show `list`, the list of the tracker `name` at `index`, in a servers
     /// box when the trackers box waits for it. `false` if the box does not
     /// wait for it.
-    pub fn show_servers(
+    pub(crate) fn show_servers(
         &mut self,
         index: usize,
         name: Box<str>,
@@ -1857,7 +1857,7 @@ impl View {
     }
 
     /// `true` on a chat tab: Chat or a room.
-    pub const fn shows_users(&self) -> bool {
+    pub(crate) const fn shows_users(&self) -> bool {
         matches!(self.tab, Tab::Chat | Tab::Room(_))
     }
 
@@ -1930,7 +1930,7 @@ fn download_file(file: &FileNameWithInfo) -> Action {
     }
 }
 
-pub fn contains(rect: Rect, x: u16, y: u16) -> bool {
+pub(crate) fn contains(rect: Rect, x: u16, y: u16) -> bool {
     (rect.left()..rect.right()).contains(&x) && (rect.top()..rect.bottom()).contains(&y)
 }
 

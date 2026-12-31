@@ -4,7 +4,7 @@ use hotline_proto::consts::Access;
 
 /// A file operation that takes one line of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FileEdit {
+pub(crate) enum FileEdit {
     /// Create a folder with the typed name.
     NewFolder,
     /// Give the file the typed name.
@@ -19,7 +19,7 @@ pub enum FileEdit {
 
 impl FileEdit {
     /// The title of the box that asks for the text, for the file `name`.
-    pub fn title(self, name: &str) -> String {
+    pub(crate) fn title(self, name: &str) -> String {
         match self {
             Self::NewFolder => "new folder".to_string(),
             Self::Rename => format!("rename {name} to"),
@@ -31,7 +31,7 @@ impl FileEdit {
 
     /// The privilege that turns on the operation on a file, or on a folder
     /// if `folder`.
-    pub const fn enabled_by(self, folder: bool) -> Access {
+    pub(crate) const fn enabled_by(self, folder: bool) -> Access {
         match (self, folder) {
             (Self::NewFolder, _) => Access::CREATE_FOLDER,
             (Self::Rename, false) => Access::RENAME_FILE,
@@ -45,7 +45,7 @@ impl FileEdit {
     }
 
     /// The verb for an error line.
-    pub const fn verb(self) -> &'static str {
+    pub(crate) const fn verb(self) -> &'static str {
         match self {
             Self::NewFolder => "create",
             Self::Rename => "rename",

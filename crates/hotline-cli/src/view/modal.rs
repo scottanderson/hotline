@@ -11,7 +11,7 @@ use crate::transfer::Conflict;
 
 /// A box drawn over the main screen that takes every key until it closes.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Modal {
+pub(crate) enum Modal {
     /// A private message to one user, with the text of the message that
     /// it answers in `quote`.
     InstantMsg {
@@ -145,7 +145,7 @@ pub enum Modal {
 
 impl Modal {
     /// The kind of this modal, without its data.
-    pub const fn kind(&self) -> ModalKind {
+    pub(crate) const fn kind(&self) -> ModalKind {
         match self {
             Self::InstantMsg { .. } => ModalKind::InstantMsg,
             Self::PrivateMessage { .. } => ModalKind::PrivateMessage,
@@ -192,7 +192,7 @@ impl Modal {
     }
 
     /// The text box with the focus, in a modal that has one.
-    pub const fn input_mut(&mut self) -> Option<&mut TextBox> {
+    pub(crate) const fn input_mut(&mut self) -> Option<&mut TextBox> {
         match self {
             Self::Post {
                 title,
@@ -215,7 +215,7 @@ impl Modal {
 
     /// The bookmarks of `config`, with the row at `selected` selected, or
     /// the last row.
-    pub fn bookmarks(config: &Config, selected: usize) -> Self {
+    pub(crate) fn bookmarks(config: &Config, selected: usize) -> Self {
         let rows: Vec<_> = config
             .bookmarks
             .iter()
@@ -237,7 +237,7 @@ impl Modal {
 
     /// The trackers of `config`, with the tracker at `selected`, or the
     /// last one, selected.
-    pub fn trackers(config: &Config, selected: usize) -> Self {
+    pub(crate) fn trackers(config: &Config, selected: usize) -> Self {
         let rows = config.trackers.clone();
         Self::Trackers {
             selected: selected.min(rows.len().saturating_sub(1)),
@@ -247,7 +247,7 @@ impl Modal {
     }
 
     /// The modal that asks how to start a transfer with `conflict`.
-    pub fn ask(conflict: Conflict) -> Self {
+    pub(crate) fn ask(conflict: Conflict) -> Self {
         match conflict {
             Conflict::LocalFileExists { name, save_as } => Self::SaveAs {
                 name,
@@ -260,7 +260,7 @@ impl Modal {
 
 /// One row of [`Modal::Bookmarks`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BookmarkRow {
+pub(crate) struct BookmarkRow {
     pub name: Box<str>,
     pub address: Box<str>,
     pub login: Box<str>,
@@ -270,7 +270,7 @@ pub struct BookmarkRow {
 
 /// A [`Modal`] variant without its data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ModalKind {
+pub(crate) enum ModalKind {
     InstantMsg,
     PrivateMessage,
     UserMenu,
@@ -313,7 +313,7 @@ pub enum ModalKind {
 
 /// One entry in [`Modal::UserMenu`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MenuItem {
+pub(crate) enum MenuItem {
     SendMessage,
     GetInfo,
     PrivateChat,
@@ -321,7 +321,7 @@ pub enum MenuItem {
 }
 
 impl MenuItem {
-    pub const ALL: &[Self] = &[
+    pub(crate) const ALL: &[Self] = &[
         Self::SendMessage,
         Self::GetInfo,
         Self::PrivateChat,
@@ -329,7 +329,7 @@ impl MenuItem {
     ];
 
     /// The privileges, any one of which turns the item on.
-    pub const fn enabled_by(self) -> Access {
+    pub(crate) const fn enabled_by(self) -> Access {
         match self {
             Self::SendMessage => Access::SEND_MESSAGE,
             Self::GetInfo => Access::GET_CLIENT_INFO,
@@ -338,7 +338,7 @@ impl MenuItem {
         }
     }
 
-    pub const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::SendMessage => "Send message",
             Self::GetInfo => "Get info",

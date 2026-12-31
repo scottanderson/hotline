@@ -2,7 +2,7 @@
 
 /// How a transfer treats a copy that is already there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Start {
+pub(crate) enum Start {
     /// Ask first if a copy is there.
     Ask,
     /// Continue the copy that is there.
@@ -13,7 +13,7 @@ pub enum Start {
 
 /// A transfer that waits for the user to choose how to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Conflict {
+pub(crate) enum Conflict {
     /// The local file `save_as` exists, so the download of `name` needs a new name.
     LocalFileExists { name: Box<str>, save_as: Box<str> },
     /// `save_as.hpf` holds part of an earlier download of `name`.
@@ -28,7 +28,7 @@ pub enum Conflict {
 
 impl Conflict {
     /// The question to show.
-    pub fn question(&self) -> String {
+    pub(crate) fn question(&self) -> String {
         match self {
             Self::LocalFileExists { save_as, .. } => format!("{save_as} exists. Save as:"),
             Self::PartialDownload { name, .. } => format!("Part of {name} is downloaded."),
@@ -39,7 +39,7 @@ impl Conflict {
     }
 
     /// `true` if the transfer can start again over the copy that is there.
-    pub const fn can_replace(&self) -> bool {
+    pub(crate) const fn can_replace(&self) -> bool {
         matches!(
             self,
             Self::PartialDownload { .. } | Self::LocalFolderExists { .. }
@@ -49,18 +49,18 @@ impl Conflict {
 
 /// `bytes` as a transfer shows them: `0K`, the bytes under 1K, whole
 /// kilobytes, or megabytes with a tenth.
-pub fn size_text(bytes: u64) -> String {
+pub(crate) fn size_text(bytes: u64) -> String {
     size_to_text(bytes, false, false)
 }
 
 /// `bytes` with `<1K` for 1 to 1023 bytes, as the file list shows a
 /// size.
-pub fn file_size_text(bytes: u64) -> String {
+pub(crate) fn file_size_text(bytes: u64) -> String {
     size_to_text(bytes, true, false)
 }
 
 /// A rate of `bytes` a second, with a tenth of a kilobyte under 10K.
-pub fn rate_text(bytes: u64) -> String {
+pub(crate) fn rate_text(bytes: u64) -> String {
     size_to_text(bytes, false, true)
 }
 

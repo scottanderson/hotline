@@ -6,7 +6,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 /// `old` with the settings of `new`. Each setting that stays the same
 /// keeps its text, its comments, and its place. A changed value keeps the
 /// comment on its line. `None` when `old` or `new` is not TOML.
-pub fn update(old: &str, new: &str) -> Option<String> {
+pub(super) fn update(old: &str, new: &str) -> Option<String> {
     let mut old: DocumentMut = old.parse().ok()?;
     let new: DocumentMut = new.parse().ok()?;
     merge_table(old.as_table_mut(), new.as_table());

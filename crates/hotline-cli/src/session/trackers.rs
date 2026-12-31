@@ -9,7 +9,7 @@ use crate::tracker;
 impl ClientSession {
     /// Ask the tracker at `address` for its servers. A failure shows its
     /// text as an error line, and the error is that text.
-    pub fn list_tracker(
+    pub(crate) fn list_tracker(
         address: Box<str>,
         encoding: Encoding,
     ) -> Pending<Result<ServerList, Box<str>>> {

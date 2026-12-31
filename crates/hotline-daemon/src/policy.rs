@@ -13,7 +13,7 @@ use hotline_server::{
 /// into a private chat room by invite or password, sends more lines in
 /// the client info text, and keeps an account field that an edit leaves
 /// out.
-pub struct HlsPolicy;
+pub(crate) struct HlsPolicy;
 
 impl ServerPolicy for HlsPolicy {
     fn error(&self, case: Silent) -> Option<Cow<'static, str>> {

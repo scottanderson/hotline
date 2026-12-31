@@ -21,21 +21,21 @@ use crate::fork_store::{ForkStore, ForkStoreKind};
 
 /// Serves one directory on disk, the same for every login.
 #[derive(Clone)]
-pub struct DiskFileProvider {
+pub(crate) struct DiskFileProvider {
     root: Arc<RwLock<PathBuf>>,
     fork_store: Arc<dyn ForkStore>,
 }
 
 impl DiskFileProvider {
     /// Open (creating if missing) `root` to serve.
-    pub async fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
+    pub(crate) async fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         tokio::fs::create_dir_all(&root).await?;
         Ok(Self::new(root))
     }
 
     /// Serve `root`, a folder that exists.
-    pub fn new(root: impl Into<PathBuf>) -> Self {
+    pub(crate) fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: Arc::new(RwLock::new(root.into())),
             fork_store: ForkStoreKind::AppleDouble.store().into(),
@@ -43,12 +43,12 @@ impl DiskFileProvider {
     }
 
     /// Serve `root` from now on, after the folder moved there.
-    pub fn move_root(&self, root: PathBuf) {
+    pub(crate) fn move_root(&self, root: PathBuf) {
         *self.root.write().unwrap_or_else(PoisonError::into_inner) = root;
     }
 
     /// Keep each item's Mac metadata in `fork_store`.
-    pub fn with_fork_store(mut self, fork_store: Box<dyn ForkStore>) -> Self {
+    pub(crate) fn with_fork_store(mut self, fork_store: Box<dyn ForkStore>) -> Self {
         self.fork_store = fork_store.into();
         self
     }

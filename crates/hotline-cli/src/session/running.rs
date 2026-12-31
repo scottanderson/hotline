@@ -31,7 +31,7 @@ const MIN_RATE_BYTES: u64 = 1024;
 
 /// How far a transfer is.
 #[derive(Debug, Default)]
-pub struct Progress {
+pub(super) struct Progress {
     /// The downloads ahead of this one in the server's queue.
     waiting: AtomicU32,
     /// The most downloads that were ahead of this one.
@@ -204,7 +204,7 @@ impl Turn {
 }
 
 /// One transfer that runs on its own task.
-pub struct RunningTransfer {
+pub(super) struct RunningTransfer {
     id: u64,
     kind: Kind,
     name: Box<str>,
@@ -295,7 +295,7 @@ impl ClientSession {
     }
 
     /// Start the transfer `id` now, if it waits in `hlc`'s queue.
-    pub fn start_transfer(&mut self, id: u64) {
+    pub(crate) fn start_transfer(&mut self, id: u64) {
         let transfer = self.transfers.iter_mut().find(|t| t.id == id);
         if let Some(turn) = transfer.and_then(|t| t.turn.take()) {
             let _ = turn.send(());
@@ -315,7 +315,7 @@ impl ClientSession {
 
     /// Forget each transfer that ended, and start the next one. Returns
     /// each transfer that failed.
-    pub fn end_transfers(&mut self) -> Vec<TaskId> {
+    pub(crate) fn end_transfers(&mut self) -> Vec<TaskId> {
         let mut failed = Vec::new();
         self.transfers.retain(|t| {
             let ended = t.task.is_finished();
@@ -329,7 +329,7 @@ impl ClientSession {
     }
 
     /// The number of transfers that run or wait in the queue.
-    pub fn transfer_count(&self) -> usize {
+    pub(crate) fn transfer_count(&self) -> usize {
         self.transfers
             .iter()
             .filter(|t| !t.task.is_finished())
@@ -344,7 +344,7 @@ impl ClientSession {
 
     /// The row of each transfer, oldest first, with the time the user
     /// started it.
-    pub fn transfer_rows(&self) -> impl Iterator<Item = (Instant, TaskRow)> + '_ {
+    pub(crate) fn transfer_rows(&self) -> impl Iterator<Item = (Instant, TaskRow)> + '_ {
         let now = Instant::now();
         self.transfers.iter().map(move |t| {
             let progress = &t.progress;
@@ -378,7 +378,7 @@ impl ClientSession {
     /// a resume. An upload closes its transfer connection.
     ///
     /// [`myTran_KillDownload`]: hotline_proto::Opcode::KillDownload
-    pub fn cancel_transfer(&mut self, client: &HotlineClient, id: u64) -> Pending<()> {
+    pub(crate) fn cancel_transfer(&mut self, client: &HotlineClient, id: u64) -> Pending<()> {
         let Some(pos) = self.transfers.iter().position(|t| t.id == id) else {
             return Pending::ready(());
         };

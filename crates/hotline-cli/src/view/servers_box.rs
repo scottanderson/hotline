@@ -10,7 +10,7 @@ const MAX_WORDS: usize = 25;
 /// The servers of the tracker at `tracker` in the settings, or the
 /// failure of its list.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ServersBox {
+pub(crate) struct ServersBox {
     /// The index of the tracker in the settings.
     pub tracker: usize,
     pub name: Box<str>,
@@ -22,7 +22,11 @@ pub struct ServersBox {
 }
 
 impl ServersBox {
-    pub const fn new(tracker: usize, name: Box<str>, list: Result<ServerList, Box<str>>) -> Self {
+    pub(crate) const fn new(
+        tracker: usize,
+        name: Box<str>,
+        list: Result<ServerList, Box<str>>,
+    ) -> Self {
         Self {
             tracker,
             name,
@@ -35,7 +39,7 @@ impl ServersBox {
     /// The servers that match the filter, ignoring case. The name or the
     /// description of a match holds each of the first 25 words, and holds
     /// no word that starts with `-`.
-    pub fn matches(&self) -> impl Iterator<Item = &TrackedServer> {
+    pub(crate) fn matches(&self) -> impl Iterator<Item = &TrackedServer> {
         let filter = self.filter.as_str().to_lowercase();
         let words: Vec<(bool, String)> = filter
             .split(' ')
@@ -64,22 +68,22 @@ impl ServersBox {
     }
 
     /// The selected server, if any matches.
-    pub fn chosen(&self) -> Option<&TrackedServer> {
+    pub(crate) fn chosen(&self) -> Option<&TrackedServer> {
         self.matches().nth(self.selected)
     }
 
-    pub const fn select_previous(&mut self) {
+    pub(crate) const fn select_previous(&mut self) {
         self.selected = self.selected.saturating_sub(1);
     }
 
-    pub fn select_next(&mut self) {
+    pub(crate) fn select_next(&mut self) {
         let last = self.matches().count().saturating_sub(1);
         self.selected = self.selected.saturating_add(1).min(last);
     }
 
     /// Change the filter with `edit`. When `edit` returns `true`, select
     /// the first match.
-    pub fn edit(&mut self, edit: impl FnOnce(&mut TextBox) -> bool) {
+    pub(crate) fn edit(&mut self, edit: impl FnOnce(&mut TextBox) -> bool) {
         if edit(&mut self.filter) {
             self.selected = 0;
         }

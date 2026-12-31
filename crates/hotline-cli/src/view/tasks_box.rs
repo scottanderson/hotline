@@ -8,7 +8,7 @@ use crate::ui;
 
 impl View {
     /// Show `rows` in the task list. The selection stays on its task.
-    pub fn set_tasks(&mut self, rows: Vec<TaskRow>) {
+    pub(crate) fn set_tasks(&mut self, rows: Vec<TaskRow>) {
         let id = self.selected_task().map(|row| row.id);
         self.task_selected = id
             .and_then(|id| rows.iter().position(|row| row.id == id))
@@ -18,17 +18,17 @@ impl View {
     }
 
     /// The lines of all the rows of the task list.
-    pub fn task_lines(&self) -> usize {
+    pub(crate) fn task_lines(&self) -> usize {
         self.tasks.iter().map(|row| usize::from(row.height())).sum()
     }
 
     /// The selected row of the task list.
-    pub fn selected_task(&self) -> Option<&TaskRow> {
+    pub(crate) fn selected_task(&self) -> Option<&TaskRow> {
         self.tasks.get(self.task_selected)
     }
 
     /// The index of the selected row of the task list.
-    pub const fn task_selected(&self) -> usize {
+    pub(crate) const fn task_selected(&self) -> usize {
         self.task_selected
     }
 

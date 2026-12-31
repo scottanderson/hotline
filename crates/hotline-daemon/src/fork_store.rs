@@ -14,7 +14,7 @@ use crate::apple_double::{self, Sidecar, Sidecars};
 /// of a file or folder. A store that cannot keep the Finder info or the
 /// comment returns `Unsupported` when it is set. A call blocks on the
 /// disk.
-pub trait ForkStore: Send + Sync {
+pub(crate) trait ForkStore: Send + Sync {
     /// Whether the store keeps `name` for itself. A listing hides it, and
     /// a path cannot name it.
     fn is_reserved(&self, _name: &str) -> bool {
@@ -57,7 +57,7 @@ pub trait ForkStore: Send + Sync {
 
 /// The [`ForkStore`] that `--fork-store` selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum ForkStoreKind {
+pub(crate) enum ForkStoreKind {
     /// An AppleDouble file, `._name`, beside each item.
     AppleDouble,
     /// No storage. Each item has no Finder info, comment, or resource fork.
@@ -67,7 +67,7 @@ pub enum ForkStoreKind {
 
 impl ForkStoreKind {
     /// A new store of this kind.
-    pub fn store(self) -> Box<dyn ForkStore> {
+    pub(crate) fn store(self) -> Box<dyn ForkStore> {
         match self {
             Self::AppleDouble => Box::new(AppleDoubleStore::default()),
             Self::NoStore => Box::new(NoForkStore),
@@ -102,7 +102,7 @@ fn remove_item(item: &Path, is_dir: bool) -> io::Result<()> {
 
 /// Keeps each item's data in its AppleDouble sidecar (see [`apple_double`]).
 #[derive(Default)]
-pub struct AppleDoubleStore {
+pub(crate) struct AppleDoubleStore {
     sidecars: Arc<Sidecars>,
 }
 
@@ -183,7 +183,7 @@ impl ForkStore for AppleDoubleStore {
 
 /// Keeps nothing. A change to Finder info or a comment is `Unsupported`,
 /// and a written resource fork is discarded.
-pub struct NoForkStore;
+pub(crate) struct NoForkStore;
 
 impl ForkStore for NoForkStore {
     fn read(&self, _item: &Path) -> Sidecar {

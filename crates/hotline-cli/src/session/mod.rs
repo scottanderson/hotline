@@ -20,27 +20,27 @@ mod transfers;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-pub use chat_room::{ChatInvite, ChatRoom};
-pub use event_outcome::{Disconnect, EventOutcome};
+pub(crate) use chat_room::{ChatInvite, ChatRoom};
+pub(crate) use event_outcome::{Disconnect, EventOutcome};
 use hotline_client::{Ban, ClientInfoText, ClientUserInfo, HotlineClient, UserAccount};
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{EncodingHandle, to_wire_lines};
 use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserNameWithInfo};
 use hotline_proto::{Field, IncomingRequest, Opcode, Transaction};
-pub use keep_alive::KEEP_ALIVE;
-pub use mode::Mode;
-pub use private_message::PrivateMessage;
-pub use request::{Next, Pending, failure};
+pub(crate) use keep_alive::KEEP_ALIVE;
+pub(crate) use mode::Mode;
+pub(crate) use private_message::PrivateMessage;
+pub(crate) use request::{Next, Pending, failure};
 use running::RunningTransfer;
-pub use threaded_news::{
+pub(crate) use threaded_news::{
     ArticleText, NewsFolder, NewsFolderNode, NewsItem, NewsTarget, NewsThread,
 };
-pub use transfers::{TransferLine, without_lnk};
+pub(crate) use transfers::{TransferLine, without_lnk};
 
 use crate::line::{Line, LineKind, Scrollback};
 
-pub struct ClientSession {
+pub(crate) struct ClientSession {
     pub name: Box<str>,
     pub icon: u16,
     pub options: UserChangeOptions,
@@ -94,7 +94,7 @@ impl ClientSession {
     /// The chat line at the start of a connection.
     const CONNECTED: &str = "connected - type a message and press Enter, Esc to quit";
 
-    pub fn new(name: impl Into<Box<str>>, icon: u16, encoding: EncodingHandle) -> Self {
+    pub(crate) fn new(name: impl Into<Box<str>>, icon: u16, encoding: EncodingHandle) -> Self {
         Self {
             name: name.into(),
             icon,
@@ -128,7 +128,7 @@ impl ClientSession {
 
     /// Drop the state of the connection as it ends, and stop each transfer.
     /// Keep the chat lines, the private messages, and this user's settings.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.abort_transfers();
         let mut cleared = Self::new(self.name.clone(), self.icon, self.encoding.clone());
         cleared.options = self.options;
@@ -143,26 +143,26 @@ impl ClientSession {
     }
 
     /// Start a new connection with `encoding` to a server of `version`.
-    pub fn connected(&mut self, encoding: EncodingHandle, version: Option<u16>) {
+    pub(crate) fn connected(&mut self, encoding: EncodingHandle, version: Option<u16>) {
         self.encoding = encoding;
         self.server_version = version;
         self.push(Self::CONNECTED, LineKind::System);
     }
 
     /// Show `text` as a status line in the chat.
-    pub fn show_status(&mut self, text: impl Into<Box<str>>) {
+    pub(crate) fn show_status(&mut self, text: impl Into<Box<str>>) {
         self.push(text, LineKind::System);
     }
 
     /// Show the server's agreement text and wait for the user to accept it.
-    pub fn show_agreement(&mut self, text: String) {
+    pub(crate) fn show_agreement(&mut self, text: String) {
         self.mode = Mode::Agreement(text);
     }
 
     /// Accept the agreement, [`myTran_Agreed`] (121), and switch to chat.
     ///
     /// [`myTran_Agreed`]: hotline_proto::Opcode::Agreed
-    pub fn accept_agreement(&mut self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn accept_agreement(&mut self, client: &HotlineClient) -> Pending<()> {
         self.mode = Mode::Chat;
         let client = client.clone();
         let info = self.user_info();
@@ -191,12 +191,12 @@ impl ClientSession {
     }
 
     /// Show `text` as an error line in the chat.
-    pub fn show_error(&mut self, text: impl Into<Box<str>>) {
+    pub(crate) fn show_error(&mut self, text: impl Into<Box<str>>) {
         self.push(text, LineKind::Error);
     }
 
     /// The error lines shown in the chat so far.
-    pub const fn error_count(&self) -> u64 {
+    pub(crate) const fn error_count(&self) -> u64 {
         self.error_count
     }
 
@@ -207,7 +207,7 @@ impl ClientSession {
 
     /// Apply one server-initiated transaction (chat relay, user list
     /// change, permission denial, ...) to the session state.
-    pub fn apply_server_event(&mut self, tx: &Transaction<IncomingRequest>) -> EventOutcome {
+    pub(crate) fn apply_server_event(&mut self, tx: &Transaction<IncomingRequest>) -> EventOutcome {
         match tx.opcode() {
             /* 102 */ Opcode::NewMsg => self.apply_new_msg(tx),
             /* 104 */ Opcode::ServerMsg => self.apply_server_msg(tx),
@@ -275,7 +275,7 @@ impl ClientSession {
     /// text of a server message with no user shows.
     ///
     /// [`myField_ErrorText`]: hotline_proto::FieldId::ErrorText
-    pub fn show_error_text(&mut self, text: &str) {
+    pub(crate) fn show_error_text(&mut self, text: &str) {
         self.push(display_text(text), LineKind::Error);
     }
 
@@ -323,7 +323,7 @@ impl ClientSession {
 
     /// End the session with `reason`: show it in the chat, and leave the
     /// agreement. Returns `reason`.
-    pub fn disconnect(&mut self, reason: Disconnect) -> Disconnect {
+    pub(crate) fn disconnect(&mut self, reason: Disconnect) -> Disconnect {
         self.push(reason.line(), LineKind::Error);
         if matches!(self.mode, Mode::Agreement(_)) {
             self.mode = Mode::Chat;
@@ -441,7 +441,7 @@ impl ClientSession {
     /// The privileges that the client applies. Before server version 182,
     /// a private chat and a private message need no privilege, and a folder
     /// download or upload needs the privilege for a file.
-    pub fn granted(&self) -> Access {
+    pub(crate) fn granted(&self) -> Access {
         if self.server_at_least(182) {
             return self.access;
         }
@@ -460,7 +460,7 @@ impl ClientSession {
     /// [`myTran_UserBroadcast`] (355), showing an error line if it fails.
     ///
     /// [`myTran_UserBroadcast`]: hotline_proto::Opcode::UserBroadcast
-    pub fn user_broadcast(client: &HotlineClient, text: &str) -> Pending<()> {
+    pub(crate) fn user_broadcast(client: &HotlineClient, text: &str) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
         Pending::report(
@@ -472,7 +472,7 @@ impl ClientSession {
 
     /// Send `line` as chat, reporting a failed send as a local error line
     /// (a transport error may never come back as a server request).
-    pub async fn send_chat(&mut self, client: &HotlineClient, line: &str) {
+    pub(crate) async fn send_chat(&mut self, client: &HotlineClient, line: &str) {
         if let Err(e) = client.send_chat(&to_wire_lines(line)).await {
             self.push(format!("failed to send: {e}"), LineKind::Error);
         }
@@ -481,7 +481,7 @@ impl ClientSession {
     /// [`myTran_GetClientInfoText`] (303), showing an error line if it fails.
     ///
     /// [`myTran_GetClientInfoText`]: hotline_proto::Opcode::GetClientInfoText
-    pub fn get_client_info_text(
+    pub(crate) fn get_client_info_text(
         client: &HotlineClient,
         user_id: u16,
     ) -> Pending<Option<ClientInfoText>> {
@@ -493,7 +493,7 @@ impl ClientSession {
         )
     }
 
-    pub fn get_msgs(client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn get_msgs(client: &HotlineClient) -> Pending<()> {
         let client = client.clone();
         Pending::report(
             async move { client.get_msgs().await },
@@ -511,7 +511,7 @@ impl ClientSession {
     /// the current folder and this returns `true`.
     ///
     /// [`myTran_GetFileNameList`]: hotline_proto::Opcode::GetFileNameList
-    pub fn get_file_name_list(client: &HotlineClient, path: HlPath) -> Pending<bool> {
+    pub(crate) fn get_file_name_list(client: &HotlineClient, path: HlPath) -> Pending<bool> {
         let client = client.clone();
         Pending::report(
             async move {
@@ -530,20 +530,20 @@ impl ClientSession {
     }
 
     /// The path of the folder `name` in the current folder.
-    pub fn child_folder(&self, name: &str) -> HlPath {
+    pub(crate) fn child_folder(&self, name: &str) -> HlPath {
         let mut path = self.file_path.clone();
         path.components.push(name.to_string());
         path
     }
 
     /// The path of the current folder's parent, `None` at the root.
-    pub fn parent_folder(&self) -> Option<HlPath> {
+    pub(crate) fn parent_folder(&self) -> Option<HlPath> {
         let mut path = self.file_path.clone();
         path.components.pop()?;
         Some(path)
     }
 
-    pub fn old_post_news(client: &HotlineClient, text: &str) -> Pending<()> {
+    pub(crate) fn old_post_news(client: &HotlineClient, text: &str) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
         Pending::report(
@@ -554,7 +554,7 @@ impl ClientSession {
     }
 
     /// This user's name, icon, and options.
-    pub fn user_info(&self) -> ClientUserInfo {
+    pub(crate) fn user_info(&self) -> ClientUserInfo {
         ClientUserInfo {
             name: self.name.clone(),
             icon: self.icon,
@@ -567,7 +567,11 @@ impl ClientSession {
     /// [`myTran_SetClientUserInfo`] (304).
     ///
     /// [`myTran_SetClientUserInfo`]: hotline_proto::Opcode::SetClientUserInfo
-    pub async fn set_client_user_info(&mut self, client: &HotlineClient, info: ClientUserInfo) {
+    pub(crate) async fn set_client_user_info(
+        &mut self,
+        client: &HotlineClient,
+        info: ClientUserInfo,
+    ) {
         if let Err(e) = client.set_client_user_info(&info).await {
             return self.push(format!("failed to change options: {e}"), LineKind::Error);
         }
@@ -576,7 +580,7 @@ impl ClientSession {
 
     /// Keep `info` as this user's name, icon, and options for the next
     /// login.
-    pub fn set_user_info(&mut self, info: ClientUserInfo) {
+    pub(crate) fn set_user_info(&mut self, info: ClientUserInfo) {
         self.name = info.name;
         self.icon = info.icon;
         self.options = info.options;
@@ -586,7 +590,12 @@ impl ClientSession {
     /// [`myTran_DisconnectUser`] (110), showing an error line if it fails.
     ///
     /// [`myTran_DisconnectUser`]: hotline_proto::Opcode::DisconnectUser
-    pub fn disconnect_user(&self, client: &HotlineClient, user_id: u16, ban: Ban) -> Pending<()> {
+    pub(crate) fn disconnect_user(
+        &self,
+        client: &HotlineClient,
+        user_id: u16,
+        ban: Ban,
+    ) -> Pending<()> {
         let client = client.clone();
         let name = self.user_name(user_id);
         let failed = format!("failed to disconnect {name}");
@@ -598,7 +607,7 @@ impl ClientSession {
     }
 
     /// The name of the user `user_id`, or `#<user_id>` for a user not in the list.
-    pub fn user_name(&self, user_id: u16) -> String {
+    pub(crate) fn user_name(&self, user_id: u16) -> String {
         match self.users.iter().find(|u| u.user_id == user_id) {
             Some(user) => user.name.to_string(),
             None => format!("#{user_id}"),
@@ -606,7 +615,7 @@ impl ClientSession {
     }
 
     /// Send `text` to `user_id`, with `quote` when it replies to a message.
-    pub fn send_instant_msg(
+    pub(crate) fn send_instant_msg(
         client: &HotlineClient,
         user_id: u16,
         text: &str,

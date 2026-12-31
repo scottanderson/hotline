@@ -4,7 +4,7 @@ use hotline_proto::types::UserNameWithInfo;
 use crate::line::{Line, LineKind, Scrollback};
 
 /// A private chat room this client is in.
-pub struct ChatRoom {
+pub(crate) struct ChatRoom {
     pub id: u32,
     pub subject: Box<str>,
     pub users: Vec<UserNameWithInfo>,
@@ -13,7 +13,7 @@ pub struct ChatRoom {
 
 impl ChatRoom {
     /// The room's tab label: its subject, or `Chat <id>` without one.
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match &*self.subject {
             "" => format!("Chat {}", self.id),
             subject => subject.to_string(),
@@ -38,7 +38,7 @@ impl From<JoinedChat> for ChatRoom {
 
 /// An invitation to a private chat room that waits for an answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChatInvite {
+pub(crate) struct ChatInvite {
     pub chat_id: u32,
     /// The name of the user who sent it.
     pub from: Box<str>,

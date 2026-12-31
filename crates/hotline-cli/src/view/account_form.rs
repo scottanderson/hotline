@@ -5,10 +5,10 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::TextBox;
 
 /// The rows above the privilege rows: name, login, and password.
-pub const TEXT_ROWS: usize = 3;
+pub(super) const TEXT_ROWS: usize = 3;
 
 /// Each privilege and its label, in bit order.
-pub fn privileges() -> impl Iterator<Item = (String, Access)> {
+pub(crate) fn privileges() -> impl Iterator<Item = (String, Access)> {
     Access::all()
         .iter_names()
         .map(|(name, flag)| (name.to_lowercase().replace('_', " "), flag))
@@ -17,7 +17,7 @@ pub fn privileges() -> impl Iterator<Item = (String, Access)> {
 /// An account being edited: name, login, and password rows, then one row
 /// for each privilege.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AccountForm {
+pub(crate) struct AccountForm {
     /// The login before the edit, `None` for a new account.
     pub old_login: Option<Box<str>>,
     pub name: TextBox,
@@ -33,7 +33,7 @@ pub struct AccountForm {
 
 impl AccountForm {
     /// A form for a new account.
-    pub const fn blank() -> Self {
+    pub(crate) const fn blank() -> Self {
         Self {
             old_login: None,
             name: TextBox::new(),
@@ -47,7 +47,7 @@ impl AccountForm {
 
     /// The privilege that saves the form: create user for a new account,
     /// or modify user for one that exists.
-    pub const fn saved_by(&self) -> Access {
+    pub(crate) const fn saved_by(&self) -> Access {
         if self.old_login.is_none() {
             Access::CREATE_USER
         } else {
@@ -56,7 +56,7 @@ impl AccountForm {
     }
 
     /// A form that edits `account`.
-    pub fn edit(account: &UserAccount) -> Self {
+    pub(crate) fn edit(account: &UserAccount) -> Self {
         Self {
             old_login: Some(account.login.clone()),
             name: account.name.as_ref().into(),
@@ -68,12 +68,12 @@ impl AccountForm {
     }
 
     /// The number of rows.
-    pub fn rows() -> usize {
+    pub(crate) fn rows() -> usize {
         TEXT_ROWS.saturating_add(privileges().count())
     }
 
     /// The text of the selected row, `None` on a privilege row.
-    pub fn text_mut(&mut self) -> Option<&mut TextBox> {
+    pub(crate) fn text_mut(&mut self) -> Option<&mut TextBox> {
         match self.row {
             0 => Some(&mut self.name),
             1 => Some(&mut self.login),
@@ -83,14 +83,14 @@ impl AccountForm {
     }
 
     /// Turn the privilege on the selected row on or off.
-    pub fn toggle(&mut self) {
+    pub(crate) fn toggle(&mut self) {
         if let Some((_, flag)) = privileges().nth(self.row.wrapping_sub(TEXT_ROWS)) {
             self.access.toggle(flag);
         }
     }
 
     /// The password as the form shows it.
-    pub fn password_text(&self) -> String {
+    pub(crate) fn password_text(&self) -> String {
         match (&self.password, self.had_password) {
             (Some(password), _) => "*".repeat(password.as_str().graphemes(true).count()),
             (None, true) => "(unchanged)".to_string(),
@@ -99,7 +99,7 @@ impl AccountForm {
     }
 
     /// The account to save.
-    pub fn account(&self) -> UserAccount {
+    pub(crate) fn account(&self) -> UserAccount {
         let password = match (&self.password, self.had_password) {
             (Some(p), _) if !p.is_empty() => Password::New(p.as_str().into()),
             (None, true) => Password::Unchanged,

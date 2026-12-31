@@ -12,14 +12,14 @@ use tokio::sync::RwLock;
 
 /// Persists every ban as one entry in a single `<path>` JSON file, with
 /// an in-memory cache so `is_banned` never touches disk.
-pub struct FileBanProvider {
+pub(crate) struct FileBanProvider {
     path: PathBuf,
     cache: RwLock<HashMap<IpAddr, BanRecord>>,
 }
 
 impl FileBanProvider {
     /// Loads bans from `path`, or starts empty if it doesn't exist yet.
-    pub async fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
+    pub(crate) async fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
         let cache = match tokio::fs::read(&path).await {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {

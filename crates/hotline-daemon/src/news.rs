@@ -16,7 +16,7 @@ use tokio::sync::Mutex;
 ///
 /// Entries keep the wire's bare `\r` separators. The text is UTF-8, not
 /// the wire encoding.
-pub struct FileFlatNewsProvider {
+pub(crate) struct FileFlatNewsProvider {
     path: PathBuf,
     cache: RwLock<Arc<str>>,
     lock: Mutex<()>,
@@ -24,7 +24,7 @@ pub struct FileFlatNewsProvider {
 
 impl FileFlatNewsProvider {
     /// Loads `path` if it exists, or starts empty.
-    pub async fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
+    pub(crate) async fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
 
         let flat = match tokio::fs::read_to_string(&path).await {
@@ -65,7 +65,7 @@ impl FlatNewsProvider for FileFlatNewsProvider {
 }
 
 /// Threaded news as a JSON file holding the whole tree.
-pub struct FileThreadedNewsProvider {
+pub(crate) struct FileThreadedNewsProvider {
     path: PathBuf,
     cache: ArcSwap<NewsBundle>,
     lock: Mutex<()>,
@@ -73,7 +73,7 @@ pub struct FileThreadedNewsProvider {
 
 impl FileThreadedNewsProvider {
     /// Loads `path` if it exists, or starts empty.
-    pub async fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
+    pub(crate) async fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
 
         let tree = match tokio::fs::read(&path).await {
@@ -185,7 +185,7 @@ impl ThreadedNewsProvider for FileThreadedNewsProvider {
 /// The news tree in an openline `News` folder. A folder is a bundle, and
 /// an `HLNZ` file is a category with its text in `encoding`. A hidden
 /// item, another file, or an item that does not read is skipped.
-pub fn import_openline_news(dir: &Path, encoding: Encoding) -> std::io::Result<NewsBundle> {
+pub(crate) fn import_openline_news(dir: &Path, encoding: Encoding) -> std::io::Result<NewsBundle> {
     let mut tree = NewsBundle::default();
     import_folder(dir, &mut Vec::new(), &mut tree, encoding)?;
     Ok(tree)

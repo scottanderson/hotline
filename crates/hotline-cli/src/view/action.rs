@@ -8,7 +8,7 @@ use crate::transfer::{Conflict, Start};
 
 /// What the caller must do after one key press or mouse click.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     None,
     Quit,
     /// Log in again to the server of the last connection.
@@ -206,7 +206,7 @@ pub enum Action {
 
 impl Action {
     /// The transfer that `conflict` stopped, run with `start`.
-    pub fn retry(conflict: Conflict, start: Start) -> Self {
+    pub(crate) fn retry(conflict: Conflict, start: Start) -> Self {
         match conflict {
             Conflict::LocalFileExists { name, save_as }
             | Conflict::PartialDownload { name, save_as } => Self::DownloadFile {

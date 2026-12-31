@@ -13,7 +13,7 @@ use super::modal::ModalKind;
 
 /// What a key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Intent {
+pub(crate) enum Intent {
     ScrollUp,
     ScrollDown,
     PageUp,
@@ -186,7 +186,7 @@ pub enum Intent {
 
 impl Intent {
     /// Each intent, in hint order.
-    pub const ALL: &[Self] = &[
+    pub(crate) const ALL: &[Self] = &[
         Self::ScrollUp,
         Self::ScrollDown,
         Self::SelectUp,
@@ -276,7 +276,7 @@ impl Intent {
     ];
 
     /// The text of the hint.
-    pub const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::ScrollUp | Self::ScrollDown => "scroll",
             Self::PageUp | Self::PageDown => "page",
@@ -363,7 +363,7 @@ impl Intent {
 
     /// The privileges, any one of which turns the intent on. Empty for an
     /// intent that needs none.
-    pub const fn enabled_by(self) -> Access {
+    pub(crate) const fn enabled_by(self) -> Access {
         match self {
             Self::Reply => Access::POST_NEWS_ART,
             _ => Access::empty(),
@@ -372,7 +372,7 @@ impl Intent {
 
     /// The lines that a text scrolls down, or `None` for an intent that
     /// does not scroll.
-    pub const fn scroll_lines(self) -> Option<i16> {
+    pub(crate) const fn scroll_lines(self) -> Option<i16> {
         match self {
             Self::ScrollUp => Some(-1),
             Self::ScrollDown => Some(1),
@@ -385,7 +385,7 @@ impl Intent {
 
 /// Where a binding works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Scope {
+pub(crate) enum Scope {
     Modal(ModalKind),
     Pane(Pane),
     /// A checkbox row of a form.
@@ -406,7 +406,7 @@ pub enum Scope {
 
 /// The pane that takes the keys when no modal is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Pane {
+pub(crate) enum Pane {
     Users,
     /// The input line of the Chat tab.
     Chat,
@@ -424,25 +424,25 @@ pub enum Pane {
 
 /// A key and the modifiers that it needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct KeyChord {
+pub(crate) struct KeyChord {
     pub code: KeyCode,
     pub modifiers: KeyModifiers,
 }
 
 impl KeyChord {
     /// `code` with no modifier.
-    pub const fn plain(code: KeyCode) -> Self {
+    pub(crate) const fn plain(code: KeyCode) -> Self {
         Self::new(code, KeyModifiers::NONE)
     }
 
-    pub const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
+    pub(crate) const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
         Self { code, modifiers }
     }
 
     /// `true` if `key` presses this chord. A chord with no modifier takes
     /// a character only without Ctrl and Alt, and any other key with any
     /// modifier. A chord with modifiers takes only Shift in addition.
-    pub fn matches(self, key: KeyEvent) -> bool {
+    pub(crate) fn matches(self, key: KeyEvent) -> bool {
         key.code == self.code
             && if self.modifiers.is_empty() {
                 !is_modified_char(key)
@@ -475,7 +475,7 @@ impl KeyChord {
 
     /// The chord as a hint shows it, such as `Esc`, `↑`, `y`, `⇧Enter`,
     /// `^J`, or `⌥T`.
-    pub fn label(self) -> Cow<'static, str> {
+    pub(crate) fn label(self) -> Cow<'static, str> {
         let key = match self.code {
             KeyCode::Char(c)
                 if self
@@ -516,7 +516,7 @@ impl KeyChord {
 
 /// The bindings of keys to intents.
 #[derive(Debug)]
-pub struct Keymap {
+pub(crate) struct Keymap {
     bindings: Vec<(Scope, KeyChord, Intent)>,
     /// The label of each chord.
     labels: HashMap<KeyChord, Cow<'static, str>>,
@@ -993,13 +993,13 @@ impl Keymap {
     }
 
     /// The label of `chord`, or `""` for a chord that the table does not bind.
-    pub fn label(&self, chord: KeyChord) -> &str {
+    pub(crate) fn label(&self, chord: KeyChord) -> &str {
         self.labels.get(&chord).map_or("", AsRef::as_ref)
     }
 
     /// The keys of a hint for `chords`: a range of three or more keys in a
     /// row, as in `F1-F9`, or each key with `/` between, as in `Esc/Enter`.
-    pub fn hint_key(&self, chords: impl Iterator<Item = KeyChord> + Clone) -> Cow<'_, str> {
+    pub(crate) fn hint_key(&self, chords: impl Iterator<Item = KeyChord> + Clone) -> Cow<'_, str> {
         let mut rest = chords.clone();
         let Some(first) = rest.next() else {
             return "".into();
@@ -1025,7 +1025,7 @@ impl Keymap {
 
     /// The intent of `key` in the first scope of `scopes` that binds it. The
     /// chord with the most modifiers wins, as `⇧Enter` over `Enter`.
-    pub fn intent(&self, scopes: &[Scope], key: KeyEvent) -> Option<Intent> {
+    pub(crate) fn intent(&self, scopes: &[Scope], key: KeyEvent) -> Option<Intent> {
         scopes.iter().find_map(|&scope| {
             self.bindings
                 .iter()
@@ -1037,7 +1037,7 @@ impl Keymap {
 
     /// The chords that reach `intent` from `scopes`. A chord that a nearer
     /// scope binds to another intent does not reach it.
-    pub fn chords(
+    pub(crate) fn chords(
         &self,
         scopes: &[Scope],
         intent: Intent,

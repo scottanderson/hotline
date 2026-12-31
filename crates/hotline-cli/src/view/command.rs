@@ -6,7 +6,7 @@ use super::{MenuItem, Tab, TextBox};
 
 /// One entry in the command palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command {
+pub(crate) enum Command {
     /// Open this tab.
     OpenTab(Tab),
     Broadcast,
@@ -36,7 +36,7 @@ pub enum Command {
 
 impl Command {
     /// The text the palette shows and matches.
-    pub fn label(self, tabs: &[(Tab, String)]) -> String {
+    pub(crate) fn label(self, tabs: &[(Tab, String)]) -> String {
         match self {
             Self::OpenTab(tab) => {
                 let label = tabs.iter().find(|&&(t, _)| t == tab).map(|(_, l)| l);
@@ -59,7 +59,7 @@ impl Command {
     }
 
     /// The privileges that turn the command on. Any one of them is enough.
-    pub const fn enabled_by(self) -> Access {
+    pub(crate) const fn enabled_by(self) -> Access {
         match self {
             Self::Broadcast => Access::BROADCAST,
             Self::User(_, item) => item.enabled_by(),
@@ -70,7 +70,7 @@ impl Command {
 
 /// One row of the palette.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Entry {
+pub(crate) struct Entry {
     pub command: Command,
     /// The text the palette shows and matches.
     pub label: String,
@@ -80,7 +80,7 @@ pub struct Entry {
 
 /// The command palette, or the action menu: the commands that match `input`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Palette {
+pub(crate) struct Palette {
     /// The title shown while `input` is empty.
     pub title: &'static str,
     pub input: TextBox,
@@ -92,7 +92,7 @@ pub struct Palette {
 impl Palette {
     /// A palette of `commands`, each with the key that runs it. `tabs`
     /// names each tab.
-    pub fn new(
+    pub(crate) fn new(
         title: &'static str,
         commands: impl IntoIterator<Item = (Command, Cow<'static, str>)>,
         tabs: &[(Tab, String)],
@@ -113,7 +113,7 @@ impl Palette {
     }
 
     /// The rows whose label holds `input`, ignoring case.
-    pub fn matches(&self) -> impl Iterator<Item = &Entry> {
+    pub(crate) fn matches(&self) -> impl Iterator<Item = &Entry> {
         let input = self.input.as_str().to_lowercase();
         self.entries
             .iter()
@@ -121,22 +121,22 @@ impl Palette {
     }
 
     /// The selected command, if any matches.
-    pub fn chosen(&self) -> Option<Command> {
+    pub(crate) fn chosen(&self) -> Option<Command> {
         self.matches().nth(self.selected).map(|entry| entry.command)
     }
 
-    pub const fn select_previous(&mut self) {
+    pub(crate) const fn select_previous(&mut self) {
         self.selected = self.selected.saturating_sub(1);
     }
 
-    pub fn select_next(&mut self) {
+    pub(crate) fn select_next(&mut self) {
         let last = self.matches().count().saturating_sub(1);
         self.selected = self.selected.saturating_add(1).min(last);
     }
 
     /// Change the filter text with `edit`. When `edit` returns `true`,
     /// select the first match.
-    pub fn edit(&mut self, edit: impl FnOnce(&mut TextBox) -> bool) {
+    pub(crate) fn edit(&mut self, edit: impl FnOnce(&mut TextBox) -> bool) {
         if edit(&mut self.input) {
             self.selected = 0;
         }

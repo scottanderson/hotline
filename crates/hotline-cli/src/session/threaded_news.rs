@@ -11,7 +11,7 @@ use crate::line::LineKind;
 
 /// The kind of folder in threaded news.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NewsFolder {
+pub(crate) enum NewsFolder {
     /// A bundle, which holds bundles and categories.
     Bundle,
     /// A category, which holds articles.
@@ -19,7 +19,7 @@ pub enum NewsFolder {
 }
 
 impl NewsFolder {
-    pub const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Bundle => "bundle",
             Self::Category => "category",
@@ -27,7 +27,7 @@ impl NewsFolder {
     }
 
     /// The icon of the folder in the tree.
-    pub const fn icon(self) -> &'static str {
+    pub(crate) const fn icon(self) -> &'static str {
         match self {
             Self::Bundle => "\u{1f4da}",
             Self::Category => "\u{1f4f0}",
@@ -37,7 +37,7 @@ impl NewsFolder {
 
 /// One row of the folder tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewsFolderNode {
+pub(crate) struct NewsFolderNode {
     pub kind: NewsFolder,
     /// The path of the folder, with its own name last.
     pub path: HlPath,
@@ -66,17 +66,17 @@ impl NewsFolderNode {
     }
 
     /// The folder's own name.
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         self.path.components.last().map_or("", String::as_str)
     }
 
     /// How deep the folder is in the tree. 0 at the root.
-    pub const fn depth(&self) -> usize {
+    pub(crate) const fn depth(&self) -> usize {
         self.path.components.len().saturating_sub(1)
     }
 
     /// The cells of the row: the indented name with an icon, and the count.
-    pub fn cells(&self) -> [String; 2] {
+    pub(crate) fn cells(&self) -> [String; 2] {
         let marker = match (self.kind, self.expanded) {
             (NewsFolder::Category, _) => " ",
             (NewsFolder::Bundle, false) => "\u{25b8}",
@@ -96,14 +96,14 @@ impl NewsFolderNode {
 
 /// One article in the thread list, `depth` replies deep in its thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewsThread {
+pub(crate) struct NewsThread {
     pub summary: NewsArticleSummary,
     pub depth: usize,
 }
 
 impl NewsThread {
     /// The cells of the row: the indented title, the poster, and the date.
-    pub fn cells(&self) -> [String; 3] {
+    pub(crate) fn cells(&self) -> [String; 3] {
         [
             format!("{}{}", "  ".repeat(self.depth), self.summary.title),
             self.summary.poster.to_string(),
@@ -114,7 +114,7 @@ impl NewsThread {
 
 /// An article to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArticleText {
+pub(crate) struct ArticleText {
     pub id: u32,
     pub title: Box<str>,
     pub poster: Box<str>,
@@ -124,14 +124,14 @@ pub struct ArticleText {
 
 impl ArticleText {
     /// The heading of the open article: the title, the poster and the date.
-    pub fn heading(&self) -> String {
+    pub(crate) fn heading(&self) -> String {
         format!("{} ({}, {})", self.title, self.poster, self.date)
     }
 }
 
 /// A folder or an article, by its row in the tree or the thread list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NewsTarget {
+pub(crate) enum NewsTarget {
     Folder(usize),
     Article(usize),
 }
@@ -139,7 +139,7 @@ pub enum NewsTarget {
 /// A folder, or an article of a category. It stays the same when its row
 /// changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NewsItem {
+pub(crate) enum NewsItem {
     Folder(HlPath),
     Article { category: HlPath, id: u32 },
 }
@@ -165,7 +165,7 @@ fn threaded(articles: Vec<NewsArticleSummary>) -> Vec<NewsThread> {
 
 impl ClientSession {
     /// List the root of the tree, and close every bundle.
-    pub fn list_threaded_news(&mut self, client: &HotlineClient) -> Pending<()> {
+    pub(crate) fn list_threaded_news(&mut self, client: &HotlineClient) -> Pending<()> {
         self.news_category = None;
         self.news_threads.clear();
         self.news_preview = None;
@@ -191,7 +191,11 @@ impl ClientSession {
     }
 
     /// Show the threads of the category at `index`. A bundle shows none.
-    pub fn highlight_news_folder(&mut self, client: &HotlineClient, index: usize) -> Pending<()> {
+    pub(crate) fn highlight_news_folder(
+        &mut self,
+        client: &HotlineClient,
+        index: usize,
+    ) -> Pending<()> {
         let Some(node) = self.news_folder(index) else {
             return Pending::ready(());
         };
@@ -228,7 +232,11 @@ impl ClientSession {
     }
 
     /// Show the contents of the bundle at `index`, or hide them.
-    pub fn toggle_news_folder(&mut self, client: &HotlineClient, index: usize) -> Pending<()> {
+    pub(crate) fn toggle_news_folder(
+        &mut self,
+        client: &HotlineClient,
+        index: usize,
+    ) -> Pending<()> {
         match self.news_folder(index) {
             Some(node) if node.kind == NewsFolder::Bundle && node.expanded => {
                 self.collapse_news_folder(index);
@@ -240,7 +248,7 @@ impl ClientSession {
     }
 
     /// Show the contents of the bundle at `index`.
-    pub fn expand_news_folder(&self, client: &HotlineClient, index: usize) -> Pending<()> {
+    pub(crate) fn expand_news_folder(&self, client: &HotlineClient, index: usize) -> Pending<()> {
         let Some(node) = self.news_folder(index) else {
             return Pending::ready(());
         };
@@ -279,7 +287,7 @@ impl ClientSession {
     }
 
     /// Hide the contents of the bundle at `index`.
-    pub fn collapse_news_folder(&mut self, index: usize) {
+    pub(crate) fn collapse_news_folder(&mut self, index: usize) {
         let Some(folders) = &mut self.news_folders else {
             return;
         };
@@ -298,7 +306,7 @@ impl ClientSession {
     }
 
     /// The row of the bundle that holds the folder at `index`.
-    pub fn news_folder_parent(&self, index: usize) -> Option<usize> {
+    pub(crate) fn news_folder_parent(&self, index: usize) -> Option<usize> {
         let folders = self.news_folders.as_ref()?;
         let depth = folders.get(index)?.depth();
         folders
@@ -308,13 +316,13 @@ impl ClientSession {
     }
 
     /// The path of the folder at `index`.
-    pub fn news_folder_path(&self, index: usize) -> Option<HlPath> {
+    pub(crate) fn news_folder_path(&self, index: usize) -> Option<HlPath> {
         let folder = self.news_folders.as_ref()?.get(index)?;
         Some(folder.path.clone())
     }
 
     /// The row of the folder at `path`.
-    pub fn news_folder_row(&self, path: &HlPath) -> Option<usize> {
+    pub(crate) fn news_folder_row(&self, path: &HlPath) -> Option<usize> {
         self.news_folders
             .as_ref()?
             .iter()
@@ -322,7 +330,7 @@ impl ClientSession {
     }
 
     /// Show the article at `index` of the thread list in the preview.
-    pub fn preview_article(&self, client: &HotlineClient, index: usize) -> Pending<()> {
+    pub(crate) fn preview_article(&self, client: &HotlineClient, index: usize) -> Pending<()> {
         let Some(summary) = self.news_threads.get(index).map(|t| t.summary.clone()) else {
             return Pending::ready(());
         };
@@ -336,7 +344,7 @@ impl ClientSession {
     }
 
     /// Read the article of `summary` in `news_category`.
-    pub fn read_article(
+    pub(crate) fn read_article(
         &self,
         client: &HotlineClient,
         summary: &NewsArticleSummary,
@@ -362,7 +370,7 @@ impl ClientSession {
     }
 
     /// `true` with a category open. Elsewhere it shows an error line.
-    pub fn can_post(&mut self) -> bool {
+    pub(crate) fn can_post(&mut self) -> bool {
         if self.news_category.is_none() {
             self.push("select a category to post in it", LineKind::Error);
         }
@@ -371,7 +379,7 @@ impl ClientSession {
 
     /// Post an article to the open category as a reply to `parent_id`, or
     /// `0` for a new thread.
-    pub fn post_article(
+    pub(crate) fn post_article(
         &self,
         client: &HotlineClient,
         parent_id: u32,
@@ -402,7 +410,7 @@ impl ClientSession {
     /// `true` if the user may delete the folder at `index`. A bundle needs
     /// the delete bundle and the delete category privileges. Else it shows
     /// an error line.
-    pub fn may_delete_news_folder(&mut self, index: usize) -> bool {
+    pub(crate) fn may_delete_news_folder(&mut self, index: usize) -> bool {
         let bundle = self
             .news_folder(index)
             .is_some_and(|node| node.kind == NewsFolder::Bundle);
@@ -425,7 +433,7 @@ impl ClientSession {
     }
 
     /// The name of the folder or the title of the article at `target`.
-    pub fn news_name(&self, target: NewsTarget) -> Option<&str> {
+    pub(crate) fn news_name(&self, target: NewsTarget) -> Option<&str> {
         match target {
             NewsTarget::Folder(index) => self.news_folder(index).map(NewsFolderNode::name),
             NewsTarget::Article(index) => {
@@ -436,7 +444,7 @@ impl ClientSession {
     }
 
     /// The folder or the article at `target`.
-    pub fn news_item(&self, target: NewsTarget) -> Option<NewsItem> {
+    pub(crate) fn news_item(&self, target: NewsTarget) -> Option<NewsItem> {
         match target {
             NewsTarget::Folder(index) => self.news_folder_path(index).map(NewsItem::Folder),
             NewsTarget::Article(index) => {
@@ -448,7 +456,7 @@ impl ClientSession {
     }
 
     /// The row of `item`, if a list shows it.
-    pub fn news_target(&self, item: &NewsItem) -> Option<NewsTarget> {
+    pub(crate) fn news_target(&self, item: &NewsItem) -> Option<NewsTarget> {
         match item {
             NewsItem::Folder(path) => self.news_folder_row(path).map(NewsTarget::Folder),
             NewsItem::Article { category, id } => {
@@ -462,7 +470,7 @@ impl ClientSession {
 
     /// Delete the folder or the article at `target`. The replies of an
     /// article go with it if `replies`.
-    pub fn delete_news_item(
+    pub(crate) fn delete_news_item(
         &self,
         client: &HotlineClient,
         target: NewsTarget,
@@ -530,7 +538,7 @@ impl ClientSession {
 
     /// Create a `kind` called `name` in the bundle that the folder at
     /// `index` is, or is in. `None` creates it at the root.
-    pub fn new_news_item(
+    pub(crate) fn new_news_item(
         &self,
         client: &HotlineClient,
         index: Option<usize>,

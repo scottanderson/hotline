@@ -1,6 +1,6 @@
 /// How far a box of text scrolls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Scroll {
+pub(crate) struct Scroll {
     /// The rows scrolled past the top.
     pub top: u16,
     /// The width of the last draw, and the rows of each line at that width.
@@ -11,7 +11,7 @@ impl Scroll {
     /// [`Scroll::top`], and the rows of each line of the text at `width`.
     /// Calls `count` only when the width changes, as the text of a box never
     /// changes.
-    pub fn at_width(
+    pub(crate) fn at_width(
         &mut self,
         width: u16,
         count: impl FnOnce() -> Vec<usize>,

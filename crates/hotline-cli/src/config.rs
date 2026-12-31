@@ -18,7 +18,7 @@ mod edit;
 /// flag overrides a setting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Config {
+pub(crate) struct Config {
     /// The name in the user list. `None` until the user gives one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
@@ -50,7 +50,7 @@ pub struct Config {
 /// A saved server, and the login on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Bookmark {
+pub(crate) struct Bookmark {
     /// The name, or `None` for [`Bookmark::default_name`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
@@ -66,7 +66,7 @@ pub struct Bookmark {
 impl Bookmark {
     /// The name of a bookmark that has no name of its own: `login@address`,
     /// or `address` for an empty login.
-    pub fn default_name<'a>(login: &'_ str, address: &'a str) -> Cow<'a, str> {
+    pub(crate) fn default_name<'a>(login: &'_ str, address: &'a str) -> Cow<'a, str> {
         match login {
             "" => address.into(),
             login => format!("{login}@{address}").into(),
@@ -75,7 +75,7 @@ impl Bookmark {
 
     /// The name of the bookmark. An empty name gives
     /// [`Bookmark::default_name`].
-    pub fn name(&self) -> Cow<'_, str> {
+    pub(crate) fn name(&self) -> Cow<'_, str> {
         match self.name.as_deref() {
             None | Some("") => Self::default_name(&self.login, &self.address),
             Some(name) => name.into(),
@@ -84,7 +84,7 @@ impl Bookmark {
 
     /// The server and the login of the bookmark, with `encoding`. `None`
     /// when [`parse_address`] refuses the address.
-    pub fn target(&self, encoding: Encoding) -> Option<Target> {
+    pub(crate) fn target(&self, encoding: Encoding) -> Option<Target> {
         let (host, port) = parse_address(&self.address)?;
         Some(Target {
             name: Some(self.name().into()),
@@ -100,7 +100,7 @@ impl Bookmark {
 /// A tracker, which lists the servers that it knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Tracker {
+pub(crate) struct Tracker {
     pub name: Box<str>,
     /// `host` or `host:port`.
     pub address: Box<str>,
@@ -118,7 +118,7 @@ impl Tracker {
     ];
 
     /// The trackers of a new settings file.
-    pub fn defaults() -> Vec<Self> {
+    pub(crate) fn defaults() -> Vec<Self> {
         Self::DEFAULT
             .into_iter()
             .map(|(name, address)| Self {
@@ -162,7 +162,7 @@ impl Config {
     /// Save `bookmark` in place of the bookmark named `old_name`, else of
     /// the bookmark of its own name, else at the end. Remove each other
     /// bookmark of its name. `auto_connect` follows a new name.
-    pub fn save_bookmark(&mut self, old_name: Option<&str>, bookmark: Bookmark) {
+    pub(crate) fn save_bookmark(&mut self, old_name: Option<&str>, bookmark: Bookmark) {
         let name = bookmark.name().into_owned();
         let position = |name: &str| self.bookmarks.iter().position(|b| *b.name() == *name);
         let slot = old_name.and_then(position).or_else(|| position(&name));
@@ -183,14 +183,14 @@ impl Config {
 
     /// Whether [`Config::save_bookmark`] with `old_name` and a bookmark
     /// named `name` removes another bookmark.
-    pub fn replaces_bookmark(&self, old_name: Option<&str>, name: &str) -> bool {
+    pub(crate) fn replaces_bookmark(&self, old_name: Option<&str>, name: &str) -> bool {
         old_name != Some(name) && self.bookmarks.iter().any(|b| *b.name() == *name)
     }
 
     /// Name the bookmark at `index` in `auto_connect`, or clear
     /// `auto_connect` if it names that bookmark. `None` when there is no
     /// such bookmark, else `true` if `auto_connect` names it.
-    pub fn toggle_auto_connect(&mut self, index: usize) -> Option<bool> {
+    pub(crate) fn toggle_auto_connect(&mut self, index: usize) -> Option<bool> {
         let name = self.bookmarks.get(index)?.name();
         let on = self.auto_connect.as_deref() != Some(&*name);
         self.auto_connect = on.then(|| name.into());
@@ -199,7 +199,7 @@ impl Config {
 
     /// Remove the bookmark at `index`, and clear `auto_connect` if it names
     /// no bookmark that is left. `None` when there is no such bookmark.
-    pub fn delete_bookmark(&mut self, index: usize) -> Option<Bookmark> {
+    pub(crate) fn delete_bookmark(&mut self, index: usize) -> Option<Bookmark> {
         let bookmark = (index < self.bookmarks.len()).then(|| self.bookmarks.remove(index))?;
         let name = bookmark.name();
         if !self.bookmarks.iter().any(|b| b.name() == name) {
@@ -209,7 +209,7 @@ impl Config {
     }
 
     /// The server of the first bookmark with the name in `auto_connect`.
-    pub fn auto_connect(&self, encoding: Encoding) -> Option<Target> {
+    pub(crate) fn auto_connect(&self, encoding: Encoding) -> Option<Target> {
         let name = self.auto_connect.as_deref()?;
         self.bookmarks
             .iter()
@@ -220,7 +220,7 @@ impl Config {
 
 impl Config {
     /// The options of the options form (Alt-O).
-    pub fn user_options(&self) -> UserChangeOptions {
+    pub(crate) fn user_options(&self) -> UserChangeOptions {
         [
             (UserChangeOptions::REFUSE_PM, self.refuse_pm),
             (UserChangeOptions::REFUSE_CHAT, self.refuse_chat),
@@ -235,7 +235,7 @@ impl Config {
     }
 
     /// Set the options of the options form (Alt-O).
-    pub const fn set_user_options(&mut self, options: UserChangeOptions) {
+    pub(crate) const fn set_user_options(&mut self, options: UserChangeOptions) {
         self.refuse_pm = options.contains(UserChangeOptions::REFUSE_PM);
         self.refuse_chat = options.contains(UserChangeOptions::REFUSE_CHAT);
         self.automatic_response = options.contains(UserChangeOptions::AUTOMATIC_RESPONSE);
@@ -244,7 +244,7 @@ impl Config {
 
 /// A [`Config`] and the file that it comes from.
 #[derive(Debug)]
-pub struct ConfigFile {
+pub(crate) struct ConfigFile {
     pub config: Config,
     /// `None` when there is no `XDG_CONFIG_HOME` and no home folder.
     path: Option<PathBuf>,
@@ -252,7 +252,7 @@ pub struct ConfigFile {
 
 impl ConfigFile {
     /// Read the settings file. A file that does not exist gives the defaults.
-    pub fn load() -> anyhow::Result<Self> {
+    pub(crate) fn load() -> anyhow::Result<Self> {
         let path = path(std::env::var_os("XDG_CONFIG_HOME"), std::env::home_dir());
         Ok(Self {
             config: match &path {
@@ -270,7 +270,7 @@ impl ConfigFile {
     }
 
     /// Write the settings file, and make its folder if it does not exist.
-    pub fn save(&self) -> anyhow::Result<()> {
+    pub(crate) fn save(&self) -> anyhow::Result<()> {
         match &self.path {
             Some(path) => write(path, &self.config),
             None => Ok(()),

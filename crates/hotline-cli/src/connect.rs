@@ -7,11 +7,11 @@ use tokio::sync::mpsc;
 use crate::session::failure;
 
 /// The port of a server whose address names none.
-pub const DEFAULT_PORT: u16 = 5500;
+pub(crate) const DEFAULT_PORT: u16 = 5500;
 
 /// A server, and the account that logs in to it.
 #[derive(Clone)]
-pub struct Target {
+pub(crate) struct Target {
     /// The name of the bookmark or of the tracked server, if any.
     pub name: Option<Box<str>>,
     pub host: String,
@@ -24,7 +24,7 @@ pub struct Target {
 
 impl Target {
     /// The name of the server, else its host.
-    pub fn label(&self) -> Box<str> {
+    pub(crate) fn label(&self) -> Box<str> {
         self.name
             .clone()
             .unwrap_or_else(|| self.host.as_str().into())
@@ -35,7 +35,7 @@ impl Target {
 /// [`DEFAULT_PORT`] when it names no port. `None` when the host is blank or
 /// the port is not a number. An IPv6 host with a port is in brackets, as in
 /// `[::1]:5500`.
-pub fn parse_address(address: &str) -> Option<(String, u16)> {
+pub(crate) fn parse_address(address: &str) -> Option<(String, u16)> {
     let text = address.trim();
     let (host, port) = match text.rsplit_once(':') {
         Some((host, port)) if !host.contains(':') || host.ends_with(']') => {
@@ -50,18 +50,18 @@ pub fn parse_address(address: &str) -> Option<(String, u16)> {
 impl Target {
     /// The name of the server as the status shows it: [`Target::name`], or
     /// else the host.
-    pub fn display_name(&self) -> &str {
+    pub(crate) fn display_name(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.host)
     }
 
     /// The address of the server, `host:port`.
-    pub fn address(&self) -> String {
+    pub(crate) fn address(&self) -> String {
         format!("{}:{}", self.host, self.port)
     }
 }
 
 /// `host`, or `host:port` when `port` is not [`DEFAULT_PORT`].
-pub fn short_address(host: &str, port: u16) -> String {
+pub(crate) fn short_address(host: &str, port: u16) -> String {
     if port == DEFAULT_PORT {
         host.to_string()
     } else {
@@ -70,7 +70,7 @@ pub fn short_address(host: &str, port: u16) -> String {
 }
 
 /// A connection that has logged in.
-pub struct Connection {
+pub(crate) struct Connection {
     pub client: HotlineClient,
     /// The events of the server.
     pub events: mpsc::UnboundedReceiver<ClientEvent>,
@@ -78,7 +78,7 @@ pub struct Connection {
 }
 
 /// Connect to `target` and log in.
-pub async fn connect(target: Target) -> anyhow::Result<Connection> {
+pub(crate) async fn connect(target: Target) -> anyhow::Result<Connection> {
     let (client, events) = HotlineClient::connect(target.address()).await?;
     client.encoding().set(target.encoding);
     let login = client

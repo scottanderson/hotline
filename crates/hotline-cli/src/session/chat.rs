@@ -12,7 +12,7 @@ const MAX_INVITES: usize = 16;
 
 impl ClientSession {
     /// The room `chat_id`, if this client is in it.
-    pub fn room(&self, chat_id: u32) -> Option<&ChatRoom> {
+    pub(crate) fn room(&self, chat_id: u32) -> Option<&ChatRoom> {
         self.rooms.iter().find(|room| room.id == chat_id)
     }
 
@@ -125,7 +125,7 @@ impl ClientSession {
     /// Returns the room's ID.
     ///
     /// [`myTran_InviteNewChat`]: hotline_proto::Opcode::InviteNewChat
-    pub fn invite_new_chat(client: &HotlineClient, user_id: u16) -> Pending<Option<u32>> {
+    pub(crate) fn invite_new_chat(client: &HotlineClient, user_id: u16) -> Pending<Option<u32>> {
         let client = client.clone();
         Pending::report(
             async move { client.invite_new_chat(user_id).await },
@@ -137,7 +137,12 @@ impl ClientSession {
     /// Invite `user_id` to the room `chat_id`, [`myTran_InviteToChat`] (113).
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
-    pub async fn invite_to_chat(&mut self, client: &HotlineClient, chat_id: u32, user_id: u16) {
+    pub(crate) async fn invite_to_chat(
+        &mut self,
+        client: &HotlineClient,
+        chat_id: u32,
+        user_id: u16,
+    ) {
         let name = self.user_name(user_id);
         let (text, kind) = match client.invite_to_chat(chat_id, user_id).await {
             Ok(()) => (format!("invited {name}"), LineKind::System),
@@ -151,7 +156,7 @@ impl ClientSession {
     /// Join the room `chat_id`, [`myTran_JoinChat`] (115). Returns the room's ID.
     ///
     /// [`myTran_JoinChat`]: hotline_proto::Opcode::JoinChat
-    pub fn join_chat(client: &HotlineClient, chat_id: u32) -> Pending<Option<u32>> {
+    pub(crate) fn join_chat(client: &HotlineClient, chat_id: u32) -> Pending<Option<u32>> {
         let client = client.clone();
         Pending::report(
             async move { client.join_chat(chat_id).await },
@@ -171,7 +176,7 @@ impl ClientSession {
     /// [`myTran_RejectChatInvite`] (114).
     ///
     /// [`myTran_RejectChatInvite`]: hotline_proto::Opcode::RejectChatInvite
-    pub async fn reject_chat_invite(&mut self, client: &HotlineClient, chat_id: u32) {
+    pub(crate) async fn reject_chat_invite(&mut self, client: &HotlineClient, chat_id: u32) {
         if let Err(e) = client.reject_chat_invite(chat_id).await {
             self.push(format!("failed to decline: {e}"), LineKind::Error);
         }
@@ -180,7 +185,7 @@ impl ClientSession {
     /// Leave the room `chat_id`, [`myTran_LeaveChat`] (116).
     ///
     /// [`myTran_LeaveChat`]: hotline_proto::Opcode::LeaveChat
-    pub async fn leave_chat(&mut self, client: &HotlineClient, chat_id: u32) {
+    pub(crate) async fn leave_chat(&mut self, client: &HotlineClient, chat_id: u32) {
         self.rooms.retain(|room| room.id != chat_id);
         if let Err(e) = client.leave_chat(chat_id).await {
             self.push(format!("failed to leave the chat: {e}"), LineKind::Error);
@@ -190,7 +195,12 @@ impl ClientSession {
     /// Set the subject of the room `chat_id`, [`myTran_SetChatSubject`] (120).
     ///
     /// [`myTran_SetChatSubject`]: hotline_proto::Opcode::SetChatSubject
-    pub async fn set_chat_subject(&mut self, client: &HotlineClient, chat_id: u32, subject: &str) {
+    pub(crate) async fn set_chat_subject(
+        &mut self,
+        client: &HotlineClient,
+        chat_id: u32,
+        subject: &str,
+    ) {
         if let Err(e) = client.set_chat_subject(chat_id, subject).await
             && let Some(room) = self.room_mut(chat_id)
         {
@@ -199,7 +209,12 @@ impl ClientSession {
     }
 
     /// Send `line` to the room `chat_id`.
-    pub async fn send_room_chat(&mut self, client: &HotlineClient, chat_id: u32, line: &str) {
+    pub(crate) async fn send_room_chat(
+        &mut self,
+        client: &HotlineClient,
+        chat_id: u32,
+        line: &str,
+    ) {
         if let Err(e) = client
             .send_room_chat(chat_id, &text_encoding::to_wire_lines(line))
             .await

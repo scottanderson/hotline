@@ -1,6 +1,6 @@
 /// What the caller must do after applying one server event.
 #[must_use]
-pub enum EventOutcome {
+pub(crate) enum EventOutcome {
     /// State updated; nothing further needed.
     Applied,
     /// Nothing to show for the agreement; the caller should call
@@ -14,7 +14,7 @@ pub enum EventOutcome {
 
 /// Why the connection ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Disconnect {
+pub(crate) enum Disconnect {
     /// [`myTran_DisconnectMsg`] (111) with the server's text.
     ///
     /// [`myTran_DisconnectMsg`]: hotline_proto::Opcode::DisconnectMsg
@@ -27,7 +27,7 @@ impl Disconnect {
     const CLOSED: &str = "The connection with the server has been closed. Try connecting later.";
 
     /// The title of the alert.
-    pub const fn title(&self) -> &'static str {
+    pub(crate) const fn title(&self) -> &'static str {
         match self {
             Self::Message(_) => "Disconnected",
             Self::Closed => "Connection Closed",
@@ -35,7 +35,7 @@ impl Disconnect {
     }
 
     /// The text of the alert.
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             Self::Message(text) => format!("You have been disconnected:\n{text}"),
             Self::Closed => Self::CLOSED.to_string(),
@@ -43,7 +43,7 @@ impl Disconnect {
     }
 
     /// The line for the chat: the server's text, or the alert text.
-    pub fn line(&self) -> &str {
+    pub(crate) fn line(&self) -> &str {
         match self {
             Self::Message(text) => text,
             Self::Closed => Self::CLOSED,

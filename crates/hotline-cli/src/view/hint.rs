@@ -4,7 +4,7 @@ use hotline_proto::consts::Access;
 
 /// A key hint: the key, what it does, and the privileges that turn it on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hint<'a> {
+pub(crate) struct Hint<'a> {
     pub key: Cow<'a, str>,
     pub does: &'static str,
     /// Any one of these privileges turns the key on. Empty for a key that
@@ -13,7 +13,7 @@ pub struct Hint<'a> {
 }
 
 impl<'a> Hint<'a> {
-    pub fn new(key: impl Into<Cow<'a, str>>, does: &'static str) -> Self {
+    pub(crate) fn new(key: impl Into<Cow<'a, str>>, does: &'static str) -> Self {
         Self {
             key: key.into(),
             does,
@@ -22,7 +22,7 @@ impl<'a> Hint<'a> {
     }
 
     /// This hint, turned on by any one of the privileges in `access`.
-    pub fn enabled_by(self, access: Access) -> Self {
+    pub(crate) fn enabled_by(self, access: Access) -> Self {
         Self {
             enabled_by: access,
             ..self

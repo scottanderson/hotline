@@ -9,14 +9,18 @@ use crate::line::LineKind;
 
 impl ClientSession {
     /// The current folder as `/`-separated text.
-    pub fn folder_text(&self) -> String {
+    pub(crate) fn folder_text(&self) -> String {
         format!("/{}", self.file_path.components.join("/"))
     }
 
     /// The file or folder `name` in the current folder, [`myTran_GetFileInfo`] (206).
     ///
     /// [`myTran_GetFileInfo`]: hotline_proto::Opcode::GetFileInfo
-    pub fn get_file_info(&self, client: &HotlineClient, name: &str) -> Pending<Option<FileInfo>> {
+    pub(crate) fn get_file_info(
+        &self,
+        client: &HotlineClient,
+        name: &str,
+    ) -> Pending<Option<FileInfo>> {
         let client = client.clone();
         let path = self.file_path.clone();
         let name = name.to_string();
@@ -31,7 +35,7 @@ impl ClientSession {
     /// [`myTran_DeleteFile`] (204).
     ///
     /// [`myTran_DeleteFile`]: hotline_proto::Opcode::DeleteFile
-    pub fn delete_file(&self, client: &HotlineClient, name: &str) -> Pending<()> {
+    pub(crate) fn delete_file(&self, client: &HotlineClient, name: &str) -> Pending<()> {
         let path = self.file_path.clone();
         let name = name.to_string();
         Pending::wait({
@@ -58,7 +62,7 @@ impl ClientSession {
 
     /// Apply `edit` with `text` to the file or folder `name` in the current
     /// folder. A folder in `text` is `/`-separated from the root.
-    pub fn edit_file(
+    pub(crate) fn edit_file(
         &self,
         client: &HotlineClient,
         edit: FileEdit,
