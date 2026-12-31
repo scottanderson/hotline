@@ -131,6 +131,7 @@ impl ClientSession {
     pub(crate) fn clear(&mut self) {
         self.abort_transfers();
         let mut cleared = Self::new(self.name.clone(), self.icon, self.encoding.clone());
+        cleared.news_revision = self.news_revision;
         cleared.options = self.options;
         cleared.automatic_response = std::mem::take(&mut self.automatic_response);
         cleared.lines = std::mem::take(&mut self.lines);
@@ -898,6 +899,7 @@ mod tests {
         });
         let lines = session.lines.len();
 
+        session.news_revision = 3;
         session.clear();
         assert_eq!(session.messages.len(), 1);
         assert_eq!((&*session.name, session.icon), ("me", 7));
@@ -906,6 +908,7 @@ mod tests {
         assert_eq!(session.lines.len(), lines);
         assert_eq!(session.access, Access::empty());
         assert_eq!(session.server_version, None);
+        assert_eq!(session.news_revision, 3);
 
         session.connected(EncodingHandle::default(), Some(151));
         assert_eq!(session.server_version, Some(151));
