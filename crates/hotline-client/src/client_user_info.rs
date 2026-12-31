@@ -1,6 +1,8 @@
 use hotline_proto::types::UserChangeOptions;
 use hotline_proto::{Built, Field, FieldId};
 
+use crate::fields::fields;
+
 /// This user's name, icon, and options, as [`myTran_Agreed`] (121) and
 /// [`myTran_SetClientUserInfo`] (304) send them.
 ///
@@ -24,18 +26,14 @@ impl ClientUserInfo {
     ///
     /// [`myField_Options`]: hotline_proto::FieldId::Options
     pub(crate) fn fields(&self) -> Vec<Field<Built<'_>>> {
-        let mut fields = vec![
+        let responds = self.options.contains(UserChangeOptions::AUTOMATIC_RESPONSE);
+        let response = responds.then_some(self.automatic_response.as_ref());
+        fields![
             Field::string(FieldId::UserName, self.name.as_ref()),
             Field::u16(FieldId::UserIconID, self.icon),
             Field::u16(FieldId::Options, self.options.bits()),
-        ];
-        if self.options.contains(UserChangeOptions::AUTOMATIC_RESPONSE) {
-            fields.push(Field::string(
-                FieldId::AutomaticResponse,
-                self.automatic_response.as_ref(),
-            ));
-        }
-        fields
+            Field::non_empty_string(FieldId::AutomaticResponse, response),
+        ]
     }
 }
 
@@ -71,5 +69,14 @@ mod tests {
             info.fields().last(),
             Some(&Field::string(FieldId::AutomaticResponse, "away"))
         );
+    }
+
+    #[test]
+    fn fields_leave_out_an_empty_automatic_response() {
+        let info = ClientUserInfo {
+            options: UserChangeOptions::AUTOMATIC_RESPONSE,
+            ..ClientUserInfo::default()
+        };
+        assert_eq!(info.fields().len(), 3);
     }
 }

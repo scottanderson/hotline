@@ -409,21 +409,13 @@ impl HotlineClient {
         message: &str,
         quote: Option<&str>,
     ) -> Result<()> {
-        let quote = quote
-            .filter(|quote| !quote.is_empty())
-            .map(|quote| Field::string(FieldId::QuotingMsg, quote));
-        self.request(
-            Opcode::SendInstantMsg,
-            [
-                Field::u16(FieldId::UserID, user_id),
-                Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
-                Field::string(FieldId::Data, message),
-            ]
-            .into_iter()
-            .chain(quote)
-            .collect(),
-        )
-        .await?;
+        let fields = fields![
+            Field::u16(FieldId::UserID, user_id),
+            Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
+            Field::string(FieldId::Data, message),
+            Field::non_empty_string(FieldId::QuotingMsg, quote),
+        ];
+        self.request(Opcode::SendInstantMsg, fields).await?;
         Ok(())
     }
 
@@ -434,13 +426,12 @@ impl HotlineClient {
     /// [`myTran_DisconnectUser`]: hotline_proto::Opcode::DisconnectUser
     /// [`myField_Data`]: hotline_proto::FieldId::Data
     pub async fn disconnect_user(&self, user_id: u16, name: &str, ban: Ban) -> Result<()> {
-        let mut fields = vec![Field::u16(FieldId::UserID, user_id)];
-        if let Some(options) = ban.options() {
-            fields.push(Field::u16(FieldId::Options, options));
-        }
-        if ban == Ban::Permanent && !name.is_empty() {
-            fields.push(Field::string(FieldId::Data, name));
-        }
+        let name = (ban == Ban::Permanent).then_some(name);
+        let fields = fields![
+            Field::u16(FieldId::UserID, user_id),
+            ban.options().map(|v| Field::u16(FieldId::Options, v)),
+            Field::non_empty_string(FieldId::Data, name),
+        ];
         self.request(Opcode::DisconnectUser, fields).await?;
         Ok(())
     }
