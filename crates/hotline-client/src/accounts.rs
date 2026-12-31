@@ -73,12 +73,12 @@ impl UserAccount {
         }
     }
 
-    /// The name, login, password, and access fields.
+    /// The login, password, name, and access fields.
     fn fields(&self) -> [Field<Built<'_>>; 4] {
         [
-            Field::string(FieldId::UserName, self.name.as_ref()),
             Field::obfuscated_string(FieldId::UserLogin, self.login.as_ref()),
             self.password.field(),
+            Field::string(FieldId::UserName, self.name.as_ref()),
             Field::u64(FieldId::UserAccess, self.access.bits()),
         ]
     }

@@ -181,8 +181,8 @@ impl HotlineClient {
     /// [`myTran_NewNewsFldr`]: hotline_proto::Opcode::NewNewsFldr
     pub async fn new_news_fldr(&self, path: &HlPath, name: &str) -> Result<()> {
         let fields = fields![
-            Field::path(FieldId::NewsPath, path),
             Field::string(FieldId::FileName, name),
+            Field::path(FieldId::NewsPath, path),
         ];
         self.request(Opcode::NewNewsFldr, fields).await?;
         Ok(())
@@ -194,8 +194,8 @@ impl HotlineClient {
     /// [`myTran_NewNewsCat`]: hotline_proto::Opcode::NewNewsCat
     pub async fn new_news_cat(&self, path: &HlPath, name: &str) -> Result<()> {
         let fields = fields![
-            Field::path(FieldId::NewsPath, path),
             Field::string(FieldId::NewsCatName, name),
+            Field::path(FieldId::NewsPath, path),
         ];
         self.request(Opcode::NewNewsCat, fields).await?;
         Ok(())
