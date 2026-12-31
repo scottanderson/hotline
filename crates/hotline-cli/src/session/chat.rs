@@ -104,20 +104,24 @@ impl ClientSession {
         }
     }
 
-    /// [`myTran_NotifyChatSubject`] (119): a room's new subject. A request
-    /// without a subject clears it.
+    /// [`myTran_NotifyChatSubject`] (119): a room's new subject, or its new
+    /// password. A request with neither of them clears the subject.
     ///
     /// [`myTran_NotifyChatSubject`]: hotline_proto::Opcode::NotifyChatSubject
     pub(super) fn apply_notify_chat_subject(&mut self, tx: &Transaction<IncomingRequest>) {
         let subject = tx.string(FieldId::ChatSubject);
-        // A request with only a password keeps the subject.
-        if subject.is_none() && tx.field(FieldId::UserPassword).is_some() {
+        let password = tx.string(FieldId::UserPassword);
+        let Some(room) = self.request_room(tx) else {
             return;
-        }
-        let subject = subject.unwrap_or_default();
-        if let Some(room) = self.request_room(tx) {
+        };
+        // A request with only a password keeps the subject.
+        if password.is_none() || subject.as_ref().is_some_and(|s| **s != *room.subject) {
+            let subject = subject.unwrap_or_default();
             room.push(format!("subject: {subject}"), LineKind::System);
             room.subject = subject.into();
+        }
+        if let Some(password) = password {
+            room.push(format!("password: {password}"), LineKind::System);
         }
     }
 
@@ -394,6 +398,27 @@ mod tests {
         let event = room_request(Opcode::NotifyChatSubject, 7, vec![])?;
         let _ = session.apply_server_event(&event);
         assert_eq!(session.rooms[0].label(), "Chat 7");
+        Ok(())
+    }
+
+    #[test]
+    fn notify_chat_subject_shows_the_password_and_only_a_new_subject() -> anyhow::Result<()> {
+        let mut session = session_in_room(7);
+        session.rooms[0].subject = "plans".into();
+        for subject in ["plans", "maps"] {
+            let fields = vec![
+                Field::string(FieldId::ChatSubject, subject),
+                Field::string(FieldId::UserPassword, "secret"),
+            ];
+            let event = room_request(Opcode::NotifyChatSubject, 7, fields)?;
+            let _ = session.apply_server_event(&event);
+        }
+        let lines: Vec<_> = session.rooms[0].lines.iter().map(|l| &*l.text).collect();
+        assert_eq!(
+            lines,
+            ["password: secret", "subject: maps", "password: secret"]
+        );
+        assert_eq!(session.rooms[0].label(), "maps");
         Ok(())
     }
 
