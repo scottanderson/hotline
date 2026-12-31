@@ -104,13 +104,17 @@ impl ClientSession {
         }
     }
 
-    /// [`myTran_NotifyChatSubject`] (119): a room's new subject.
+    /// [`myTran_NotifyChatSubject`] (119): a room's new subject. A request
+    /// without a subject clears it.
     ///
     /// [`myTran_NotifyChatSubject`]: hotline_proto::Opcode::NotifyChatSubject
     pub(super) fn apply_notify_chat_subject(&mut self, tx: &Transaction<IncomingRequest>) {
-        let Some(subject) = tx.string(FieldId::ChatSubject) else {
+        let subject = tx.string(FieldId::ChatSubject);
+        // A request with only a password keeps the subject.
+        if subject.is_none() && tx.field(FieldId::UserPassword).is_some() {
             return;
-        };
+        }
+        let subject = subject.unwrap_or_default();
         if let Some(room) = self.request_room(tx) {
             room.push(format!("subject: {subject}"), LineKind::System);
             room.subject = subject.into();
@@ -360,6 +364,20 @@ mod tests {
         )?;
         let _ = session.apply_server_event(&subject);
         assert_eq!(session.rooms[0].label(), "plans");
+        Ok(())
+    }
+
+    #[test]
+    fn notify_chat_subject_without_a_subject_clears_it() -> anyhow::Result<()> {
+        let mut session = session_in_room(7);
+        session.rooms[0].subject = "plans".into();
+        let password = vec![Field::string(FieldId::UserPassword, "secret")];
+        let event = room_request(Opcode::NotifyChatSubject, 7, password)?;
+        let _ = session.apply_server_event(&event);
+        assert_eq!(session.rooms[0].label(), "plans");
+        let event = room_request(Opcode::NotifyChatSubject, 7, vec![])?;
+        let _ = session.apply_server_event(&event);
+        assert_eq!(session.rooms[0].label(), "Chat 7");
         Ok(())
     }
 
