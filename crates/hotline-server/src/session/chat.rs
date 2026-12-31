@@ -449,45 +449,25 @@ impl Session {
             .authorize_chat_subject_change(chat_id, self.user_id, is_global, self.access_extra)
             .await?;
 
-        if let Some(subject) = subject {
-            state.set_chat_subject(chat_id, &subject).await;
-            self.broadcast_chat_field(
-                state,
-                chat_id,
-                is_global,
-                Field::string(FieldId::ChatSubject, subject),
-            )
-            .await;
+        if let Some(subject) = &subject {
+            state.set_chat_subject(chat_id, subject).await;
         }
-        if let Some(password) = password {
-            state.set_chat_password(chat_id, &password).await;
-            self.broadcast_chat_field(
-                state,
-                chat_id,
-                is_global,
-                Field::string(FieldId::UserPassword, password),
-            )
-            .await;
+        if let Some(password) = &password {
+            state.set_chat_password(chat_id, password).await;
+            // Without a subject, a client can clear the one that it shows.
+            if subject.is_none() {
+                let room = state.chat_room(chat_id).await;
+                subject = room
+                    .map(|room| room.subject.into_string())
+                    .filter(|subject| !subject.is_empty());
+            }
         }
-        Ok(vec![])
-    }
-
-    /// Send a [`myTran_NotifyChatSubject`] (119) request carrying one changed
-    /// field (subject or password) to a room's members, or everyone for the
-    /// main room.
-    ///
-    /// [`myTran_NotifyChatSubject`]: hotline_proto::Opcode::NotifyChatSubject
-    pub(super) async fn broadcast_chat_field(
-        &self,
-        state: &SharedState,
-        chat_id: u32,
-        is_global: bool,
-        field: Field,
-    ) {
-        let notify = Transaction::request(
-            Opcode::NotifyChatSubject,
-            vec![Field::u32(FieldId::ChatID, chat_id), field],
-        );
+        let fields = fields![
+            Field::u32(FieldId::ChatID, chat_id),
+            Field::maybe(Field::string, FieldId::ChatSubject, subject),
+            Field::maybe(Field::string, FieldId::UserPassword, password),
+        ];
+        let notify = Transaction::request(Opcode::NotifyChatSubject, fields);
         if is_global {
             state.publish(notify).await;
         } else if let Some(members) = state.chat_room_members(chat_id).await {
@@ -495,6 +475,7 @@ impl Session {
                 state.send_to(member, notify.clone()).await;
             }
         }
+        Ok(vec![])
     }
 }
 
@@ -1665,6 +1646,37 @@ mod tests {
             notify.received(encoding)?.string(FieldId::UserPassword),
             Some("hunter2".to_string())
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn set_chat_subject_sends_the_subject_with_a_new_password() -> anyhow::Result<()> {
+        let encoding = text_encoding::DEFAULT;
+        let member = test_session("Alice", Access::all());
+        let state = state_with_policy(InvitedChatRooms);
+        let chat_id = state.create_chat_room(member.user_id).await;
+        state.set_chat_subject(chat_id, "plans").await;
+        let mut rx = state.register_recipient(member.user_id).await;
+
+        let request = request(
+            Opcode::SetChatSubject,
+            1,
+            vec![
+                Field::u32(FieldId::ChatID, chat_id),
+                Field::string(FieldId::UserPassword, "hunter2"),
+            ],
+        )?;
+        let replies = member.try_set_chat_subject(&request, &state).await;
+        assert!(replies.is_ok());
+
+        let notify = rx
+            .try_recv()
+            .ok()
+            .and_then(RecipientMessage::into_request)
+            .context("expected a ChatSubject request")?
+            .received(encoding)?;
+        assert_eq!(notify.string(FieldId::ChatSubject), Some("plans".into()));
+        assert_eq!(notify.string(FieldId::UserPassword), Some("hunter2".into()));
         Ok(())
     }
 
