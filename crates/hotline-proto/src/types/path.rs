@@ -28,6 +28,20 @@ impl HlPath {
         }
     }
 
+    /// The path of `name` in the folder at this path.
+    pub fn join(&self, name: impl Into<String>) -> Self {
+        let components = self.components.iter().cloned();
+        Self {
+            components: components.chain([name.into()]).collect(),
+        }
+    }
+
+    /// The path of the folder that holds this one. `None` for an empty path.
+    pub fn parent(&self) -> Option<Self> {
+        let (_, parent) = self.components.split_last()?;
+        Some(Self::new(parent))
+    }
+
     /// The parent path and the last name. An empty path gives itself and
     /// an empty name.
     pub fn split_last(mut self) -> (Self, String) {
@@ -102,6 +116,15 @@ mod tests {
             HlPath::default().split_last(),
             (HlPath::default(), String::new())
         );
+    }
+
+    #[test]
+    fn join_and_parent_walk_the_path() {
+        let games = HlPath::default().join("Games");
+        let doom = games.join("Doom");
+        assert_eq!(doom, HlPath::new(["Games", "Doom"]));
+        assert_eq!(doom.parent(), Some(games));
+        assert_eq!(HlPath::default().parent(), None);
     }
 
     #[test]

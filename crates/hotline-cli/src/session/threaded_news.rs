@@ -55,11 +55,9 @@ impl NewsFolderNode {
                 (NewsFolder::Category, name, count)
             }
         };
-        let mut path = dir.clone();
-        path.components.push(name.into());
         Self {
             kind,
-            path,
+            path: dir.join(name),
             count,
             expanded: false,
         }

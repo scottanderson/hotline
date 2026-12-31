@@ -875,9 +875,9 @@ async fn request(
             tasks.run(Task::change("Posting message..."), request);
         }
         Action::ListFiles => list_files(client, tasks, session.file_path.clone()),
-        Action::OpenFolder(name) => list_files(client, tasks, session.child_folder(&name)),
+        Action::OpenFolder(name) => list_files(client, tasks, session.file_path.join(name)),
         Action::ParentFolder => {
-            if let Some(path) = session.parent_folder() {
+            if let Some(path) = session.file_path.parent() {
                 list_files(client, tasks, path);
             }
         }

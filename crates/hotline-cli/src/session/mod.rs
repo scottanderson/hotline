@@ -525,20 +525,6 @@ impl ClientSession {
         )
     }
 
-    /// The path of the folder `name` in the current folder.
-    pub(crate) fn child_folder(&self, name: &str) -> HlPath {
-        let mut path = self.file_path.clone();
-        path.components.push(name.to_string());
-        path
-    }
-
-    /// The path of the current folder's parent, `None` at the root.
-    pub(crate) fn parent_folder(&self) -> Option<HlPath> {
-        let mut path = self.file_path.clone();
-        path.components.pop()?;
-        Some(path)
-    }
-
     pub(crate) fn old_post_news(client: &HotlineClient, text: &str) -> Pending<()> {
         let client = client.clone();
         let text = to_wire_lines(text);
@@ -743,15 +729,6 @@ mod tests {
         let _ = session.apply_server_event(&post);
         assert_eq!((session.news.as_deref(), session.news_revision), (None, 1));
         Ok(())
-    }
-
-    #[test]
-    fn child_and_parent_folder_walk_the_path() {
-        let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        assert_eq!(session.parent_folder(), None);
-        session.file_path = session.child_folder("Games");
-        assert_eq!(session.child_folder("Doom"), HlPath::new(["Games", "Doom"]));
-        assert_eq!(session.parent_folder(), Some(HlPath::default()));
     }
 
     #[test]
