@@ -393,20 +393,17 @@ impl ClientSession {
         let in_queue = transfer.progress.waiting.load(Ordering::Relaxed) > 0;
         let kill = in_queue && self.server_at_least(KILL_DOWNLOAD_VERSION);
         let reference = transfer.progress.reference.get().copied().filter(|_| kill);
+        let text = format!("cancelled the download of {}", transfer.name);
+        let Some(reference) = reference else {
+            self.push(text, LineKind::System);
+            return Pending::ready(());
+        };
         let client = client.clone();
         let failed = format!("failed to cancel {}", transfer.name);
         Pending::report(
-            async move {
-                match reference {
-                    Some(reference) => client.kill_download(reference).await,
-                    None => Ok(()),
-                }
-            },
+            async move { client.kill_download(reference).await },
             failed,
-            move |session: &mut Self, ()| {
-                let text = format!("cancelled the download of {}", transfer.name);
-                session.push(text, LineKind::System);
-            },
+            move |session: &mut Self, ()| session.push(text, LineKind::System),
         )
     }
 }
