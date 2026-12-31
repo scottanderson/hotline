@@ -45,10 +45,10 @@ impl Outgoing {
     /// This transaction as a peer reads it after an encode with
     /// `encoding`.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: Encoding) -> Incoming {
+    pub fn received(&self, encoding: Encoding) -> crate::error::Result<Incoming> {
         match self {
-            Self::Request(request) => Incoming::Request(request.received(encoding)),
-            Self::Reply(reply) => Incoming::Reply(reply.received(encoding)),
+            Self::Request(request) => request.received(encoding).map(Incoming::Request),
+            Self::Reply(reply) => reply.received(encoding).map(Incoming::Reply),
         }
     }
 

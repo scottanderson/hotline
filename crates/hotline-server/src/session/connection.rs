@@ -1144,7 +1144,7 @@ mod tests {
         let mut session = test_session("guest1", Access::default());
         let state = Arc::<SharedState>::default();
         let ip = session.remote_addr.ip();
-        let login = request(Opcode::Login, 1, vec![]);
+        let login = request(Opcode::Login, 1, vec![])?;
 
         state
             .ban(crate::BanRecord::new(ip, None))
@@ -1179,13 +1179,13 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
-        let login = request(Opcode::Login, 1, vec![]);
+        let login = request(Opcode::Login, 1, vec![])?;
         let replies = session.on_login(&login, &state, &config).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             replies[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::Vers)
                 .map(Field::as_u16),
             Some(190)
@@ -1199,13 +1199,13 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
-        let login = request(Opcode::Login, 1, vec![]);
+        let login = request(Opcode::Login, 1, vec![])?;
         let replies = session.on_login(&login, &state, &config).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(
             replies[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::CommunityBannerID)
                 .map(Field::as_u16),
             Some(0)
@@ -1223,12 +1223,12 @@ mod tests {
             ..ServerConfig::default()
         };
 
-        let login = request(Opcode::Login, 1, vec![]);
+        let login = request(Opcode::Login, 1, vec![])?;
         let replies = session.on_login(&login, &state, &config).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(
-            replies[0].received(encoding).string(FieldId::ServerName),
+            replies[0].received(encoding)?.string(FieldId::ServerName),
             Some(String::new())
         );
         Ok(())
@@ -1251,7 +1251,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1264,14 +1264,14 @@ mod tests {
             .context("login should announce a join")?;
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::UserName)
                 .context("no UserName field")?,
             "Alice"
         );
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::UserIconID)
                 .map(Field::as_u16),
             Some(42)
@@ -1299,7 +1299,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &ServerConfig::default())
             .await
@@ -1316,7 +1316,7 @@ mod tests {
             Opcode::Login,
             1,
             vec![Field::string(FieldId::UserName, "Alice")],
-        );
+        )?;
         session
             .on_login(&login, &state, &ServerConfig::default())
             .await
@@ -1338,7 +1338,7 @@ mod tests {
                 Field::string(FieldId::UserName, ""),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &ServerConfig::default())
             .await
@@ -1353,7 +1353,7 @@ mod tests {
         let mut session = test_session("guest1", Access::default());
         session.login = "guest".into();
         let (state, log) = state_recording_activity(Default::default());
-        let agreed = request(Opcode::Agreed, 1, vec![]);
+        let agreed = request(Opcode::Agreed, 1, vec![])?;
         session
             .on_agreed(&agreed, &state)
             .await
@@ -1387,7 +1387,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserLogin, "alice"),
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1423,7 +1423,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserLogin, "A\rB"),
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1459,7 +1459,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserLogin, "ALICE"),
                 Field::obfuscated_string(FieldId::UserPassword, "hunter2"),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1493,7 +1493,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserLogin, "l".repeat(40)),
                 Field::obfuscated_string(FieldId::UserPassword, "p".repeat(40)),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1525,7 +1525,7 @@ mod tests {
             Opcode::Login,
             1,
             vec![Field::obfuscated_string(FieldId::UserLogin, "alice")],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1561,7 +1561,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserLogin, "alice"),
                 Field::obfuscated_string(FieldId::UserPassword, "wrong"),
             ],
-        );
+        )?;
         let replies = session.on_login(&login, &state, &config).await;
 
         assert_eq!(replies, Err("Incorrect login.".into()));
@@ -1572,7 +1572,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agreed_without_a_stored_account_fails_the_login() {
+    async fn agreed_without_a_stored_account_fails_the_login() -> anyhow::Result<()> {
         for login in ["", "gone"] {
             let mut session = test_session("guest1", Access::all());
             session.state = SessionState::Agreement;
@@ -1588,7 +1588,7 @@ mod tests {
                     Field::string(FieldId::UserName, "Alice"),
                     Field::u16(FieldId::UserIconID, 42),
                 ],
-            );
+            )?;
             let replies = session.on_agreed(&agreed, &state).await;
 
             assert_eq!(
@@ -1599,6 +1599,7 @@ mod tests {
             assert!(bystander.try_recv().is_err());
             assert!(own.try_recv().is_err());
         }
+        Ok(())
     }
 
     #[tokio::test]
@@ -1627,7 +1628,7 @@ mod tests {
                 Field::obfuscated_string(FieldId::UserLogin, "alice"),
                 Field::obfuscated_string(FieldId::UserPassword, "anything"),
             ],
-        );
+        )?;
         let replies = session.on_login(&login, &state, &config).await;
 
         assert!(replies.is_err());
@@ -1635,7 +1636,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn login_with_unknown_account_fails_the_login() {
+    async fn login_with_unknown_account_fails_the_login() -> anyhow::Result<()> {
         let mut session = test_session("guest1", Access::empty());
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
@@ -1645,12 +1646,13 @@ mod tests {
             Opcode::Login,
             1,
             vec![Field::obfuscated_string(FieldId::UserLogin, "nobody")],
-        );
+        )?;
         let replies = session.on_login(&login, &state, &config).await;
 
         assert_eq!(replies, Err("Incorrect login.".into()));
         assert!(matches!(session.state, SessionState::LoginFailed));
         assert!(rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1664,7 +1666,7 @@ mod tests {
         let config = ServerConfig::default();
         let mut rx = state.register_recipient(session.user_id).await;
 
-        let login = request(Opcode::Login, 1, vec![]);
+        let login = request(Opcode::Login, 1, vec![])?;
         let replies = session.on_login(&login, &state, &config).await;
 
         assert!(replies.is_err());
@@ -1711,7 +1713,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handle_agreement_disconnects_on_any_other_opcode() {
+    async fn handle_agreement_disconnects_on_any_other_opcode() -> anyhow::Result<()> {
         for opcode in [Opcode::GetUserNameList, Opcode::KeepConnectionAlive] {
             let mut session = test_session("guest1", Access::default());
             session.state = SessionState::Agreement;
@@ -1719,14 +1721,15 @@ mod tests {
             let config = ServerConfig::default();
             let rx = state.register_recipient(session.user_id).await;
 
-            let tx = request(opcode, 1, vec![]);
+            let tx = request(opcode, 1, vec![])?;
             assert!(session.handle(&tx, &state, &config).await.is_empty());
             assert!(rx.is_ended());
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn handle_joined_sends_chat_request_errors_only_by_policy() {
+    async fn handle_joined_sends_chat_request_errors_only_by_policy() -> anyhow::Result<()> {
         struct Replies;
         impl crate::ServerPolicy for Replies {
             fn error(&self, _case: crate::Silent) -> Option<std::borrow::Cow<'static, str>> {
@@ -1735,10 +1738,9 @@ mod tests {
         }
         let mut session = test_session("Alice", Access::default());
         let config = ServerConfig::default();
-        let requests = [
-            request(Opcode::InviteToChat, 1, vec![]),
-            request(Opcode::SetChatSubject, 2, vec![]),
-        ];
+        let invite = request(Opcode::InviteToChat, 1, vec![])?;
+        let subject = request(Opcode::SetChatSubject, 2, vec![])?;
+        let requests = [invite, subject];
 
         let state = Arc::<SharedState>::default();
         for request in &requests {
@@ -1748,6 +1750,7 @@ mod tests {
         for request in &requests {
             assert!(session.handle(request, &state, &config).await[0].is_error());
         }
+        Ok(())
     }
 
     #[tokio::test]
@@ -1757,9 +1760,8 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
-        let replies = session
-            .handle(&request(Opcode::Login, 1, vec![]), &state, &config)
-            .await;
+        let login = request(Opcode::Login, 1, vec![])?;
+        let replies = session.handle(&login, &state, &config).await;
 
         assert_eq!(error_text(&replies[0])?, "Unknown transaction type!");
         Ok(())
@@ -1775,7 +1777,7 @@ mod tests {
             Opcode::GetUser,
             7,
             vec![Field::string(FieldId::UserLogin, "bob")],
-        );
+        )?;
         let [reply] = session
             .handle(&get, &state, &config)
             .await
@@ -1783,7 +1785,7 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
         assert!(reply.is_error());
-        assert_eq!(reply.received(text_encoding::DEFAULT).id(), 7);
+        assert_eq!(reply.received(text_encoding::DEFAULT)?.id(), 7);
         assert_eq!(error_text(&reply)?, "No account with login “bob”.");
         Ok(())
     }
@@ -1797,7 +1799,7 @@ mod tests {
         let mut bystander = state.register_recipient(2).await;
 
         session.state = SessionState::Agreement;
-        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
+        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)])?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1813,7 +1815,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         session
             .on_agreed(&agreed, &state)
             .await
@@ -1826,7 +1828,7 @@ mod tests {
             .context("agreed should announce a join")?;
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::UserName)
                 .context("no UserName field")?,
             "Alice"
@@ -1844,7 +1846,7 @@ mod tests {
 
         session.state = SessionState::Agreement;
         // No Version field: counts as pre-150.
-        let login = request(Opcode::Login, 1, vec![]);
+        let login = request(Opcode::Login, 1, vec![])?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1874,7 +1876,7 @@ mod tests {
                 Field::u16(FieldId::Vers, 151),
                 Field::string(FieldId::UserName, "Alice"),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1904,7 +1906,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1932,7 +1934,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_login(&login, &state, &config).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -1956,7 +1958,7 @@ mod tests {
         }));
         let config = ServerConfig::default();
 
-        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
+        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)])?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -1968,7 +1970,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_agreed(&agreed, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -1978,7 +1980,7 @@ mod tests {
             .context("expected a myTran_ServerBanner request")?;
         assert_eq!(
             banner
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::ServerBannerType)
                 .context("no ServerBannerType field")?
                 .as_bytes(),
@@ -1997,7 +1999,7 @@ mod tests {
         )));
         let config = ServerConfig::default();
 
-        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
+        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)])?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -2009,7 +2011,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_agreed(&agreed, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2019,14 +2021,14 @@ mod tests {
             .context("expected a myTran_ServerBanner request")?;
         assert_eq!(
             banner
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::ServerBannerType)
                 .context("no ServerBannerType field")?
                 .as_bytes(),
             b"URL "
         );
         assert_eq!(
-            banner.received(encoding).string(FieldId::ServerBannerUrl),
+            banner.received(encoding)?.string(FieldId::ServerBannerUrl),
             Some("https://example.com/banner.jpg".to_string())
         );
         Ok(())
@@ -2041,7 +2043,7 @@ mod tests {
         }));
         let config = ServerConfig::default();
 
-        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 150)]);
+        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 150)])?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -2053,7 +2055,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_agreed(&agreed, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2071,7 +2073,7 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let config = ServerConfig::default();
 
-        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)]);
+        let login = request(Opcode::Login, 1, vec![Field::u16(FieldId::Vers, 151)])?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -2083,7 +2085,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_agreed(&agreed, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2112,7 +2114,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_login(&login, &state, &config).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2158,7 +2160,7 @@ mod tests {
             std::iter::once(Field::obfuscated_string(FieldId::UserLogin, "skipper"))
                 .chain(vers.map(|vers| Field::u16(FieldId::Vers, vers)))
                 .collect(),
-        );
+        )?;
         let replies = session.on_login(&login, state, &config).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         let agreement = replies
@@ -2203,7 +2205,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_agreed(&agreed, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2212,7 +2214,7 @@ mod tests {
             .find(|tx| tx.opcode() == Some(Opcode::UserAccess))
             .context("on_agreed should send UserAccess")?;
         let entry = selfinfo
-            .received(encoding)
+            .received(encoding)?
             .field(FieldId::UserNameWithInfo)
             .and_then(|f| UserNameWithInfo::decode(f.as_bytes(), encoding).ok())
             .context("UserAccess should carry the joiner's own UserList entry")?;
@@ -2222,7 +2224,10 @@ mod tests {
         Ok(())
     }
 
-    fn agreed_as(name: &str, options: UserChangeOptions) -> Transaction<IncomingRequest> {
+    fn agreed_as(
+        name: &str,
+        options: UserChangeOptions,
+    ) -> hotline_proto::Result<Transaction<IncomingRequest>> {
         request(
             Opcode::Agreed,
             1,
@@ -2253,7 +2258,7 @@ mod tests {
             .await
             .map_err(anyhow::Error::msg)?;
 
-        let agreed = agreed_as("Mallory", UserChangeOptions::empty());
+        let agreed = agreed_as("Mallory", UserChangeOptions::empty())?;
         session
             .on_agreed(&agreed, &state)
             .await
@@ -2270,14 +2275,16 @@ mod tests {
         let state = Arc::<SharedState>::default();
 
         let long = format!("a\rb{}", "c".repeat(40));
+        let agreed = agreed_as(&long, UserChangeOptions::empty())?;
         session
-            .on_agreed(&agreed_as(&long, UserChangeOptions::empty()), &state)
+            .on_agreed(&agreed, &state)
             .await
             .map_err(anyhow::Error::msg)?;
         assert_eq!(&*session.name, format!("a*b{}", "c".repeat(28)));
 
+        let agreed = agreed_as("", UserChangeOptions::empty())?;
         session
-            .on_agreed(&agreed_as("", UserChangeOptions::empty()), &state)
+            .on_agreed(&agreed, &state)
             .await
             .map_err(anyhow::Error::msg)?;
         assert_eq!(&*session.name, "***");
@@ -2294,7 +2301,7 @@ mod tests {
         session.encoding.set(utf8);
         let sent = "a\u{202e}b\u{200b}c\u{2028}d\u{2029}e\u{378}f\u{f8ff}";
         let fields = vec![Field::string(FieldId::UserName, sent)];
-        let agreed = Transaction::request(Opcode::Agreed, fields).received(utf8);
+        let agreed = Transaction::request(Opcode::Agreed, fields).received(utf8)?;
         session
             .on_agreed(&agreed, &state)
             .await
@@ -2310,7 +2317,7 @@ mod tests {
         session.login = "guest".into();
         let state = Arc::<SharedState>::default();
 
-        let agreed = agreed_as("Alice", UserChangeOptions::REFUSE_PM);
+        let agreed = agreed_as("Alice", UserChangeOptions::REFUSE_PM)?;
         session
             .on_agreed(&agreed, &state)
             .await
@@ -2333,7 +2340,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Mallory"),
                 Field::u16(FieldId::UserIconID, 0),
             ],
-        );
+        )?;
         session
             .on_set_client_user_info(&request, &state)
             .await
@@ -2368,7 +2375,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserIconID, 42),
             ],
-        );
+        )?;
         let replies = session.on_agreed(&agreed, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2378,7 +2385,7 @@ mod tests {
             .context("on_agreed should send UserAccess")?;
         assert_eq!(
             selfinfo
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::UserAccess)
                 .and_then(Field::as_u64),
             Some(Access::DOWNLOAD_FILE.bits())
@@ -2411,7 +2418,7 @@ mod tests {
             Opcode::Login,
             1,
             vec![Field::string(FieldId::UserName, "Mod")],
-        );
+        )?;
         session
             .on_login(&login, &state, &config)
             .await
@@ -2423,7 +2430,7 @@ mod tests {
             .and_then(RecipientMessage::into_request)
             .context("login should announce a join")?;
         let color = notify
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
             .unwrap_or(0);
@@ -2464,7 +2471,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a UserChange request")?
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
             .map(UserFlags::from_bits_truncate)
@@ -2477,7 +2484,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a UserChange request")?
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::UserFlags)
             .map(Field::as_u16)
             .map(UserFlags::from_bits_truncate)
@@ -2523,7 +2530,7 @@ mod tests {
                     (UserChangeOptions::REFUSE_PM | UserChangeOptions::REFUSE_CHAT).bits(),
                 ),
             ],
-        );
+        )?;
         session
             .on_set_client_user_info(&request, &state)
             .await
@@ -2554,7 +2561,7 @@ mod tests {
                 ),
                 Field::string(FieldId::AutomaticResponse, "Back in five."),
             ],
-        );
+        )?;
         session
             .on_set_client_user_info(&request, &state)
             .await
@@ -2581,7 +2588,7 @@ mod tests {
                 ),
                 Field::string(FieldId::AutomaticResponse, "a".repeat(200)),
             ],
-        );
+        )?;
         session
             .on_set_client_user_info(&request, &state)
             .await
@@ -2611,7 +2618,7 @@ mod tests {
                     UserChangeOptions::AUTOMATIC_RESPONSE.bits(),
                 ),
             ],
-        );
+        )?;
         session
             .on_set_client_user_info(&request, &state)
             .await
@@ -2772,7 +2779,8 @@ mod tests {
         let timer = tokio::time::sleep(Duration::ZERO);
         let login_timer = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(timer, login_timer);
-        let get_user = Incoming::Request(request(Opcode::GetUser, 1, vec![]));
+        let get_user = request(Opcode::GetUser, 1, vec![])?;
+        let get_user = Incoming::Request(get_user);
         let flow = session
             .handle_frame(
                 Some(Ok(get_user)),
@@ -2910,7 +2918,7 @@ mod tests {
     async fn run_answers_no_reply_from_the_client() -> anyhow::Result<()> {
         let (_server, mut client) = run_session(Arc::<SharedState>::default()).await?;
 
-        let reply = request(Opcode::Login, 9, vec![]).reply(vec![]);
+        let reply = request(Opcode::Login, 9, vec![])?.reply(vec![]);
         let bytes = reply.try_encode(text_encoding::DEFAULT)?;
         client.get_mut().write_all(&bytes).await?;
         client.send_request(unknown_login()).await?;

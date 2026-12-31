@@ -541,15 +541,17 @@ mod tests {
         };
         // 114 short lines count 90 bytes each, 10260 in total.
         for i in 0..114 {
+            let line = line(i)?;
             session
-                .on_chat_send(&line(i), &state, &config)
+                .on_chat_send(&line, &state, &config)
                 .await
                 .map_err(anyhow::Error::msg)?;
         }
         session.access.remove(Access::SEND_CHAT);
 
+        let line = line(114)?;
         assert_eq!(
-            session.on_chat_send(&line(114), &state, &config).await,
+            session.on_chat_send(&line, &state, &config).await,
             Ok(vec![])
         );
         assert!(rx.is_ended());
@@ -566,7 +568,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "hi")],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         assert_eq!(
@@ -581,7 +583,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert_eq!(text, "\r        Alice:  hi");
@@ -600,7 +602,7 @@ mod tests {
                 Field::string(FieldId::Data, "waves"),
                 Field::u16(FieldId::ChatOptions, 1),
             ],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         assert_eq!(
@@ -615,7 +617,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert_eq!(text, "\r *** Alice waves");
@@ -630,7 +632,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "a".repeat(10_000))],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         session
@@ -643,7 +645,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(text_encoding::DEFAULT);
+            .received(text_encoding::DEFAULT)?;
         let text = relay.string(FieldId::Data).context("no Data field")?;
         assert_eq!(text.len(), MAX_CHAT_LINE);
         assert!(text.starts_with("\r        Alice:  aaa"));
@@ -659,7 +661,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "line one\rline two")],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         assert_eq!(
@@ -674,7 +676,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert_eq!(text, "\r        Alice:  line one\r        Alice:  line two");
@@ -690,7 +692,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "hi")],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         assert_eq!(
@@ -705,7 +707,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert_eq!(text, "\rANameThatIsWa:  hi");
@@ -724,7 +726,7 @@ mod tests {
                 Field::string(FieldId::Data, "hi"),
                 Field::u16(FieldId::ChatOptions, 0),
             ],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         assert_eq!(
@@ -739,7 +741,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert_eq!(text, "\r        Alice:  hi");
@@ -756,7 +758,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "/users")],
-        );
+        )?;
 
         let config = ServerConfig {
             server_name: "Example".into(),
@@ -773,14 +775,14 @@ mod tests {
         assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
         assert_eq!(
             reply[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .string(FieldId::UserName)
                 .as_deref(),
             Some("Example")
         );
         assert_eq!(
             reply[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::UserID)
                 .map(Field::as_u16),
             Some(session.user_id)
@@ -800,7 +802,7 @@ mod tests {
                 Field::string(FieldId::Data, "/nope"),
                 Field::u32(FieldId::ChatID, 7),
             ],
-        );
+        )?;
 
         let reply = session
             .on_chat_send(&request, &state, &console_config())
@@ -810,7 +812,7 @@ mod tests {
         assert_eq!(reply[0].opcode(), Some(Opcode::ChatMsg));
         assert_eq!(
             reply[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::ChatID)
                 .map(Field::as_u32),
             Some(7)
@@ -828,7 +830,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "/users")],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         let reply = session
@@ -840,7 +842,7 @@ mod tests {
         let relayed = rx.try_recv().context("relayed as ordinary chat")?;
         let chat = relayed.into_request().context("not a chat request")?;
         let text = chat
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::Data)
             .context("no Data field")?
             .as_string();
@@ -862,7 +864,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "!users")],
-        );
+        )?;
 
         let mut rx = state.register_recipient(1).await;
         let reply = session.on_chat_send(&request, &state, &config).await;
@@ -884,14 +886,14 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "/users")],
-        );
+        )?;
 
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
         let reply = reply.map_err(anyhow::Error::msg)?;
         let text = reply[0]
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::Data)
             .context("no Data field")?
             .as_string();
@@ -903,7 +905,7 @@ mod tests {
     async fn chat_send_without_data_relays_an_empty_line() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
-        let request = request(Opcode::ChatSend, 1, vec![]);
+        let request = request(Opcode::ChatSend, 1, vec![])?;
 
         let mut rx = state.register_recipient(1).await;
         session
@@ -916,7 +918,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a Chat request")?
-            .received(text_encoding::DEFAULT);
+            .received(text_encoding::DEFAULT)?;
         assert_eq!(
             relay.string(FieldId::Data).as_deref(),
             Some("\r        Alice:  ")
@@ -928,7 +930,7 @@ mod tests {
     async fn chat_send_without_send_chat_or_data_sends_a_server_notice() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::empty());
         let state = Arc::<SharedState>::default();
-        let request = request(Opcode::ChatSend, 1, vec![]);
+        let request = request(Opcode::ChatSend, 1, vec![])?;
 
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
@@ -948,7 +950,7 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "hi")],
-        );
+        )?;
 
         let reply = session
             .on_chat_send(&request, &state, &ServerConfig::default())
@@ -959,7 +961,7 @@ mod tests {
         assert_eq!(reply[0].opcode(), Some(Opcode::ServerMsg));
         assert_eq!(
             reply[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::ChatOptions)
                 .map(Field::as_u16),
             Some(1)
@@ -975,14 +977,14 @@ mod tests {
             Opcode::ChatSend,
             1,
             vec![Field::string(FieldId::Data, "/Nope")],
-        );
+        )?;
 
         let reply = session
             .on_chat_send(&request, &state, &console_config())
             .await;
         let reply = reply.map_err(anyhow::Error::msg)?;
         let text = reply[0]
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::Data)
             .context("no Data field")?
             .as_string();
@@ -1019,7 +1021,7 @@ mod tests {
         assert_eq!(change.opcode(), Opcode::NotifyChangeUser);
         assert_eq!(
             change
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::UserIconID)
                 .context("no UserIconID field")?
                 .as_u16(),
@@ -1027,7 +1029,7 @@ mod tests {
         );
         assert_eq!(
             change
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .string(FieldId::UserName),
             Some("Bobby".to_string())
         );
@@ -1059,7 +1061,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chat_membership_opcodes_denied_without_chat_private() {
+    async fn chat_membership_opcodes_denied_without_chat_private() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::CHAT_PRIVATE);
         let state = Arc::<SharedState>::default();
@@ -1071,20 +1073,20 @@ mod tests {
                 Field::u32(FieldId::ChatID, 1),
                 Field::u16(FieldId::UserID, 2),
             ],
-        );
+        )?;
         assert!(session.try_invite_to_chat(&invite, &state).await.is_err());
 
-        let join = request(Opcode::JoinChat, 1, vec![Field::u32(FieldId::ChatID, 1)]);
+        let join = request(Opcode::JoinChat, 1, vec![Field::u32(FieldId::ChatID, 1)])?;
         assert!(session.on_join_chat(&join, &state).await.is_err());
 
-        let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 1)]);
+        let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 1)])?;
         assert!(session.on_leave_chat(&part, &state).await.is_err());
 
         let decline = request(
             Opcode::RejectChatInvite,
             1,
             vec![Field::u32(FieldId::ChatID, 1)],
-        );
+        )?;
         let replies = session.on_reject_chat_invite(&decline, &state).await;
         assert!(replies.is_err());
 
@@ -1095,13 +1097,14 @@ mod tests {
                 Field::u32(FieldId::ChatID, 1),
                 Field::string(FieldId::ChatSubject, "Topic"),
             ],
-        );
+        )?;
         assert!(
             session
                 .try_set_chat_subject(&subject, &state)
                 .await
                 .is_err()
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -1151,11 +1154,11 @@ mod tests {
             Opcode::InviteNewChat,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
         let reply = creator.on_invite_new_chat(&create, &state).await;
         let reply = reply.map_err(anyhow::Error::msg)?.remove(0);
         let chat_id = reply
-            .received(encoding)
+            .received(encoding)?
             .field(FieldId::ChatID)
             .context("no ChatID field")?
             .as_u32();
@@ -1167,7 +1170,7 @@ mod tests {
             .context("expected an InviteToChat request")?;
         assert_eq!(
             invite
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::ChatID)
                 .context("no ChatID field")?
                 .as_u32(),
@@ -1180,14 +1183,14 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         let join_reply = bob.on_join_chat(&join, &state).await;
         let [join_reply] = join_reply
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let user_list_ids: Vec<u16> = join_reply
-            .received(encoding)
+            .received(encoding)?
             .fields(FieldId::UserNameWithInfo)
             .map(|f| UserNameWithInfo::decode(f.as_bytes(), encoding).map(|entry| entry.user_id))
             .collect::<Result<_, _>>()?;
@@ -1213,7 +1216,7 @@ mod tests {
                 Field::string(FieldId::Data, "room only"),
                 Field::u32(FieldId::ChatID, chat_id),
             ],
-        );
+        )?;
         creator
             .on_chat_send(&room_chat, &state, &ServerConfig::default())
             .await
@@ -1226,7 +1229,7 @@ mod tests {
             .context("expected a room-chat request")?;
         assert_eq!(
             delivered
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "\r        Alice:  room only"
@@ -1247,7 +1250,7 @@ mod tests {
         let bob = test_session("Bob", Access::all());
         let bob = Session { user_id: 2, ..bob };
 
-        let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 0)]);
+        let part = request(Opcode::LeaveChat, 1, vec![Field::u32(FieldId::ChatID, 0)])?;
         assert_eq!(bob.on_leave_chat(&part, &state).await, Ok(vec![]));
         assert!(creator_rx.try_recv().is_err());
         assert!(
@@ -1261,7 +1264,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn leave_chat_by_a_non_member_notifies_no_one() {
+    async fn leave_chat_by_a_non_member_notifies_no_one() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
 
@@ -1272,9 +1275,10 @@ mod tests {
             Opcode::LeaveChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         assert_eq!(bob.on_leave_chat(&part, &state).await, Ok(vec![]));
         assert!(creator_rx.try_recv().is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1291,7 +1295,7 @@ mod tests {
             Opcode::LeaveChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         let replies = bob.on_leave_chat(&part, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -1304,7 +1308,7 @@ mod tests {
             .context("expected a NotifyChatDeleteUser request")?;
         assert_eq!(
             notify
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::ChatID)
                 .context("no ChatID field")?
                 .as_u32(),
@@ -1312,7 +1316,7 @@ mod tests {
         );
         assert_eq!(
             notify
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::UserID)
                 .context("no UserID field")?
                 .as_u16(),
@@ -1341,7 +1345,7 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
 
         assert!(
             !bob.on_join_chat(&join, &state)
@@ -1366,7 +1370,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn join_chat_of_the_public_chat_or_a_closed_room_fails_when_open() {
+    async fn join_chat_of_the_public_chat_or_a_closed_room_fails_when_open() -> anyhow::Result<()> {
         let bob = test_session("Bob", Access::all());
         let state = Arc::<SharedState>::default();
         for chat_id in [0, 999] {
@@ -1374,17 +1378,18 @@ mod tests {
                 Opcode::JoinChat,
                 1,
                 vec![Field::u32(FieldId::ChatID, chat_id)],
-            );
+            )?;
             let reply = bob.on_join_chat(&join, &state).await;
             assert_eq!(
                 reply,
                 Err("Cannot join private chat because it has been closed already.".into())
             );
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn joining_an_unprotected_room_without_an_invite_is_an_error() {
+    async fn joining_an_unprotected_room_without_an_invite_is_an_error() -> anyhow::Result<()> {
         let bob = test_session("Bob", Access::all());
         let state = state_with_policy(InvitedChatRooms);
         let chat_id = state.create_chat_room(1).await;
@@ -1393,12 +1398,13 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         let reply = bob.on_join_chat(&join, &state).await;
         assert!(
             reply.is_err(),
             "a password isn't the only gate - no password set still requires an invite"
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -1410,7 +1416,7 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
 
         state.invite(chat_id, bob.user_id).await;
         let reply = bob.on_join_chat(&join, &state).await;
@@ -1429,7 +1435,7 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert_eq!(
             reply
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .string(FieldId::ChatSubject)
                 .as_deref(),
             Some("Topic")
@@ -1454,7 +1460,7 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         let reply = bob.on_join_chat(&join, &state).await;
         let [reply] = reply
             .map_err(anyhow::Error::msg)?
@@ -1479,7 +1485,7 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         assert!(bob.on_join_chat(&no_password, &state).await.is_err());
 
         let wrong_password = request(
@@ -1489,7 +1495,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::string(FieldId::UserPassword, "nope"),
             ],
-        );
+        )?;
         assert!(bob.on_join_chat(&wrong_password, &state).await.is_err());
 
         let right_password = request(
@@ -1499,7 +1505,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::string(FieldId::UserPassword, "hunter2"),
             ],
-        );
+        )?;
         assert!(
             !bob.on_join_chat(&right_password, &state)
                 .await
@@ -1521,7 +1527,7 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         assert!(
             !bob.on_join_chat(&join, &state)
                 .await
@@ -1545,7 +1551,7 @@ mod tests {
         let set = subject(vec![
             Field::u32(FieldId::ChatID, chat_id),
             Field::string(FieldId::ChatSubject, "Topic"),
-        ]);
+        ])?;
         assert!(outsider.try_set_chat_subject(&set, &state).await.is_ok());
         assert_eq!(
             &*state
@@ -1559,7 +1565,7 @@ mod tests {
         let clear = subject(vec![
             Field::u32(FieldId::ChatID, chat_id),
             Field::string(FieldId::UserPassword, "hunter2"),
-        ]);
+        ])?;
         assert!(outsider.try_set_chat_subject(&clear, &state).await.is_ok());
         let room = state
             .chat_room(chat_id)
@@ -1582,7 +1588,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, 0),
                 Field::string(FieldId::ChatSubject, "Nope"),
             ],
-        );
+        )?;
         assert!(admin.try_set_chat_subject(&request, &state).await.is_err());
         assert_eq!(
             &*state
@@ -1612,7 +1618,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::string(FieldId::ChatSubject, "Nope"),
             ],
-        );
+        )?;
         let replies = outsider.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_err());
         assert_eq!(
@@ -1641,7 +1647,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::string(FieldId::UserPassword, "hunter2"),
             ],
-        );
+        )?;
         let replies = member.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_ok());
         assert_eq!(
@@ -1659,7 +1665,7 @@ mod tests {
             .and_then(RecipientMessage::into_request)
             .context("expected a ChatSubject request")?;
         assert_eq!(
-            notify.received(encoding).string(FieldId::UserPassword),
+            notify.received(encoding)?.string(FieldId::UserPassword),
             Some("hunter2".to_string())
         );
         Ok(())
@@ -1678,7 +1684,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::string(FieldId::ChatSubject, "s".repeat(300)),
             ],
-        );
+        )?;
         let replies = member.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_ok());
         assert_eq!(
@@ -1709,7 +1715,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, 0),
                 Field::string(FieldId::ChatSubject, "Nope"),
             ],
-        );
+        )?;
         let replies = guest.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_err());
         assert_eq!(
@@ -1738,7 +1744,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, 0),
                 Field::string(FieldId::ChatSubject, "Welcome"),
             ],
-        );
+        )?;
         let replies = admin.try_set_chat_subject(&request, &state).await;
         assert!(replies.is_ok());
         assert_eq!(
@@ -1757,7 +1763,7 @@ mod tests {
             .context("expected a ChatSubject request")?;
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::ChatID)
                 .context("no ChatID field")?
                 .as_u32(),
@@ -1765,14 +1771,14 @@ mod tests {
         );
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::ChatID)
                 .context("no ChatID field")?
                 .as_u32(),
             0
         );
         assert_eq!(
-            notify.received(encoding).string(FieldId::ChatSubject),
+            notify.received(encoding)?.string(FieldId::ChatSubject),
             Some("Welcome".to_string())
         );
         Ok(())
@@ -1798,7 +1804,7 @@ mod tests {
                 Field::u16(FieldId::UserID, 99),
                 Field::u16(FieldId::UserID, 3),
             ],
-        );
+        )?;
         let replies = alice.try_invite_to_chat(&invite, &state).await;
 
         assert!(replies.is_ok());
@@ -1814,7 +1820,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn inviting_a_disconnected_user_is_an_error() {
+    async fn inviting_a_disconnected_user_is_an_error() -> anyhow::Result<()> {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
@@ -1826,14 +1832,15 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::u16(FieldId::UserID, 2),
             ],
-        );
+        )?;
         let reply = alice.try_invite_to_chat(&invite, &state).await;
 
         assert!(reply.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn inviting_with_a_zero_chat_id_or_user_id_is_an_error() {
+    async fn inviting_with_a_zero_chat_id_or_user_id_is_an_error() -> anyhow::Result<()> {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let chat_id = state.create_chat_room(1).await;
@@ -1842,7 +1849,7 @@ mod tests {
             Opcode::InviteToChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         assert!(
             alice
                 .try_invite_to_chat(&missing_uid, &state)
@@ -1857,17 +1864,18 @@ mod tests {
                 Field::u32(FieldId::ChatID, 0),
                 Field::u16(FieldId::UserID, 2),
             ],
-        );
+        )?;
         assert!(
             alice
                 .try_invite_to_chat(&zero_chat_id, &state)
                 .await
                 .is_err()
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn inviting_an_existing_member_is_an_error() {
+    async fn inviting_an_existing_member_is_an_error() -> anyhow::Result<()> {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1898,14 +1906,15 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::u16(FieldId::UserID, 2),
             ],
-        );
+        )?;
         let reply = alice.try_invite_to_chat(&invite, &state).await;
 
         assert!(reply.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn inviting_an_already_invited_user_is_an_error() {
+    async fn inviting_an_already_invited_user_is_an_error() -> anyhow::Result<()> {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         state
@@ -1936,10 +1945,11 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::u16(FieldId::UserID, 2),
             ],
-        );
+        )?;
         let reply = alice.try_invite_to_chat(&invite, &state).await;
 
         assert!(reply.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1963,7 +1973,7 @@ mod tests {
                 Field::u32(FieldId::ChatID, chat_id),
                 Field::u16(FieldId::UserID, 2),
             ],
-        );
+        )?;
         let replies = alice
             .try_invite_to_chat(&invite, &state)
             .await
@@ -1972,14 +1982,14 @@ mod tests {
         assert_eq!(replies.len(), 1);
         assert_eq!(
             replies[0]
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "Bob does not accept private chats."
         );
         assert_eq!(
             replies[0]
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::Options)
                 .context("no Options field")?
                 .as_u16(),
@@ -1997,7 +2007,7 @@ mod tests {
         let alice = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
-        let invite = request(Opcode::InviteNewChat, 1, vec![]);
+        let invite = request(Opcode::InviteNewChat, 1, vec![])?;
         let [reply] = alice
             .on_invite_new_chat(&invite, &state)
             .await
@@ -2007,7 +2017,7 @@ mod tests {
 
         assert!(!reply.is_error());
         let chat_id = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::ChatID)
             .map(Field::as_u32)
             .context("no ChatID field")?;
@@ -2036,21 +2046,21 @@ mod tests {
             Opcode::InviteNewChat,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
         let replies = alice.on_invite_new_chat(&invite, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
             replies[0]
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "Bob does not accept private chats."
         );
         assert!(!replies[1].is_error());
         let chat_id = replies[1]
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::ChatID)
             .map(Field::as_u32)
             .context("no ChatID field")?;
@@ -2077,7 +2087,7 @@ mod tests {
             Opcode::JoinChat,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         bob.on_join_chat(&join, &state)
             .await
             .map_err(anyhow::Error::msg)?;
@@ -2100,7 +2110,7 @@ mod tests {
             Opcode::RejectChatInvite,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         let replies = bob.on_reject_chat_invite(&decline, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -2125,7 +2135,7 @@ mod tests {
             Opcode::RejectChatInvite,
             1,
             vec![Field::u32(FieldId::ChatID, chat_id)],
-        );
+        )?;
         let replies = bob.on_reject_chat_invite(&decline, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(replies.is_empty());
@@ -2138,14 +2148,14 @@ mod tests {
         assert_eq!(notify.opcode(), Opcode::ChatMsg);
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "\r<<< \"Bob\" declined invitation to chat >>>"
         );
         assert_eq!(
             notify
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::ChatID)
                 .context("no ChatID field")?
                 .as_u32(),

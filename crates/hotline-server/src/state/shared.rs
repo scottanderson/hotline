@@ -2174,7 +2174,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("the date or the time is not valid")?
-            .received(hotline_proto::text_encoding::DEFAULT);
+            .received(hotline_proto::text_encoding::DEFAULT)?;
         assert_eq!(disconnect.opcode(), Opcode::DisconnectMsg);
         assert_eq!(
             disconnect.string(FieldId::Data).as_deref(),

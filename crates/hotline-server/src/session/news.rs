@@ -322,20 +322,20 @@ mod tests {
             Opcode::OldPostNews,
             1,
             vec![Field::string(FieldId::Data, "hello news")],
-        );
+        )?;
         session
             .on_old_post_news(&post, &state)
             .await
             .map_err(anyhow::Error::msg)?;
 
-        let get = request(Opcode::GetMsgs, 2, vec![]);
+        let get = request(Opcode::GetMsgs, 2, vec![])?;
         let reply = session.on_get_msgs(&get, &state).await;
         let reply = reply.map_err(anyhow::Error::msg)?;
         let [reply] = reply
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let news = reply
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert!(news.contains("hello news"));
@@ -344,15 +344,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_msgs_without_news_read_art_names_the_message_board() {
+    async fn get_msgs_without_news_read_art_names_the_message_board() -> anyhow::Result<()> {
         let mut access = Access::all();
         access.remove(Access::NEWS_READ_ART);
         let session = test_session("Alice", access);
-        let get = request(Opcode::GetMsgs, 1, vec![]);
+        let get = request(Opcode::GetMsgs, 1, vec![])?;
         assert_eq!(
             session.on_get_msgs(&get, &SharedState::default()).await,
             Err("You are not allowed to read news from the message board.".into())
         );
+        Ok(())
     }
 
     /// A board past a field's `u16` length sends its newest 65535 bytes.
@@ -368,7 +369,7 @@ mod tests {
                 Opcode::OldPostNews,
                 1,
                 vec![Field::string(FieldId::Data, body)],
-            );
+            )?;
             session
                 .on_old_post_news(&post, &state)
                 .await
@@ -376,14 +377,14 @@ mod tests {
         }
         assert!(state.news().await.len() > MAX_FLAT_NEWS_LEN);
 
-        let get = request(Opcode::GetMsgs, 2, vec![]);
+        let get = request(Opcode::GetMsgs, 2, vec![])?;
         let reply = session.on_get_msgs(&get, &state).await;
         let [reply] = reply
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
-        let received = reply.received(encoding);
+        let received = reply.received(encoding)?;
         let data = received
             .field(FieldId::Data)
             .context("no Data field")?
@@ -409,7 +410,7 @@ mod tests {
             Opcode::OldPostNews,
             1,
             vec![Field::string(FieldId::Data, "hello news")],
-        );
+        )?;
         session
             .on_old_post_news(&post, &state)
             .await
@@ -433,7 +434,7 @@ mod tests {
             Opcode::OldPostNews,
             1,
             vec![Field::string(FieldId::Data, "buy now")],
-        );
+        )?;
         for _ in 0..5 {
             session
                 .on_old_post_news(&post, &state)
@@ -453,7 +454,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn old_post_news_rejects_oversized_text() {
+    async fn old_post_news_rejects_oversized_text() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         let mut rx = state.register_recipient(1).await;
@@ -461,7 +462,7 @@ mod tests {
             Opcode::OldPostNews,
             1,
             vec![Field::string(FieldId::Data, "a".repeat(8193))],
-        );
+        )?;
         let replies = session.on_old_post_news(&post, &state).await;
 
         assert_eq!(
@@ -470,6 +471,7 @@ mod tests {
         );
         assert!(state.news().await.is_empty(), "oversized post not stored");
         assert!(rx.try_recv().is_err(), "oversized post not published");
+        Ok(())
     }
 
     #[tokio::test]
@@ -482,7 +484,7 @@ mod tests {
             Opcode::NewNewsFldr,
             1,
             vec![Field::string(FieldId::FileName, "Bundle")],
-        );
+        )?;
         let [reply] = session
             .on_new_news_fldr(&mkdir, &state)
             .await
@@ -495,7 +497,7 @@ mod tests {
             Opcode::NewNewsCat,
             2,
             vec![Field::string(FieldId::NewsCatName, "General")],
-        );
+        )?;
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
             .await
@@ -504,7 +506,7 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
 
-        let listdir = request(Opcode::GetNewsCatNameList, 3, vec![]);
+        let listdir = request(Opcode::GetNewsCatNameList, 3, vec![])?;
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
@@ -525,7 +527,7 @@ mod tests {
             .await
             .map_err(anyhow::Error::msg)?;
         let mut session = test_session("Alice", Access::all());
-        let listdir = request(Opcode::GetNewsCatNameList, 1, vec![]);
+        let listdir = request(Opcode::GetNewsCatNameList, 1, vec![])?;
 
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
@@ -533,7 +535,7 @@ mod tests {
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         assert_eq!(
             reply.field(FieldId::NewsCatListData).map(Field::as_bytes),
             Some(&b"\x0aGeneral"[..])
@@ -546,14 +548,14 @@ mod tests {
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         assert!(reply.field(FieldId::NewsCatListData).is_none());
         assert!(reply.field(FieldId::NewsCatListData15).is_some());
         Ok(())
     }
 
     #[tokio::test]
-    async fn new_news_fldr_denied_without_news_create_fldr() {
+    async fn new_news_fldr_denied_without_news_create_fldr() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let mut access = Access::all();
         access.remove(Access::NEWS_CREATE_FLDR);
@@ -563,8 +565,9 @@ mod tests {
             Opcode::NewNewsFldr,
             1,
             vec![Field::string(FieldId::FileName, "Bundle")],
-        );
+        )?;
         assert!(session.on_new_news_fldr(&mkdir, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -587,7 +590,7 @@ mod tests {
                 FieldId::NewsPath,
                 HlPath::new(["Bundle"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         assert!(
             denied_session
                 .on_del_news_item(&delete, &state)
@@ -602,7 +605,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let listdir = request(Opcode::GetNewsCatNameList, 2, vec![]);
+        let listdir = request(Opcode::GetNewsCatNameList, 2, vec![])?;
         let [reply] = session
             .on_get_news_cat_name_list(&listdir, &state)
             .await
@@ -636,7 +639,7 @@ mod tests {
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
                 Field::bytes(FieldId::NewsArtData, b"body text".to_vec()),
             ],
-        );
+        )?;
         let [reply] = session
             .on_post_news_art(&post, &state)
             .await
@@ -645,7 +648,7 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
 
-        let listcategory = request(Opcode::GetNewsArtNameList, 2, vec![path_field()]);
+        let listcategory = request(Opcode::GetNewsArtNameList, 2, vec![path_field()])?;
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
@@ -664,7 +667,7 @@ mod tests {
                 Field::u32(FieldId::NewsArtID, 1),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
             ],
-        );
+        )?;
         let [reply] = session
             .on_get_news_art_data(&getthread, &state)
             .await
@@ -673,12 +676,12 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
         let data = reply
-            .received(encoding)
+            .received(encoding)?
             .field(FieldId::NewsArtData)
             .map(|f| f.as_bytes().to_vec());
         assert_eq!(data, Some(b"body text".to_vec()));
         assert_eq!(
-            reply.received(encoding).string(FieldId::NewsArtTitle),
+            reply.received(encoding)?.string(FieldId::NewsArtTitle),
             Some("Hello".to_string())
         );
 
@@ -686,7 +689,7 @@ mod tests {
             Opcode::DelNewsArt,
             4,
             vec![path_field(), Field::u32(FieldId::NewsArtID, 1)],
-        );
+        )?;
         let [reply] = session
             .on_del_news_art(&delete, &state)
             .await
@@ -694,7 +697,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let listcategory = request(Opcode::GetNewsArtNameList, 5, vec![path_field()]);
+        let listcategory = request(Opcode::GetNewsArtNameList, 5, vec![path_field()])?;
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
@@ -731,7 +734,7 @@ mod tests {
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
                 Field::bytes(FieldId::NewsArtData, b"caf\x8e".to_vec()),
             ],
-        );
+        )?;
         let [reply] = roman
             .on_post_news_art(&post, &state)
             .await
@@ -759,14 +762,14 @@ mod tests {
                 Field::u32(FieldId::NewsArtID, 1),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
             ],
-        );
+        )?;
         let [reply] = unicode
             .on_get_news_art_data(&get, &state)
             .await
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
-        let reply = reply.received(encoding);
+        let reply = reply.received(encoding)?;
         let data = reply
             .field(FieldId::NewsArtData)
             .context("no NewsArtData field")?
@@ -787,21 +790,21 @@ mod tests {
                 Opcode::OldPostNews,
                 1,
                 vec![Field::string(FieldId::Data, "\u{e9}".repeat(4000))],
-            );
+            )?;
             session
                 .on_old_post_news(&post, &state)
                 .await
                 .map_err(anyhow::Error::msg)?;
         }
 
-        let get = request(Opcode::GetMsgs, 2, vec![]);
+        let get = request(Opcode::GetMsgs, 2, vec![])?;
         let reply = session.on_get_msgs(&get, &state).await;
         let [reply] = reply
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
-        let reply = reply.received(utf8);
+        let reply = reply.received(utf8)?;
         let data = reply
             .field(FieldId::Data)
             .context("no Data field")?
@@ -829,7 +832,7 @@ mod tests {
                 Field::bytes(FieldId::NewsPath, path.try_encode(encoding)?),
                 Field::bytes(FieldId::NewsArtData, b"body".to_vec()),
             ],
-        );
+        )?;
         let [reply] = session
             .on_post_news_art(&post, &state)
             .await
@@ -851,7 +854,7 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
-        let post = request(Opcode::OldPostNews, 1, vec![]);
+        let post = request(Opcode::OldPostNews, 1, vec![])?;
         let [reply] = session
             .on_old_post_news(&post, &state)
             .await
@@ -876,7 +879,7 @@ mod tests {
             Opcode::NewNewsFldr,
             1,
             vec![Field::string(FieldId::FileName, "General")],
-        );
+        )?;
         assert_eq!(session
             .on_new_news_fldr(&mkdir, &state)
             .await, Err("Cannot create news bundle “General” because there is already an item or bundle with that name.".into()));
@@ -884,25 +887,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_news_fldr_without_a_name_or_a_path_names_the_root() {
+    async fn new_news_fldr_without_a_name_or_a_path_names_the_root() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
-        let mkdir = request(Opcode::NewNewsFldr, 1, vec![]);
+        let mkdir = request(Opcode::NewNewsFldr, 1, vec![])?;
         assert_eq!(session
             .on_new_news_fldr(&mkdir, &state)
             .await, Err("Cannot create news bundle “” because there is already an item or bundle with that name.".into()));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn new_news_cat_without_a_name_or_a_path_names_the_root() {
+    async fn new_news_cat_without_a_name_or_a_path_names_the_root() -> anyhow::Result<()> {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
-        let mkcategory = request(Opcode::NewNewsCat, 1, vec![]);
+        let mkcategory = request(Opcode::NewNewsCat, 1, vec![])?;
         assert_eq!(session
             .on_new_news_cat(&mkcategory, &state)
             .await, Err("Cannot create news category “” because there is already an item or bundle with that name.".into()));
+        Ok(())
     }
 
     #[tokio::test]
@@ -918,7 +923,7 @@ mod tests {
                 FieldId::NewsPath,
                 HlPath::new(["General"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
             .await
@@ -951,7 +956,7 @@ mod tests {
                     HlPath::new(["Nope"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert_eq!(session
             .on_new_news_cat(&mkcategory, &state)
             .await, Err("Cannot create news category “General” because the enclosing bundle could not be found.".into()));
@@ -975,7 +980,7 @@ mod tests {
                 FieldId::NewsPath,
                 HlPath::new(["General"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         assert_eq!(
             session.on_del_news_art(&delete, &state).await,
             Err("Cannot delete article because an invalid category or item was specified.".into())
@@ -992,7 +997,7 @@ mod tests {
             Opcode::GetNewsArtData,
             1,
             vec![Field::u32(FieldId::NewsArtID, 1)],
-        );
+        )?;
         assert_eq!(
             session
                 .on_get_news_art_data(&get, &state)
@@ -1025,7 +1030,7 @@ mod tests {
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, Vec::new()),
             ],
-        );
+        )?;
         assert_eq!(
             session.on_post_news_art(&post, &state).await,
             Err("Cannot post article because invalid data was specified.".into())
@@ -1059,7 +1064,7 @@ mod tests {
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"hi".to_vec()),
             ],
-        );
+        )?;
         let state = |policy: Arc<dyn crate::ServerPolicy>| {
             let mut tree = crate::NewsBundle::default();
             let full = crate::NewsCategory::from_articles(
@@ -1107,7 +1112,7 @@ mod tests {
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"x".to_vec()),
             ],
-        );
+        )?;
         assert!(session.on_post_news_art(&post, &state).await.is_err());
         Ok(())
     }

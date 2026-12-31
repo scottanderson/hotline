@@ -145,13 +145,17 @@ impl<'a, K: Kind<FieldState = Built<'a>>> Transaction<K> {
     /// This transaction as a peer reads it after [`TryEncode::try_encode`]
     /// with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
-    pub fn received(&self, encoding: crate::text_encoding::Encoding) -> Transaction<K::Incoming> {
-        Transaction {
+    pub fn received(
+        &self,
+        encoding: crate::text_encoding::Encoding,
+    ) -> Result<Transaction<K::Incoming>> {
+        let fields = Fields(&self.fields).received(encoding)?;
+        Ok(Transaction {
             r#type: self.r#type,
             id: self.id.to_wire(),
             error: self.error,
-            fields: Fields(&self.fields).received(encoding),
-        }
+            fields,
+        })
     }
 }
 
@@ -606,7 +610,7 @@ mod tests {
     fn decode_gives_a_reply_its_id() -> anyhow::Result<()> {
         let bytes = Transaction::request(Opcode::Login, vec![])
             .with_id(42)
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .reply(vec![])
             .try_encode(text_encoding::DEFAULT)?;
         let reply = decoded(&bytes)?.into_reply().context("not a reply")?;
@@ -619,12 +623,12 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let request = Transaction::request(Opcode::KeepConnectionAlive, vec![])
             .with_id(42)
-            .received(encoding);
+            .received(encoding)?;
         let tx = request.reply_error("nope");
         assert_eq!(tx.id, 42);
         assert!(tx.is_error());
         assert_eq!(
-            tx.received(encoding)
+            tx.received(encoding)?
                 .string(FieldId::ErrorText)
                 .context("no ErrorText field")?,
             "nope"
@@ -667,7 +671,7 @@ mod tests {
     }
 
     #[test]
-    fn transaction_debug_shows_known_field_names_regardless_of_direction() {
+    fn transaction_debug_shows_known_field_names_regardless_of_direction() -> anyhow::Result<()> {
         let request = Transaction::request(
             Opcode::SetFileInfo,
             vec![Field::string(FieldId::FileNewName, "new.txt")],
@@ -676,9 +680,12 @@ mod tests {
         assert!(request_debug.contains("myField_FileNewName"));
         assert!(!request_debug.contains("(unrecognized field id)"));
 
-        let reply = request.received(text_encoding::DEFAULT).reply_error("boom");
+        let reply = request
+            .received(text_encoding::DEFAULT)?
+            .reply_error("boom");
         let reply_debug = format!("{reply:?}");
         assert!(reply_debug.contains("myField_ErrorText"));
         assert!(!reply_debug.contains("(unrecognized field id)"));
+        Ok(())
     }
 }

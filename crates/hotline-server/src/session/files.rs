@@ -699,7 +699,7 @@ mod tests {
     use crate::session::test_support::*;
 
     #[tokio::test]
-    async fn download_banner_denied_without_access_extra_banner_get() {
+    async fn download_banner_denied_without_access_extra_banner_get() -> anyhow::Result<()> {
         let state = state_with_banner(std::sync::Arc::new(TestImageBanner {
             format: *b"JPEG",
             bytes: b"hi".to_vec(),
@@ -707,8 +707,9 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::BANNER_GET);
 
-        let get = request(Opcode::DownloadBanner, 1, vec![]);
+        let get = request(Opcode::DownloadBanner, 1, vec![])?;
         assert!(session.on_download_banner(&get, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -721,7 +722,7 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::BANNER_GET);
 
-        let get = request(Opcode::DownloadBanner, 1, vec![]);
+        let get = request(Opcode::DownloadBanner, 1, vec![])?;
         let [reply] = session
             .on_download_banner(&get, &state)
             .await
@@ -731,12 +732,12 @@ mod tests {
         assert!(!reply.is_error());
 
         let reference = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
         let size = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::TransferSize)
             .map(Field::as_u32)
             .context("no TransferSize field")?;
@@ -761,7 +762,7 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::BANNER_GET);
 
-        let get = request(Opcode::DownloadBanner, 1, vec![]);
+        let get = request(Opcode::DownloadBanner, 1, vec![])?;
         let [reply] = session
             .on_download_banner(&get, &state)
             .await
@@ -769,7 +770,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let received = reply.received(text_encoding::DEFAULT);
+        let received = reply.received(text_encoding::DEFAULT)?;
         assert_eq!(
             received.field(FieldId::TransferSize).map(Field::as_u32),
             Some(0)
@@ -810,7 +811,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn download_file_denied_without_download_files() {
+    async fn download_file_denied_without_download_files() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::empty());
 
@@ -818,8 +819,9 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert!(session.on_download_file(&get, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -833,7 +835,7 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -843,18 +845,18 @@ mod tests {
 
         assert!(!reply.is_error());
         let reference = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
         let total_size = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::TransferSize)
             .map(Field::as_u32)
             .context("no TransferSize field")?;
         assert_eq!(total_size, 5 + A_TXT_HEADER_LEN);
         let file_size = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::FileSize)
             .map(Field::as_u32)
             .context("no FileSize field")?;
@@ -896,7 +898,7 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -904,7 +906,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         let total_size = reply.field(FieldId::TransferSize).map(Field::as_u32);
         assert_eq!(total_size, Some(5 + A_TXT_HEADER_LEN + 6));
         let reference = reply.field(FieldId::RefNum).map(Field::as_u32);
@@ -936,7 +938,7 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -958,7 +960,7 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -966,7 +968,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let reference = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
@@ -975,7 +977,7 @@ mod tests {
             Opcode::KillDownload,
             2,
             vec![Field::u32(FieldId::RefNum, reference)],
-        );
+        )?;
         let [reply] = session
             .on_kill_download(&kill, &state)
             .await
@@ -1005,7 +1007,7 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [first_reply] = first_session
             .on_download_file(&first_get, &state)
             .await
@@ -1018,7 +1020,7 @@ mod tests {
             Opcode::DownloadFile,
             2,
             vec![Field::string(FieldId::FileName, "b.txt")],
-        );
+        )?;
         let [second_reply] = second_session
             .on_download_file(&second_get, &state)
             .await
@@ -1026,7 +1028,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let waiting_count = second_reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::WaitingCount)
             .map(Field::as_u32)
             .context("no WaitingCount field")?;
@@ -1035,7 +1037,7 @@ mod tests {
         let mut second_recipient = state.register_recipient(2).await;
 
         let first_reference = first_reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
@@ -1044,7 +1046,7 @@ mod tests {
             .await;
 
         let second_reference = second_reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
@@ -1059,13 +1061,13 @@ mod tests {
         };
         assert_eq!(info.opcode(), Opcode::DownloadInfo);
         assert_eq!(
-            info.received(text_encoding::DEFAULT)
+            info.received(text_encoding::DEFAULT)?
                 .field(FieldId::RefNum)
                 .map(Field::as_u32),
             Some(second_reference)
         );
         assert_eq!(
-            info.received(text_encoding::DEFAULT)
+            info.received(text_encoding::DEFAULT)?
                 .field(FieldId::WaitingCount)
                 .map(Field::as_u32),
             Some(0)
@@ -1104,7 +1106,7 @@ mod tests {
                     .to_vec(),
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -1114,20 +1116,20 @@ mod tests {
 
         assert!(!reply.is_error());
         let total_size = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::TransferSize)
             .map(Field::as_u32)
             .context("no TransferSize field")?;
         assert_eq!(total_size, 5 + A_TXT_HEADER_LEN);
         let file_size = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::FileSize)
             .map(Field::as_u32)
             .context("no FileSize field")?;
         assert_eq!(file_size, 11);
 
         let reference = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
@@ -1159,7 +1161,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(FieldId::FileResumeData, resume.encode().to_vec()),
             ],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -1167,7 +1169,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
 
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         let total_size = reply.field(FieldId::TransferSize).map(Field::as_u32);
         assert_eq!(total_size, Some(5 + A_TXT_HEADER_LEN + 3));
         let file_size = reply.field(FieldId::FileSize).map(Field::as_u32);
@@ -1207,7 +1209,7 @@ mod tests {
                     .to_vec(),
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -1217,7 +1219,7 @@ mod tests {
 
         assert!(!reply.is_error());
         let total_size = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::TransferSize)
             .map(Field::as_u32)
             .context("no TransferSize field")?;
@@ -1239,13 +1241,13 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::bytes(FieldId::FileResumeData, vec![1, 2, 3]),
             ],
-        );
+        )?;
         assert!(session.on_download_file(&get, &state).await.is_err());
         Ok(())
     }
 
     #[tokio::test]
-    async fn download_file_missing_file_is_an_error() {
+    async fn download_file_missing_file_is_an_error() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
@@ -1253,8 +1255,9 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "missing.txt")],
-        );
+        )?;
         assert!(session.on_download_file(&get, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1276,7 +1279,7 @@ mod tests {
                 FieldId::FilePath,
                 HlPath::new(["Drop Box"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         let [reply] = session
             .on_get_file_name_list(&list, &state)
             .await
@@ -1286,7 +1289,7 @@ mod tests {
         assert!(!reply.is_error());
         let reply = reply.into_reply().context("not a reply")?;
         let names: Vec<_> = reply
-            .received(encoding)
+            .received(encoding)?
             .field_list()
             .iter()
             .map(|f| hotline_proto::types::FileNameWithInfo::decode(f.as_bytes(), encoding))
@@ -1311,7 +1314,7 @@ mod tests {
                 FieldId::FilePath,
                 HlPath::new(["Drop Box"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         let [reply] = session
             .on_get_file_name_list(&list, &state)
             .await
@@ -1345,7 +1348,7 @@ mod tests {
                     HlPath::new(["Drop Box"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_download_file(&get, &state).await.is_err());
         Ok(())
     }
@@ -1370,7 +1373,7 @@ mod tests {
                     HlPath::new(["Drop Box"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
@@ -1411,7 +1414,7 @@ mod tests {
                     HlPath::default().try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_move_file(&r#move, &state).await.is_err());
         let requester = FileRequester { login: "" };
         assert!(
@@ -1447,7 +1450,7 @@ mod tests {
                     HlPath::default().try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_make_file_alias(&alias, &state).await.is_err());
         let requester = FileRequester { login: "" };
         assert!(
@@ -1479,7 +1482,7 @@ mod tests {
                     HlPath::new(["Drop Box"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_get_file_info(&getinfo, &state).await.is_err());
         Ok(())
     }
@@ -1499,7 +1502,7 @@ mod tests {
                 Field::string(FieldId::FileName, "Drop Box"),
                 Field::bytes(FieldId::FilePath, HlPath::default().try_encode(encoding)?),
             ],
-        );
+        )?;
         assert!(session.on_new_folder(&mkdir, &state).await.is_err());
         Ok(())
     }
@@ -1525,7 +1528,7 @@ mod tests {
                     HlPath::new(["Drop Box"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
         Ok(())
     }
@@ -1551,7 +1554,7 @@ mod tests {
                     HlPath::new(["Drop Box"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
@@ -1583,7 +1586,8 @@ mod tests {
             ),
         ];
         fields.extend(extra);
-        Ok(request(opcode, 1, fields))
+        let request = request(opcode, 1, fields)?;
+        Ok(request)
     }
 
     #[tokio::test]
@@ -1619,7 +1623,7 @@ mod tests {
         assert!(!reply.is_error());
         let u32_field = |id| {
             reply
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(id)
                 .map(Field::as_u32)
                 .context("no field with this ID")
@@ -1665,7 +1669,7 @@ mod tests {
         assert!(!reply.is_error());
         assert_eq!(
             reply
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::FldrItemCount)
                 .map(Field::as_u32),
             Some(0)
@@ -1688,7 +1692,7 @@ mod tests {
                 Field::string(FieldId::FileName, "empty.txt"),
                 Field::u16(FieldId::FileXferOptions, 2),
             ],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -1698,7 +1702,7 @@ mod tests {
         assert!(!reply.is_error());
         assert_eq!(
             reply
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::TransferSize)
                 .map(Field::as_u32),
             Some(0)
@@ -1723,7 +1727,7 @@ mod tests {
                 Field::string(FieldId::FileName, "empty.txt"),
                 Field::u32(FieldId::FileXferOptions, 2),
             ],
-        );
+        )?;
         let [reply] = session
             .on_download_file(&get, &state)
             .await
@@ -1745,7 +1749,7 @@ mod tests {
             Opcode::DownloadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         session
             .on_download_file(&get, &state)
             .await
@@ -1754,7 +1758,7 @@ mod tests {
             Opcode::DownloadFile,
             2,
             vec![Field::string(FieldId::FileName, "b.txt")],
-        );
+        )?;
         assert!(session.on_download_file(&missing, &state).await.is_err());
 
         assert_eq!(
@@ -1820,11 +1824,13 @@ mod tests {
                 vec![Field::string(FieldId::FileName, name)],
             )
         };
+        let new_file = put("new.txt")?;
         session
-            .on_upload_file(&put("new.txt"), &state)
+            .on_upload_file(&new_file, &state)
             .await
             .map_err(anyhow::Error::msg)?;
-        let taken = session.on_upload_file(&put("taken.txt"), &state).await;
+        let taken_file = put("taken.txt")?;
+        let taken = session.on_upload_file(&taken_file, &state).await;
         assert!(taken.is_err());
 
         assert_eq!(
@@ -1910,7 +1916,7 @@ mod tests {
         assert_eq!(info.file_type, *b"fldr");
 
         let reference = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .field(FieldId::RefNum)
             .map(Field::as_u32)
             .context("no RefNum field")?;
@@ -1988,7 +1994,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_outside_a_dropbox_is_denied_without_upload_anywhere() {
+    async fn upload_file_outside_a_dropbox_is_denied_without_upload_anywhere() -> anyhow::Result<()>
+    {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let mut access = Access::all();
         access.remove(Access::UPLOAD_ANYWHERE);
@@ -1998,10 +2005,11 @@ mod tests {
             Opcode::UploadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert_eq!(session
             .on_upload_file(&put, &state)
             .await, Err("Cannot accept upload of the file “a.txt” because you are only allowed to upload to the “Uploads” folder.".into()));
+        Ok(())
     }
 
     #[tokio::test]
@@ -2024,7 +2032,7 @@ mod tests {
                     hotline_proto::types::HlPath::new(["Uploads"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
@@ -2053,11 +2061,13 @@ mod tests {
             )
         };
 
+        let too_large = put(101)?;
         assert_eq!(session
-            .on_upload_file(&put(101), &state)
+            .on_upload_file(&too_large, &state)
             .await, Err("Cannot accept upload of the file “a.txt” because there is not enough free disk space.".into()));
+        let fits = put(100)?;
         let [reply] = session
-            .on_upload_file(&put(100), &state)
+            .on_upload_file(&fits, &state)
             .await
             .map_err(anyhow::Error::msg)?
             .try_into()
@@ -2111,7 +2121,7 @@ mod tests {
             Opcode::UploadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert_eq!(session
             .on_upload_file(&put, &state)
             .await, Err("Cannot accept upload because there is already a file named “a.txt”. Try choosing a different name.".into()));
@@ -2130,7 +2140,7 @@ mod tests {
             Opcode::UploadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert!(session.on_upload_file(&put, &state).await.is_err());
         assert!(
             state
@@ -2141,7 +2151,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_rejects_a_second_upload_before_the_first_connects() {
+    async fn upload_file_rejects_a_second_upload_before_the_first_connects() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
@@ -2149,11 +2159,12 @@ mod tests {
             Opcode::UploadFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert!(session.on_upload_file(&put, &state).await.is_ok());
         assert_eq!(session
             .on_upload_file(&put, &state)
             .await, Err("Cannot accept upload because there is already a file named “a.txt”. Try choosing a different name.".into()));
+        Ok(())
     }
 
     #[tokio::test]
@@ -2174,7 +2185,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
-        );
+        )?;
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
@@ -2182,7 +2193,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         let reference = reply
             .field(FieldId::RefNum)
             .map(Field::as_u32)
@@ -2217,7 +2228,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
-        );
+        )?;
         assert_eq!(
             session
                 .on_upload_file(&put, &state)
@@ -2245,14 +2256,14 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
-        );
+        )?;
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         let resume_field = reply
             .field(FieldId::FileResumeData)
             .context("no FileResumeData field")?;
@@ -2294,7 +2305,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
-        );
+        )?;
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
@@ -2344,7 +2355,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
-        );
+        )?;
         let [reply] = session
             .on_upload_file(&put, &state)
             .await
@@ -2352,7 +2363,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let reply = reply.received(text_encoding::DEFAULT);
+        let reply = reply.received(text_encoding::DEFAULT)?;
         let resume_field = reply
             .field(FieldId::FileResumeData)
             .context("no FileResumeData field")?;
@@ -2377,7 +2388,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_resume_of_a_missing_file_is_an_error() {
+    async fn upload_file_resume_of_a_missing_file_is_an_error() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
@@ -2388,11 +2399,12 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::u16(FieldId::FileXferOptions, 1),
             ],
-        );
+        )?;
         assert_eq!(
             session.on_upload_file(&put, &state).await,
             Err("Cannot resume upload of the file “a.txt” because it does not exist.".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -2412,7 +2424,7 @@ mod tests {
                     HlPath::new(["Nope"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert_eq!(session
             .on_upload_file(&put, &state)
             .await, Err("Cannot accept upload of the file “a.txt” because the specified folder could not be found.".into()));
@@ -2437,7 +2449,7 @@ mod tests {
                     HlPath::new(["a.txt"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_upload_file(&put, &state).await.is_err());
         Ok(())
     }
@@ -2453,7 +2465,7 @@ mod tests {
             Opcode::DeleteFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
@@ -2482,13 +2494,13 @@ mod tests {
             Opcode::DeleteFile,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert!(session.on_delete_file(&delete, &state).await.is_err());
         Ok(())
     }
 
     #[tokio::test]
-    async fn delete_file_missing_file_is_an_error() {
+    async fn delete_file_missing_file_is_an_error() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
@@ -2496,11 +2508,12 @@ mod tests {
             Opcode::DeleteFile,
             1,
             vec![Field::string(FieldId::FileName, "missing.txt")],
-        );
+        )?;
         assert_eq!(
             session.on_delete_file(&delete, &state).await,
             Err("Cannot delete “missing.txt” because it does not exist or cannot be found.".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -2519,7 +2532,7 @@ mod tests {
                 FieldId::FilePath,
                 HlPath::new(["Sub", "a.txt"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
@@ -2552,7 +2565,7 @@ mod tests {
                     HlPath::new(["Nope"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert_eq!(
             session
                 .on_new_folder(&mkdir, &state)
@@ -2575,7 +2588,7 @@ mod tests {
             Opcode::NewFolder,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert_eq!(session
             .on_new_folder(&mkdir, &state)
             .await, Err("Cannot create folder “a.txt” because there is already a file or folder with that name.".into()));
@@ -2600,7 +2613,7 @@ mod tests {
                     HlPath::new(["Nope"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert_eq!(
             session.on_move_file(&move_tx, &state).await,
             Err("Cannot move “a.txt” because the destination folder could not be found.".into())
@@ -2609,7 +2622,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn make_file_alias_of_a_missing_file_is_an_error() {
+    async fn make_file_alias_of_a_missing_file_is_an_error() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
@@ -2617,7 +2630,7 @@ mod tests {
             Opcode::MakeFileAlias,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert_eq!(
             session.on_make_file_alias(&alias, &state).await,
             Err("Cannot make alias because there is no file/folder named “a.txt”.".into())
@@ -2628,6 +2641,7 @@ mod tests {
                 .file_exists(requester, &HlPath::default(), "a.txt")
                 .await
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -2643,7 +2657,7 @@ mod tests {
             Opcode::DeleteFile,
             1,
             vec![Field::string(FieldId::FileName, partial.clone())],
-        );
+        )?;
         let [reply] = session
             .on_delete_file(&delete, &state)
             .await
@@ -2674,7 +2688,7 @@ mod tests {
             Opcode::NewFolder,
             1,
             vec![Field::string(FieldId::FileName, "NewFolder")],
-        );
+        )?;
         let [reply] = session
             .on_new_folder(&mkdir, &state)
             .await
@@ -2699,7 +2713,7 @@ mod tests {
             Opcode::NewFolder,
             1,
             vec![Field::string(FieldId::FileName, "AC/DC")],
-        );
+        )?;
         let [reply] = session
             .on_new_folder(&mkdir, &state)
             .await
@@ -2716,7 +2730,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_folder_denied_without_create_folders() {
+    async fn new_folder_denied_without_create_folders() -> anyhow::Result<()> {
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let mut access = Access::all();
         access.remove(Access::CREATE_FOLDER);
@@ -2726,8 +2740,9 @@ mod tests {
             Opcode::NewFolder,
             1,
             vec![Field::string(FieldId::FileName, "NewFolder")],
-        );
+        )?;
         assert!(session.on_new_folder(&mkdir, &state).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -2738,7 +2753,7 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::FILE_LIST);
 
-        let list = request(Opcode::GetFileNameList, 1, vec![]);
+        let list = request(Opcode::GetFileNameList, 1, vec![])?;
         assert!(session.on_get_file_name_list(&list, &state).await.is_err());
         Ok(())
     }
@@ -2755,7 +2770,7 @@ mod tests {
             Opcode::GetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         assert!(session.on_get_file_info(&getinfo, &state).await.is_err());
         Ok(())
     }
@@ -2773,7 +2788,7 @@ mod tests {
             Opcode::GetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
@@ -2783,19 +2798,19 @@ mod tests {
         assert!(!reply.is_error());
         assert_eq!(
             reply
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::FileName)
                 .context("no FileName field")?,
             "a.txt"
         );
         assert_eq!(
             reply
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::FileSize)
                 .map(Field::as_u32),
             Some(5)
         );
-        let reply = reply.received(encoding);
+        let reply = reply.received(encoding)?;
         assert_eq!(reply.string(FieldId::FileType).as_deref(), Some("TEXT"));
         assert_eq!(
             reply.string(FieldId::FileTypeString).as_deref(),
@@ -2823,14 +2838,14 @@ mod tests {
             Opcode::GetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "Top")],
-        );
+        )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
-        let reply = reply.received(encoding);
+        let reply = reply.received(encoding)?;
         assert_eq!(
             reply.string(FieldId::FileTypeString).as_deref(),
             Some("Folder")
@@ -2857,14 +2872,14 @@ mod tests {
             Opcode::GetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "a.gif")],
-        );
+        )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
             .map_err(anyhow::Error::msg)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
-        let reply = reply.received(encoding);
+        let reply = reply.received(encoding)?;
         assert_eq!(
             reply.string(FieldId::FileTypeString).as_deref(),
             Some("GIFf")
@@ -2893,7 +2908,7 @@ mod tests {
                 FieldId::FilePath,
                 HlPath::new(["a.txt"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
@@ -2903,7 +2918,7 @@ mod tests {
         assert!(!reply.is_error());
         assert_eq!(
             reply
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::FileName)
                 .context("no FileName field")?,
             "a.txt"
@@ -2925,7 +2940,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileNewName, "b.txt"),
             ],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -2965,7 +2980,7 @@ mod tests {
                 Field::string(FieldId::FileNewName, "b.txt"),
                 Field::string(FieldId::FileComment, "a note"),
             ],
-        );
+        )?;
         let files = || -> std::io::Result<_> {
             let files = crate::file::InMemoryFileProvider::default();
             files.seed(&HlPath::default(), "a.txt", *b"hi")?;
@@ -3009,7 +3024,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileNewName, "b/c.txt"),
             ],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -3041,7 +3056,7 @@ mod tests {
                 Field::string(FieldId::FileName, partial.clone()),
                 Field::string(FieldId::FileNewName, "b.txt"),
             ],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -3089,7 +3104,7 @@ mod tests {
                     HlPath::new(["Sub"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
@@ -3127,7 +3142,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileNewName, "b.txt"),
             ],
-        );
+        )?;
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
         Ok(())
     }
@@ -3149,7 +3164,7 @@ mod tests {
                 Field::string(FieldId::FileName, "Drop Box"),
                 Field::string(FieldId::FileNewName, "Box"),
             ],
-        );
+        )?;
         assert_eq!(
             session.on_set_file_info(&setinfo, &state).await,
             Err("You are not allowed to rename drop boxes.".into())
@@ -3174,7 +3189,7 @@ mod tests {
                 Field::string(FieldId::FileName, "Drop Box"),
                 Field::string(FieldId::FileNewName, "Box"),
             ],
-        );
+        )?;
         let reply = session.on_set_file_info(&setinfo, &state).await;
         assert_eq!(reply, Err("You are not allowed to rename folders.".into()));
         Ok(())
@@ -3194,7 +3209,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileNewName, "a.lnk"),
             ],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -3220,7 +3235,7 @@ mod tests {
             Opcode::SetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -3253,7 +3268,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileComment, "a note"),
             ],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -3266,7 +3281,7 @@ mod tests {
             Opcode::GetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
@@ -3274,7 +3289,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert_eq!(
-            reply.received(encoding).string(FieldId::FileComment),
+            reply.received(encoding)?.string(FieldId::FileComment),
             Some("a note".to_string())
         );
         Ok(())
@@ -3297,7 +3312,7 @@ mod tests {
             Opcode::GetFileInfo,
             1,
             vec![Field::string(FieldId::FileName, "a.txt")],
-        );
+        )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
             .await
@@ -3305,7 +3320,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         let comment = reply
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .string(FieldId::FileComment);
         assert_eq!(comment, Some("x".repeat(255)));
         Ok(())
@@ -3325,7 +3340,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileComment, "x".repeat(300)),
             ],
-        );
+        )?;
         let [reply] = session
             .on_set_file_info(&setinfo, &state)
             .await
@@ -3367,7 +3382,7 @@ mod tests {
                 Field::string(FieldId::FileNewName, "b.txt"),
                 Field::string(FieldId::FileComment, "kept"),
             ],
-        );
+        )?;
         assert!(session.on_set_file_info(&set, &state).await.is_err());
         assert_eq!(
             state
@@ -3402,7 +3417,7 @@ mod tests {
                 Field::string(FieldId::FileName, "a.txt"),
                 Field::string(FieldId::FileComment, "a note"),
             ],
-        );
+        )?;
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
         Ok(())
     }
@@ -3424,7 +3439,7 @@ mod tests {
                 Field::string(FieldId::FileName, "Folder"),
                 Field::string(FieldId::FileComment, "a note"),
             ],
-        );
+        )?;
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
         Ok(())
     }
@@ -3443,7 +3458,7 @@ mod tests {
                 FieldId::FilePath,
                 HlPath::new(["NewFolder"]).try_encode(encoding)?,
             )],
-        );
+        )?;
         let [reply] = session
             .on_new_folder(&mkdir, &state)
             .await
@@ -3478,7 +3493,7 @@ mod tests {
                     HlPath::new(["Sub"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
@@ -3519,7 +3534,7 @@ mod tests {
                 ),
                 // No FileNewPath field: the destination is the root directory.
             ],
-        );
+        )?;
         let [reply] = session
             .on_move_file(&move_tx, &state)
             .await
@@ -3561,7 +3576,7 @@ mod tests {
                     HlPath::new(["Sub"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_move_file(&move_tx, &state).await.is_err());
         Ok(())
     }
@@ -3586,7 +3601,7 @@ mod tests {
                     HlPath::new(["Sub"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         assert!(session.on_make_file_alias(&symlink, &state).await.is_err());
         Ok(())
     }
@@ -3611,7 +3626,7 @@ mod tests {
                     HlPath::new(["Sub"]).try_encode(encoding)?,
                 ),
             ],
-        );
+        )?;
         let [reply] = session
             .on_make_file_alias(&symlink, &state)
             .await

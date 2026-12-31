@@ -2120,7 +2120,7 @@ mod tests {
     }
 
     #[test]
-    fn request_tab_names_the_tab_of_a_chat_line_or_a_news_post() {
+    fn request_tab_names_the_tab_of_a_chat_line_or_a_news_post() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         session.rooms.push(
             JoinedChat {
@@ -2130,23 +2130,18 @@ mod tests {
             }
             .into(),
         );
-        let request =
-            |opcode, fields| Transaction::request(opcode, fields).received(text_encoding::DEFAULT);
-        let chat = |chat_id| request(Opcode::ChatMsg, vec![Field::u32(FieldId::ChatID, chat_id)]);
-        assert_eq!(request_tab(&session, &chat(7)), Some(Tab::Room(7)));
-        assert_eq!(request_tab(&session, &chat(8)), None);
-        assert_eq!(request_tab(&session, &chat(0)), Some(Tab::Chat));
-        assert_eq!(
-            request_tab(&session, &request(Opcode::ChatMsg, Vec::new())),
-            Some(Tab::Chat)
-        );
-        assert_eq!(
-            request_tab(&session, &request(Opcode::NewMsg, Vec::new())),
-            Some(Tab::News)
-        );
-        assert_eq!(
-            request_tab(&session, &request(Opcode::NotifyChatChangeUser, Vec::new())),
-            None
-        );
+        let tab = |opcode, fields| {
+            let request = Transaction::request(opcode, fields);
+            let request = request.received(text_encoding::DEFAULT)?;
+            anyhow::Ok(request_tab(&session, &request))
+        };
+        let chat = |chat_id| tab(Opcode::ChatMsg, vec![Field::u32(FieldId::ChatID, chat_id)]);
+        assert_eq!(chat(7)?, Some(Tab::Room(7)));
+        assert_eq!(chat(8)?, None);
+        assert_eq!(chat(0)?, Some(Tab::Chat));
+        assert_eq!(tab(Opcode::ChatMsg, Vec::new())?, Some(Tab::Chat));
+        assert_eq!(tab(Opcode::NewMsg, Vec::new())?, Some(Tab::News));
+        assert_eq!(tab(Opcode::NotifyChatChangeUser, Vec::new())?, None);
+        Ok(())
     }
 }

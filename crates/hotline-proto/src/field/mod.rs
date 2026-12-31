@@ -135,14 +135,10 @@ impl<'a> Field<Built<'a>> {
 
     /// This field as a peer reads it after [`Field::try_encode`] with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
-    pub(crate) fn received(&self, encoding: Encoding) -> Field<Received> {
-        Field {
-            id: self.id,
-            state: Received {
-                bytes: SmallVec::from_vec(self.state.0.encode(encoding)),
-                encoding,
-            },
-        }
+    pub(crate) fn received(&self, encoding: Encoding) -> Result<Field<Received>> {
+        let encoded = self.try_encode(encoding)?;
+        let (field, _) = Field::decode(&encoded, encoding)?;
+        Ok(field)
     }
 }
 
@@ -338,27 +334,30 @@ mod tests {
     }
 
     #[test]
-    fn u16_field_round_trips() {
+    fn u16_field_round_trips() -> anyhow::Result<()> {
         let f = Field::u16(FieldId::UserID, 42);
         assert_eq!(*f.value(), FieldValue::U16(42));
-        assert_eq!(f.received(text_encoding::DEFAULT).as_u16(), 42);
+        assert_eq!(f.received(text_encoding::DEFAULT)?.as_u16(), 42);
+        Ok(())
     }
 
     #[test]
-    fn as_u16_keeps_the_low_16_bits() {
+    fn as_u16_keeps_the_low_16_bits() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let one = Field::bytes(FieldId::UserID, vec![7]);
-        assert_eq!(one.received(encoding).as_u16(), 7);
+        assert_eq!(one.received(encoding)?.as_u16(), 7);
         let four = Field::bytes(FieldId::UserID, vec![0, 0, 0, 42]);
-        assert_eq!(four.received(encoding).as_u16(), 42);
+        assert_eq!(four.received(encoding)?.as_u16(), 42);
         let wide = Field::bytes(FieldId::UserID, vec![0, 1, 0, 2]);
-        assert_eq!(wide.received(encoding).as_u16(), 2);
+        assert_eq!(wide.received(encoding)?.as_u16(), 2);
+        Ok(())
     }
 
     #[test]
-    fn u64_field_round_trips() {
+    fn u64_field_round_trips() -> anyhow::Result<()> {
         let f = Field::u64(FieldId::UserAccess, u64::MAX);
-        assert_eq!(f.received(text_encoding::DEFAULT).as_u64(), Some(u64::MAX));
+        assert_eq!(f.received(text_encoding::DEFAULT)?.as_u64(), Some(u64::MAX));
+        Ok(())
     }
 
     #[test]
@@ -366,25 +365,26 @@ mod tests {
         let encoding = text_encoding::DEFAULT;
         let small = Field::u32(FieldId::ChatID, 7);
         assert_eq!(small.try_encode(encoding)?.len(), 4 + 2);
-        assert_eq!(small.received(encoding).as_u32(), 7);
+        assert_eq!(small.received(encoding)?.as_u32(), 7);
 
         let large = Field::u32(FieldId::FileSize, u32::MAX);
         assert_eq!(large.try_encode(encoding)?.len(), 4 + 4);
-        assert_eq!(large.received(encoding).as_u32(), u32::MAX);
+        assert_eq!(large.received(encoding)?.as_u32(), u32::MAX);
         Ok(())
     }
 
     #[test]
-    fn as_u32_reads_the_first_4_bytes_of_a_longer_payload() {
+    fn as_u32_reads_the_first_4_bytes_of_a_longer_payload() -> anyhow::Result<()> {
         let encoding = text_encoding::DEFAULT;
         let short = Field::bytes(FieldId::ChatID, vec![0, 7]);
-        assert_eq!(short.received(encoding).as_u32(), 7);
+        assert_eq!(short.received(encoding)?.as_u32(), 7);
 
         let long = Field::bytes(FieldId::ChatID, vec![0, 0, 0, 7]);
-        assert_eq!(long.received(encoding).as_u32(), 7);
+        assert_eq!(long.received(encoding)?.as_u32(), 7);
 
         let longer = Field::bytes(FieldId::ChatID, vec![0, 0, 0, 7, 0, 9]);
-        assert_eq!(longer.received(encoding).as_u32(), 7);
+        assert_eq!(longer.received(encoding)?.as_u32(), 7);
+        Ok(())
     }
 
     #[test]
@@ -393,7 +393,7 @@ mod tests {
         let f = Field::obfuscated_string(FieldId::UserLogin, "guest");
         // On the wire it must NOT be the plaintext bytes.
         assert_ne!(f.try_encode(encoding)?[4..], *b"guest");
-        assert_eq!(f.received(encoding).as_deobfuscated_string(), "guest");
+        assert_eq!(f.received(encoding)?.as_deobfuscated_string(), "guest");
         Ok(())
     }
 

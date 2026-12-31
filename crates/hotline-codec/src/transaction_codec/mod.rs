@@ -255,7 +255,7 @@ mod tests {
     fn server_codec_keeps_the_id_of_a_reply() -> anyhow::Result<()> {
         let reply = Transaction::request(Opcode::Login, vec![])
             .with_id(42)
-            .received(hotline_proto::text_encoding::DEFAULT)
+            .received(hotline_proto::text_encoding::DEFAULT)?
             .reply(vec![]);
 
         let mut buf = BytesMut::new();

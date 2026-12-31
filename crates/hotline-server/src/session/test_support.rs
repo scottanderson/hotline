@@ -38,7 +38,11 @@ pub(super) fn test_session(name: &str, access: Access) -> Session {
 }
 
 /// A request as the server reads it in the default encoding.
-pub(super) fn request(opcode: Opcode, id: u32, fields: Vec<Field>) -> Transaction<IncomingRequest> {
+pub(super) fn request(
+    opcode: Opcode,
+    id: u32,
+    fields: Vec<Field>,
+) -> hotline_proto::Result<Transaction<IncomingRequest>> {
     Transaction::request(opcode, fields)
         .with_id(id)
         .received(text_encoding::DEFAULT)
@@ -47,7 +51,7 @@ pub(super) fn request(opcode: Opcode, id: u32, fields: Vec<Field>) -> Transactio
 /// The error text of `reply`.
 pub(super) fn error_text(reply: &Outgoing) -> anyhow::Result<String> {
     reply
-        .received(text_encoding::DEFAULT)
+        .received(text_encoding::DEFAULT)?
         .string(hotline_proto::FieldId::ErrorText)
         .context("no error text")
 }

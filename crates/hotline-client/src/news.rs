@@ -206,20 +206,21 @@ mod tests {
 
     use super::*;
 
-    fn reply(fields: Vec<Field>) -> Transaction<IncomingReply> {
+    fn reply(fields: Vec<Field>) -> hotline_proto::Result<Transaction<IncomingReply>> {
         Transaction::request(Opcode::GetNewsCatNameList, vec![])
-            .received(text_encoding::DEFAULT)
+            .received(text_encoding::DEFAULT)?
             .reply(fields)
             .received(text_encoding::DEFAULT)
     }
 
     #[test]
     fn category_entries_reads_the_old_field_without_a_323_first() -> anyhow::Result<()> {
-        let entries = category_entries(&reply(vec![
+        let reply = reply(vec![
             Field::bytes(FieldId::NewsCatListData, b"\x01Folder".to_vec()),
             Field::bytes(FieldId::NewsCatListData, b"\xffReadMe".to_vec()),
             Field::bytes(FieldId::NewsCatListData, b"\x0aGeneral".to_vec()),
-        ]))?;
+        ])?;
+        let entries = category_entries(&reply)?;
         let names: Vec<_> = entries.iter().map(NewsCategoryListEntry::name).collect();
         assert_eq!(names, ["Folder", "General"]);
         Ok(())
@@ -231,13 +232,14 @@ mod tests {
             count: 1,
             name: "New".into(),
         };
-        let entries = category_entries(&reply(vec![
+        let reply = reply(vec![
             Field::bytes(
                 FieldId::NewsCatListData15,
                 category.encode(text_encoding::DEFAULT),
             ),
             Field::bytes(FieldId::NewsCatListData, b"\x01Old".to_vec()),
-        ]))?;
+        ])?;
+        let entries = category_entries(&reply)?;
         assert_eq!(entries, [category]);
         Ok(())
     }

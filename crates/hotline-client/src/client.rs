@@ -801,7 +801,7 @@ mod tests {
             TransactionCodec::for_server(EncodingHandle::default()),
         );
         let request = Transaction::request(Opcode::Login, vec![]).with_id(9);
-        let request = request.received(hotline_proto::text_encoding::DEFAULT);
+        let request = request.received(hotline_proto::text_encoding::DEFAULT)?;
         server.send(request.reply(vec![])).await?;
         server
             .send(Transaction::request(Opcode::ServerMsg, vec![]))

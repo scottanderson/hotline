@@ -67,7 +67,10 @@ mod tests {
     use super::*;
     use crate::session::test_support;
 
-    fn server_msg(options: u16, quote: Option<&str>) -> Transaction<IncomingRequest> {
+    fn server_msg(
+        options: u16,
+        quote: Option<&str>,
+    ) -> hotline_proto::Result<Transaction<IncomingRequest>> {
         let mut fields = vec![
             Field::u16(FieldId::UserID, 3),
             Field::string(FieldId::UserName, "Alice"),
@@ -79,9 +82,10 @@ mod tests {
     }
 
     #[test]
-    fn server_msg_waits_to_show_and_writes_a_chat_line() {
+    fn server_msg_waits_to_show_and_writes_a_chat_line() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let _ = session.apply_server_event(&server_msg(1, Some("lunch?")));
+        let event = server_msg(1, Some("lunch?"))?;
+        let _ = session.apply_server_event(&event);
         assert_eq!(
             session.messages.pop_front(),
             Some(PrivateMessage {
@@ -98,28 +102,32 @@ mod tests {
                 .iter()
                 .any(|line| line.text.starts_with("[PM] Alice: hi"))
         );
+        Ok(())
     }
 
     #[test]
-    fn server_msg_takes_no_reply_when_it_is_automatic_or_a_refusal() {
+    fn server_msg_takes_no_reply_when_it_is_automatic_or_a_refusal() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         for options in [2, 3, 4] {
-            let _ = session.apply_server_event(&server_msg(options, None));
+            let event = server_msg(options, None)?;
+            let _ = session.apply_server_event(&event);
         }
         assert!(session.messages.iter().all(|message| !message.reply));
+        Ok(())
     }
 
     #[test]
     fn server_msg_takes_a_reply_for_an_unknown_option() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let _ = session.apply_server_event(&server_msg(0, Some("")));
+        let event = server_msg(0, Some(""))?;
+        let _ = session.apply_server_event(&event);
         let message = session.messages.pop_front().context("missing")?;
         assert_eq!((message.reply, message.quote), (true, None));
         Ok(())
     }
 
     #[test]
-    fn server_msg_without_a_user_id_writes_only_the_chat_line() {
+    fn server_msg_without_a_user_id_writes_only_the_chat_line() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let message = test_support::request(
             Opcode::ServerMsg,
@@ -127,7 +135,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::string(FieldId::Data, "hi"),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&message);
         assert!(session.messages.is_empty());
         assert!(
@@ -136,14 +144,17 @@ mod tests {
                 .iter()
                 .any(|line| &*line.text == "[PM] Alice: hi")
         );
+        Ok(())
     }
 
     #[test]
-    fn server_msg_keeps_no_more_than_the_limit() {
+    fn server_msg_keeps_no_more_than_the_limit() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         for _ in 0..=MAX_MESSAGES {
-            let _ = session.apply_server_event(&server_msg(1, None));
+            let event = server_msg(1, None)?;
+            let _ = session.apply_server_event(&event);
         }
         assert_eq!(session.messages.len(), MAX_MESSAGES);
+        Ok(())
     }
 }

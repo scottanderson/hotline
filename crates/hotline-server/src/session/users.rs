@@ -311,14 +311,15 @@ mod tests {
     use crate::state::RecipientMessage;
 
     #[tokio::test]
-    async fn get_user_name_list_denied_without_user_getlist() {
+    async fn get_user_name_list_denied_without_user_getlist() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.remove(AccessExtra::USER_GETLIST);
         let state = Arc::<SharedState>::default();
-        let request = request(Opcode::GetUserNameList, 1, vec![]);
+        let request = request(Opcode::GetUserNameList, 1, vec![])?;
 
         let replies = session.on_get_user_name_list(&request, &state).await;
         assert!(replies.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -345,13 +346,13 @@ mod tests {
                 })
                 .await;
         }
-        let request = request(Opcode::GetUserNameList, 1, vec![]);
+        let request = request(Opcode::GetUserNameList, 1, vec![])?;
 
         let reply = session.on_get_user_name_list(&request, &state).await;
         let reply = &reply.map_err(anyhow::Error::msg)?[0];
         let encoding = text_encoding::DEFAULT;
         let ids: Vec<u16> = reply
-            .received(encoding)
+            .received(encoding)?
             .fields(FieldId::UserNameWithInfo)
             .map(|f| UserNameWithInfo::decode(f.as_bytes(), encoding).map(|entry| entry.user_id))
             .collect::<Result<_, _>>()?;
@@ -386,12 +387,12 @@ mod tests {
                 automatic_response: None,
             })
             .await;
-        let request = request(Opcode::GetUserNameList, 1, vec![]);
+        let request = request(Opcode::GetUserNameList, 1, vec![])?;
 
         let reply = session.on_get_user_name_list(&request, &state).await;
         let reply = &reply.map_err(anyhow::Error::msg)?[0];
         let entry = reply
-            .received(sjis)
+            .received(sjis)?
             .field(FieldId::UserNameWithInfo)
             .map(|f| UserNameWithInfo::decode(f.as_bytes(), sjis))
             .context("expected bob's user list entry")??;
@@ -400,17 +401,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_client_info_text_without_a_user_id_finds_no_client() {
+    async fn get_client_info_text_without_a_user_id_finds_no_client() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
 
-        let request = request(Opcode::GetClientInfoText, 1, vec![]);
+        let request = request(Opcode::GetClientInfoText, 1, vec![])?;
         let replies = session.on_get_client_info_text(&request, &state).await;
 
         assert_eq!(
             replies,
             Err("Cannot get info for the specified client because it does not exist.".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -440,12 +442,12 @@ mod tests {
             Opcode::GetClientInfoText,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
 
         let reply = session.on_get_client_info_text(&request, &state).await;
         let reply = &reply.map_err(anyhow::Error::msg)?[0];
         let text = reply
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert!(text.starts_with(
@@ -485,20 +487,20 @@ mod tests {
             Opcode::GetClientInfoText,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
 
         let reply = session.on_get_client_info_text(&request, &state).await;
         let reply = &reply.map_err(anyhow::Error::msg)?[0];
         assert_eq!(
             reply
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::UserName)
                 .context("no UserName field")?,
             "Bob"
         );
         assert!(reply.field(FieldId::UserID).is_none());
         let text = reply
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert!(text.contains(
@@ -577,12 +579,12 @@ mod tests {
             Opcode::GetClientInfoText,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
 
         let reply = session.on_get_client_info_text(&request, &state).await;
         let reply = &reply.map_err(anyhow::Error::msg)?[0];
         let text = reply
-            .received(encoding)
+            .received(encoding)?
             .string(FieldId::Data)
             .context("no Data field")?;
         assert!(text.contains(
@@ -596,16 +598,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kick_denied_without_privilege() {
+    async fn kick_denied_without_privilege() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::empty());
         let state = Arc::<SharedState>::default();
         let request = request(
             Opcode::DisconnectUser,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
         let replies = session.on_disconnect_user(&request, &state).await;
         assert!(replies.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -617,7 +620,7 @@ mod tests {
             Opcode::DisconnectUser,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
         let replies = session.on_disconnect_user(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert_eq!(replies.len(), 1);
@@ -632,7 +635,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disconnect_user_names_a_protected_user() {
+    async fn disconnect_user_names_a_protected_user() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
         state.insert_user(test_user(2, "Bob")).await;
@@ -641,13 +644,14 @@ mod tests {
             Opcode::DisconnectUser,
             1,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
         let replies = session.on_disconnect_user(&request, &state).await;
 
         assert_eq!(
             replies,
             Err("You are not allowed to disconnect user “Bob” (user is protected).".into())
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -668,7 +672,7 @@ mod tests {
                 Field::u16(FieldId::Options, 2),
                 Field::string(FieldId::Data, "x".repeat(70)),
             ],
-        );
+        )?;
         let replies = session.on_disconnect_user(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
@@ -716,7 +720,7 @@ mod tests {
                 Field::u16(FieldId::UserID, 2),
                 Field::u16(FieldId::Options, 1),
             ],
-        );
+        )?;
         let replies = session.on_disconnect_user(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
@@ -742,7 +746,7 @@ mod tests {
     async fn kick_with_missing_uid_replies_success() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::all());
         let state = Arc::<SharedState>::default();
-        let request = request(Opcode::DisconnectUser, 1, vec![]);
+        let request = request(Opcode::DisconnectUser, 1, vec![])?;
         let replies = session.on_disconnect_user(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert_eq!(replies.len(), 1);
@@ -751,46 +755,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_122nd_transaction_in_a_minute_bans_and_disconnects() {
+    async fn the_122nd_transaction_in_a_minute_bans_and_disconnects() -> anyhow::Result<()> {
         let state = state_with_flood();
         let mut session = test_session("Alice", Access::all());
         let mut rx = state.register_recipient(session.user_id).await;
-        let ping = || request(Opcode::KeepConnectionAlive, 1, vec![]);
+        let ping = request(Opcode::KeepConnectionAlive, 1, vec![])?;
         let config = ServerConfig::default();
 
         for _ in 0..121 {
-            assert_eq!(session.handle(&ping(), &state, &config).await.len(), 1);
+            assert_eq!(session.handle(&ping, &state, &config).await.len(), 1);
         }
-        let replies = session.handle(&ping(), &state, &config).await;
+        let replies = session.handle(&ping, &state, &config).await;
 
         assert!(replies.is_empty());
         assert!(rx.is_ended());
         assert!(rx.try_recv().is_err(), "a flood ban sends no wire notice");
         assert!(state.is_banned(session.remote_addr.ip()).await.is_some());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn the_122nd_transaction_in_a_minute_leaves_the_user_away() {
+    async fn the_122nd_transaction_in_a_minute_leaves_the_user_away() -> anyhow::Result<()> {
         let state = state_with_flood();
         let mut session = test_session("Alice", Access::all());
         let _rx = state.register_recipient(session.user_id).await;
-        let ping = || request(Opcode::KeepConnectionAlive, 1, vec![]);
+        let ping = request(Opcode::KeepConnectionAlive, 1, vec![])?;
         let config = ServerConfig::default();
 
         session.is_away = true;
-        session.handle(&ping(), &state, &config).await;
+        session.handle(&ping, &state, &config).await;
         assert!(!session.is_away);
         for _ in 1..121 {
-            session.handle(&ping(), &state, &config).await;
+            session.handle(&ping, &state, &config).await;
         }
         session.is_away = true;
-        session.handle(&ping(), &state, &config).await;
+        session.handle(&ping, &state, &config).await;
 
         assert!(session.is_away);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn can_spam_exempts_a_session_from_the_flood_policy() {
+    async fn can_spam_exempts_a_session_from_the_flood_policy() -> anyhow::Result<()> {
         let state = state_with_flood();
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::CAN_SPAM);
@@ -798,51 +804,41 @@ mod tests {
         let config = ServerConfig::default();
 
         for _ in 0..200 {
-            let replies = session
-                .handle(
-                    &request(Opcode::KeepConnectionAlive, 1, vec![]),
-                    &state,
-                    &config,
-                )
-                .await;
+            let ping = request(Opcode::KeepConnectionAlive, 1, vec![])?;
+            let replies = session.handle(&ping, &state, &config).await;
             assert_eq!(replies.len(), 1);
         }
         assert!(
             rx.try_recv().is_err(),
             "exempt session was never disconnected"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn the_sixth_identical_private_message_bans() {
+    async fn the_sixth_identical_private_message_bans() -> anyhow::Result<()> {
         let state = state_with_flood();
         let session = test_session("Alice", Access::all());
         let rx = state.register_recipient(session.user_id).await;
-        let message = || {
-            request(
-                Opcode::SendInstantMsg,
-                1,
-                vec![
-                    Field::u16(FieldId::UserID, 2),
-                    Field::string(FieldId::Data, "buy now"),
-                ],
-            )
-        };
+        let message = request(
+            Opcode::SendInstantMsg,
+            1,
+            vec![
+                Field::u16(FieldId::UserID, 2),
+                Field::string(FieldId::Data, "buy now"),
+            ],
+        )?;
 
         for _ in 0..5 {
-            assert!(
-                session
-                    .on_send_instant_msg(&message(), &state)
-                    .await
-                    .is_err()
-            );
+            assert!(session.on_send_instant_msg(&message, &state).await.is_err());
         }
 
         assert_eq!(
-            session.on_send_instant_msg(&message(), &state).await,
+            session.on_send_instant_msg(&message, &state).await,
             Ok(vec![])
         );
         assert!(rx.is_ended());
+        Ok(())
     }
 
     #[tokio::test]
@@ -853,7 +849,7 @@ mod tests {
             Opcode::UserBroadcast,
             1,
             vec![Field::string(FieldId::Data, "buy now")],
-        );
+        )?;
         for _ in 0..5 {
             session
                 .on_user_broadcast(&broadcast, &state)
@@ -887,7 +883,7 @@ mod tests {
                 Field::u16(FieldId::UserID, 42),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
@@ -899,7 +895,7 @@ mod tests {
             .context("expected a Msg request")?;
         assert_eq!(
             delivered
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "hi there"
@@ -926,7 +922,7 @@ mod tests {
                 Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
@@ -938,7 +934,7 @@ mod tests {
             .context("expected a Msg request")?;
         assert_eq!(
             delivered
-                .received(text_encoding::DEFAULT)
+                .received(text_encoding::DEFAULT)?
                 .field(FieldId::Options)
                 .context("no Options field")?
                 .as_u16(),
@@ -969,21 +965,21 @@ mod tests {
                 Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
             replies[0]
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "Bob does not accept private messages."
         );
         assert_eq!(
             replies[0]
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::Options)
                 .context("no Options field")?
                 .as_u16(),
@@ -1018,21 +1014,21 @@ mod tests {
                 Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
         assert_eq!(replies.len(), 2);
         assert_eq!(
             replies[0]
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "At lunch, back soon."
         );
         assert_eq!(
             replies[0]
-                .received(encoding)
+                .received(encoding)?
                 .field(FieldId::Options)
                 .context("no Options field")?
                 .as_u16(),
@@ -1045,7 +1041,7 @@ mod tests {
             .context("automatic response still lets the message through")?;
         assert_eq!(
             delivered
-                .received(encoding)
+                .received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?,
             "hi there"
@@ -1073,7 +1069,7 @@ mod tests {
                 Field::u16(FieldId::Options, MsgOption::UserMessage.into()),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
 
@@ -1103,7 +1099,7 @@ mod tests {
                 Field::string(FieldId::QuotingMsg, konnichiwa),
             ],
         )
-        .received(sjis);
+        .received(sjis)?;
         session
             .on_send_instant_msg(&request, &state)
             .await
@@ -1116,7 +1112,7 @@ mod tests {
             .context("expected a ServerMsg request")?;
         assert_eq!(
             delivered
-                .received(utf8)
+                .received(utf8)?
                 .string(FieldId::QuotingMsg)
                 .as_deref(),
             Some(konnichiwa)
@@ -1139,7 +1135,7 @@ mod tests {
                 Field::string(FieldId::Data, "hi"),
                 Field::string(FieldId::QuotingMsg, ""),
             ],
-        );
+        )?;
         session
             .on_send_instant_msg(&request, &state)
             .await
@@ -1177,8 +1173,9 @@ mod tests {
             (2, "Alice does not accept private messages."),
             (3, "Alice does not accept private chats."),
         ] {
+            let message = send(option)?;
             session
-                .on_send_instant_msg(&send(option), &state)
+                .on_send_instant_msg(&message, &state)
                 .await
                 .map_err(anyhow::Error::msg)?;
             let delivered = target_rx
@@ -1188,7 +1185,7 @@ mod tests {
                 .context("expected a ServerMsg request")?;
             assert_eq!(
                 delivered
-                    .received(encoding)
+                    .received(encoding)?
                     .string(FieldId::Data)
                     .as_deref(),
                 Some(text)
@@ -1217,8 +1214,9 @@ mod tests {
             )
         };
 
+        let message = send("m".repeat(5000))?;
         session
-            .on_send_instant_msg(&send("m".repeat(5000)), &state)
+            .on_send_instant_msg(&message, &state)
             .await
             .map_err(anyhow::Error::msg)?;
         let delivered = target_rx
@@ -1226,7 +1224,7 @@ mod tests {
             .ok()
             .and_then(RecipientMessage::into_request)
             .context("expected a ServerMsg request")?
-            .received(encoding);
+            .received(encoding)?;
         let limits = state.policy().text_limits();
         assert_eq!(
             delivered
@@ -1243,9 +1241,8 @@ mod tests {
             limits.message.context("no limit is set")?
         );
 
-        let replies = session
-            .on_send_instant_msg(&send(String::new()), &state)
-            .await;
+        let empty = send(String::new())?;
+        let replies = session.on_send_instant_msg(&empty, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies.last().context("no reply")?.is_error());
         assert!(target_rx.try_recv().is_err());
@@ -1266,8 +1263,8 @@ mod tests {
             Opcode::SendInstantMsg,
             1,
             vec![Field::u16(FieldId::UserID, 42)],
-        );
-        let broadcast = request(Opcode::UserBroadcast, 2, vec![]);
+        )?;
+        let broadcast = request(Opcode::UserBroadcast, 2, vec![])?;
 
         let state = Arc::<SharedState>::default();
         let mut target_rx = state.register_recipient(42).await;
@@ -1303,7 +1300,7 @@ mod tests {
                 Field::u16(FieldId::UserID, 42),
                 Field::string(FieldId::Data, "hi"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
 
         assert_eq!(
@@ -1328,7 +1325,7 @@ mod tests {
                 Field::u16(FieldId::UserID, 42),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
@@ -1337,7 +1334,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn msg_denied_without_send_message_or_access_extra_msg() {
+    async fn msg_denied_without_send_message_or_access_extra_msg() -> anyhow::Result<()> {
         let mut session = test_session("Alice", Access::empty());
         session.access_extra.remove(AccessExtra::MSG_OVERRIDE);
         let state = Arc::<SharedState>::default();
@@ -1349,9 +1346,10 @@ mod tests {
                 Field::u16(FieldId::UserID, 42),
                 Field::string(FieldId::Data, "hi there"),
             ],
-        );
+        )?;
         let replies = session.on_send_instant_msg(&request, &state).await;
         assert!(replies.is_err());
+        Ok(())
     }
 
     #[tokio::test]
@@ -1368,8 +1366,9 @@ mod tests {
             )
         };
 
+        let message = broadcast("b".repeat(5000))?;
         session
-            .on_user_broadcast(&broadcast("b".repeat(5000)), &state)
+            .on_user_broadcast(&message, &state)
             .await
             .map_err(anyhow::Error::msg)?;
         let sent = rx
@@ -1378,7 +1377,7 @@ mod tests {
             .and_then(RecipientMessage::into_request)
             .context("expected a UserBroadcast request")?;
         assert_eq!(
-            sent.received(encoding)
+            sent.received(encoding)?
                 .string(FieldId::Data)
                 .context("no Data field")?
                 .len(),
@@ -1389,9 +1388,8 @@ mod tests {
                 .context("no limit is set")?
         );
 
-        let replies = session
-            .on_user_broadcast(&broadcast(String::new()), &state)
-            .await;
+        let empty = broadcast(String::new())?;
+        let replies = session.on_user_broadcast(&empty, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
         assert!(rx.try_recv().is_err());
@@ -1415,7 +1413,7 @@ mod tests {
             Opcode::UserBroadcast,
             vec![Field::string(FieldId::Data, konnichiwa)],
         )
-        .received(utf8);
+        .received(utf8)?;
         session
             .on_user_broadcast(&request, &state)
             .await
@@ -1431,8 +1429,8 @@ mod tests {
         let to_utf8 = next(&mut utf8_rx)?;
         assert_eq!(to_sjis, to_utf8);
 
-        let sjis_data = to_sjis.received(sjis);
-        let utf8_data = to_utf8.received(utf8);
+        let sjis_data = to_sjis.received(sjis)?;
+        let utf8_data = to_utf8.received(utf8)?;
         let bytes = |tx: &Transaction<IncomingRequest>| -> anyhow::Result<Vec<u8>> {
             Ok(tx
                 .field(FieldId::Data)
@@ -1458,7 +1456,7 @@ mod tests {
             Opcode::UserBroadcast,
             1,
             vec![Field::string(FieldId::Data, "server going down")],
-        );
+        )?;
         let replies = session.on_user_broadcast(&request, &state).await;
         let replies = replies.map_err(anyhow::Error::msg)?;
         assert!(!replies[0].is_error());
@@ -1470,7 +1468,7 @@ mod tests {
             .context("expected a UserBroadcast request")?;
         assert_eq!(sent.opcode(), Opcode::UserBroadcast);
         assert_eq!(
-            sent.received(encoding)
+            sent.received(encoding)?
                 .field(FieldId::Data)
                 .context("no Data field")?
                 .as_string(),
@@ -1482,7 +1480,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn message_broadcast_denied_without_privilege() {
+    async fn message_broadcast_denied_without_privilege() -> anyhow::Result<()> {
         let session = test_session("Alice", Access::default());
         let state = Arc::<SharedState>::default();
 
@@ -1490,8 +1488,9 @@ mod tests {
             Opcode::UserBroadcast,
             1,
             vec![Field::string(FieldId::Data, "hi")],
-        );
+        )?;
         let replies = session.on_user_broadcast(&request, &state).await;
         assert!(replies.is_err());
+        Ok(())
     }
 }

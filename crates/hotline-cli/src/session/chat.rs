@@ -237,13 +237,13 @@ mod tests {
         opcode: Opcode,
         chat_id: u32,
         mut fields: Vec<Field>,
-    ) -> Transaction<IncomingRequest> {
+    ) -> hotline_proto::Result<Transaction<IncomingRequest>> {
         fields.push(Field::u32(FieldId::ChatID, chat_id));
         test_support::request(opcode, fields)
     }
 
     #[test]
-    fn invite_to_chat_queues_one_invitation_per_room() {
+    fn invite_to_chat_queues_one_invitation_per_room() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let invite = |chat_id| {
             test_support::request(
@@ -254,54 +254,63 @@ mod tests {
                 ],
             )
         };
-        let _ = session.apply_server_event(&invite(7));
-        let _ = session.apply_server_event(&invite(7));
+        let event = invite(7)?;
+        let _ = session.apply_server_event(&event);
+        let _ = session.apply_server_event(&event);
         assert_eq!(session.invites.len(), 1);
 
         for chat_id in 0..100 {
-            let _ = session.apply_server_event(&invite(chat_id));
+            let event = invite(chat_id)?;
+            let _ = session.apply_server_event(&event);
         }
         assert_eq!(session.invites.len(), MAX_INVITES);
+        Ok(())
     }
 
     #[test]
-    fn chat_msg_with_a_chat_id_goes_to_the_room() {
+    fn chat_msg_with_a_chat_id_goes_to_the_room() -> anyhow::Result<()> {
         let mut session = session_in_room(7);
         let before = session.lines.len();
         let msg = room_request(
             Opcode::ChatMsg,
             7,
             vec![Field::string(FieldId::Data, "\rAlice: hi")],
-        );
+        )?;
         let _ = session.apply_server_event(&msg);
         assert_eq!(session.lines.len(), before);
         assert_eq!(&*session.rooms[0].lines[0].text, "Alice: hi");
+        Ok(())
     }
 
     #[test]
-    fn chat_msg_and_notify_chat_subject_ignore_an_unknown_room() {
+    fn chat_msg_and_notify_chat_subject_ignore_an_unknown_room() -> anyhow::Result<()> {
         let mut session = session_in_room(7);
         let before = session.lines.len();
         let msg = vec![Field::string(FieldId::Data, "\rAlice: hi")];
-        let _ = session.apply_server_event(&room_request(Opcode::ChatMsg, 8, msg));
+        let event = room_request(Opcode::ChatMsg, 8, msg)?;
+        let _ = session.apply_server_event(&event);
         let subject = vec![Field::string(FieldId::ChatSubject, "Plans")];
-        let _ = session.apply_server_event(&room_request(Opcode::NotifyChatSubject, 8, subject));
+        let event = room_request(Opcode::NotifyChatSubject, 8, subject)?;
+        let _ = session.apply_server_event(&event);
         assert_eq!(session.lines.len(), before);
         assert!(session.rooms[0].lines.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn chat_msg_with_chat_id_0_goes_to_the_public_chat() {
+    fn chat_msg_with_chat_id_0_goes_to_the_public_chat() -> anyhow::Result<()> {
         let mut session = session_in_room(7);
         let msg = vec![Field::string(FieldId::Data, "\rAlice: hi")];
-        let _ = session.apply_server_event(&room_request(Opcode::ChatMsg, 0, msg));
+        let event = room_request(Opcode::ChatMsg, 0, msg)?;
+        let _ = session.apply_server_event(&event);
         assert_eq!(&*session.lines[0].text, "Alice: hi");
+        Ok(())
     }
 
     /// A [`myTran_NotifyChatChangeUser`] (117) that adds Alice to room 7.
     ///
     /// [`myTran_NotifyChatChangeUser`]: hotline_proto::Opcode::NotifyChatChangeUser
-    fn alice_joins() -> Transaction<IncomingRequest> {
+    fn alice_joins() -> hotline_proto::Result<Transaction<IncomingRequest>> {
         room_request(
             Opcode::NotifyChatChangeUser,
             7,
@@ -313,40 +322,45 @@ mod tests {
     }
 
     #[test]
-    fn notify_chat_change_user_adds_the_member() {
+    fn notify_chat_change_user_adds_the_member() -> anyhow::Result<()> {
         let mut session = session_in_room(7);
-        let _ = session.apply_server_event(&alice_joins());
+        let event = alice_joins()?;
+        let _ = session.apply_server_event(&event);
         assert_eq!(session.rooms[0].users.len(), 2);
         let texts: Vec<_> = session.rooms[0].lines.iter().map(|l| &*l.text).collect();
         assert_eq!(texts, ["Alice joined"]);
+        Ok(())
     }
 
     #[test]
-    fn notify_chat_delete_user_removes_the_member() {
+    fn notify_chat_delete_user_removes_the_member() -> anyhow::Result<()> {
         let mut session = session_in_room(7);
-        let _ = session.apply_server_event(&alice_joins());
+        let event = alice_joins()?;
+        let _ = session.apply_server_event(&event);
         let leave = room_request(
             Opcode::NotifyChatDeleteUser,
             7,
             vec![Field::u16(FieldId::UserID, 2)],
-        );
+        )?;
         let _ = session.apply_server_event(&leave);
         assert_eq!(session.rooms[0].users.len(), 1);
         let texts: Vec<_> = session.rooms[0].lines.iter().map(|l| &*l.text).collect();
         assert_eq!(texts, ["Alice joined", "Alice left"]);
+        Ok(())
     }
 
     #[test]
-    fn notify_chat_subject_renames_the_room() {
+    fn notify_chat_subject_renames_the_room() -> anyhow::Result<()> {
         let mut session = session_in_room(7);
         assert_eq!(session.rooms[0].label(), "Chat 7");
         let subject = room_request(
             Opcode::NotifyChatSubject,
             7,
             vec![Field::string(FieldId::ChatSubject, "plans")],
-        );
+        )?;
         let _ = session.apply_server_event(&subject);
         assert_eq!(session.rooms[0].label(), "plans");
+        Ok(())
     }
 
     #[tokio::test]

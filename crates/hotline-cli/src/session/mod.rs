@@ -670,7 +670,7 @@ mod tests {
         let post = test_support::request(
             Opcode::NewMsg,
             vec![Field::string(FieldId::Data, "From alice\rhello")],
-        );
+        )?;
         let _ = session.apply_server_event(&post);
         assert_eq!(
             session.news.as_deref(),
@@ -693,7 +693,7 @@ mod tests {
         let tx = test_support::request(
             Opcode::DisconnectMsg,
             vec![Field::string(FieldId::Data, "\rback soon")],
-        );
+        )?;
         let outcome = session.apply_server_event(&tx);
         assert!(
             matches!(outcome, EventOutcome::Disconnected(Disconnect::Message(text)) if &*text == "back soon")
@@ -704,14 +704,15 @@ mod tests {
     }
 
     #[test]
-    fn disconnect_msg_without_text_changes_nothing() {
+    fn disconnect_msg_without_text_changes_nothing() -> anyhow::Result<()> {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let tx = test_support::request(Opcode::DisconnectMsg, vec![]);
+        let tx = test_support::request(Opcode::DisconnectMsg, vec![])?;
         let outcome = session.apply_server_event(&tx);
         assert!(matches!(outcome, EventOutcome::Applied));
         assert!(session.lines.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
@@ -728,13 +729,14 @@ mod tests {
     }
 
     #[test]
-    fn new_msg_counts_a_post_before_the_news_is_fetched() {
+    fn new_msg_counts_a_post_before_the_news_is_fetched() -> anyhow::Result<()> {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
-        let post = test_support::request(Opcode::NewMsg, vec![Field::string(FieldId::Data, "hi")]);
+        let post = test_support::request(Opcode::NewMsg, vec![Field::string(FieldId::Data, "hi")])?;
         let _ = session.apply_server_event(&post);
         assert_eq!((session.news.as_deref(), session.news_revision), (None, 1));
+        Ok(())
     }
 
     #[test]
@@ -755,7 +757,7 @@ mod tests {
                 Field::bytes(FieldId::ServerBannerType, b"URL ".to_vec()),
                 Field::string(FieldId::ServerBannerUrl, "http://example.com"),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&banner);
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
@@ -765,15 +767,16 @@ mod tests {
     }
 
     #[test]
-    fn server_banner_ignores_an_image_banner() {
+    fn server_banner_ignores_an_image_banner() -> anyhow::Result<()> {
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let before = session.lines.len();
         let banner = test_support::request(
             Opcode::ServerBanner,
             vec![Field::bytes(FieldId::ServerBannerType, b"JPEG".to_vec())],
-        );
+        )?;
         let _ = session.apply_server_event(&banner);
         assert_eq!(session.lines.len(), before);
+        Ok(())
     }
 
     #[test]
@@ -786,7 +789,7 @@ mod tests {
                 Field::string(FieldId::Data, "going down"),
                 Field::string(FieldId::UserName, "root"),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&broadcast);
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
@@ -804,7 +807,7 @@ mod tests {
                 Field::u32(FieldId::RefNum, 9),
                 Field::u32(FieldId::WaitingCount, 2),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&info);
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
@@ -833,7 +836,7 @@ mod tests {
                 Field::u32(FieldId::RefNum, 9),
                 Field::u32(FieldId::WaitingCount, 2),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&info);
         assert_eq!(
             &*session.lines.last().context("no line")?.text,
@@ -881,17 +884,18 @@ mod tests {
     }
 
     #[test]
-    fn chat_msg_shows_each_line_on_its_own() {
+    fn chat_msg_shows_each_line_on_its_own() -> anyhow::Result<()> {
         use hotline_proto::Opcode;
 
         let mut session = ClientSession::new("me", 0, EncodingHandle::default());
         let chat = test_support::request(
             Opcode::ChatMsg,
             vec![Field::string(FieldId::Data, "\rAlice: one\rtwo")],
-        );
+        )?;
         let _ = session.apply_server_event(&chat);
         let texts: Vec<&str> = session.lines.iter().map(|l| &*l.text).collect();
         assert!(texts.ends_with(&["Alice: one", "two"]));
+        Ok(())
     }
 
     #[test]
@@ -941,7 +945,8 @@ mod tests {
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
     #[test]
-    fn chat_invite_request_is_recognized_despite_sharing_its_wire_value_with_a_client_opcode() {
+    fn chat_invite_request_is_recognized_despite_sharing_its_wire_value_with_a_client_opcode()
+    -> anyhow::Result<()> {
         use hotline_proto::FieldId;
         use hotline_proto::Opcode;
 
@@ -952,7 +957,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u32(FieldId::ChatID, 7),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&invite);
         assert!(
             session
@@ -967,6 +972,7 @@ mod tests {
                 from: "Alice".into()
             })
         );
+        Ok(())
     }
 
     #[test]
@@ -983,7 +989,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Root"),
                 Field::u16(FieldId::UserFlags, UserFlags::ADMIN.bits()),
             ],
-        );
+        )?;
 
         // New user: flags should carry the admin bit from the start.
         let _ = session.apply_server_event(&admin_change);
@@ -1003,7 +1009,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Root"),
                 Field::u16(FieldId::UserFlags, 0),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&demoted);
         let user = session
             .users
@@ -1028,7 +1034,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alice"),
                 Field::u16(FieldId::UserFlags, 0),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&joined);
 
         let renamed = test_support::request(
@@ -1039,7 +1045,7 @@ mod tests {
                 Field::string(FieldId::UserName, "Alicia"),
                 Field::u16(FieldId::UserFlags, 0),
             ],
-        );
+        )?;
         let _ = session.apply_server_event(&renamed);
 
         assert_eq!(

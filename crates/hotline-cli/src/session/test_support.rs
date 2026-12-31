@@ -44,7 +44,10 @@ pub async fn start_server_config(
 }
 
 /// A request as the client reads it in the default encoding.
-pub fn request(opcode: Opcode, fields: Vec<Field>) -> Transaction<IncomingRequest> {
+pub fn request(
+    opcode: Opcode,
+    fields: Vec<Field>,
+) -> hotline_proto::Result<Transaction<IncomingRequest>> {
     Transaction::request(opcode, fields).received(text_encoding::DEFAULT)
 }
 
