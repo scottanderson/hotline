@@ -33,7 +33,7 @@ impl Session {
         let login: Box<str> = self.cut_text(limits.login, &login).to_lowercase().into();
         let password = tx.password().unwrap_or_default();
         let password = self.cut_string(limits.password, password).into_boxed_str();
-        let name = tx.name().unwrap_or_default();
+        let name = tx.string(FieldId::UserName).unwrap_or_default();
         let name = self.cut_string(limits.account_name, name).into_boxed_str();
         let access = tx.access().unwrap_or_else(Access::empty);
         if !self
@@ -139,7 +139,7 @@ impl Session {
         let password = Self::new_password(tx.field(FieldId::UserPassword))
             .map(|password| self.cut_string(limits.password, password).into_boxed_str());
         let name = tx
-            .name()
+            .string(FieldId::UserName)
             .map(|name| self.cut_string(limits.account_name, name));
         let edit = |mut existing: Account| {
             if password.is_none() {
@@ -334,8 +334,7 @@ impl Session {
         let password = Self::new_password(record.field(FieldId::UserPassword))
             .map(|password| self.cut_string(limits.password, password).into_boxed_str());
         let access = record
-            .field(FieldId::UserAccess)
-            .and_then(Field::as_u64)
+            .u64(FieldId::UserAccess)
             .map(Access::from_bits_retain)
             .unwrap_or_else(Access::empty);
 

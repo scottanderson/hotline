@@ -27,7 +27,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{EncodingHandle, to_wire_lines};
 use hotline_proto::types::{FileNameWithInfo, HlPath, UserChangeOptions, UserNameWithInfo};
-use hotline_proto::{Field, IncomingRequest, Opcode, Transaction};
+use hotline_proto::{IncomingRequest, Opcode, Transaction};
 pub(crate) use keep_alive::KEEP_ALIVE;
 pub(crate) use mode::Mode;
 pub(crate) use private_message::PrivateMessage;
@@ -298,7 +298,7 @@ impl ClientSession {
     /// [`myTran_ChatMsg`]: hotline_proto::Opcode::ChatMsg
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     fn apply_chat_msg(&mut self, tx: &Transaction<IncomingRequest>) {
-        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32);
+        let chat_id = tx.u32(FieldId::ChatID);
         if chat_id.is_some_and(|id| id != 0) {
             return self.room_chat_msg(tx);
         }
@@ -345,13 +345,9 @@ impl ClientSession {
     ///
     /// [`myTran_DownloadInfo`]: hotline_proto::Opcode::DownloadInfo
     fn apply_download_info(&mut self, tx: &Transaction<IncomingRequest>) {
-        let waiting = tx
-            .field(FieldId::WaitingCount)
-            .map(Field::as_u32)
-            .unwrap_or_default();
+        let waiting = tx.u32(FieldId::WaitingCount).unwrap_or_default();
         let name = tx
-            .field(FieldId::RefNum)
-            .map(Field::as_u32)
+            .u32(FieldId::RefNum)
             .and_then(|reference| self.set_queue_place(reference, waiting));
         let name = name.as_deref().unwrap_or("a download");
         self.push(
@@ -388,7 +384,7 @@ impl ClientSession {
     ///
     /// [`myTran_NotifyDeleteUser`]: hotline_proto::Opcode::NotifyDeleteUser
     fn apply_notify_delete_user(&mut self, tx: &Transaction<IncomingRequest>) {
-        let Some(user_id) = tx.field(FieldId::UserID).map(Field::as_u16) else {
+        let Some(user_id) = tx.u16(FieldId::UserID) else {
             return;
         };
         if let Some(pos) = self.users.iter().position(|u| u.user_id == user_id) {
@@ -648,6 +644,7 @@ fn display_text(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use anyhow::Context;
+    use hotline_proto::Field;
     use hotline_proto::types::UserFlags;
 
     use super::*;

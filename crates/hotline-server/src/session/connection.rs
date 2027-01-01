@@ -679,7 +679,7 @@ impl Session {
         // A `\r` becomes `-`, so a store does not read it as a path.
         let login = login.to_lowercase().replace('\r', "-");
         let account = state.account(&login).await;
-        self.client_version = tx.client_version();
+        self.client_version = tx.u16(FieldId::Vers);
         self.access = match account {
             Some(account) if &*account.password == password => {
                 self.login = login.into();
@@ -704,8 +704,8 @@ impl Session {
         let modern = self.client_version.unwrap_or(0) >= 150;
 
         // A named login with an icon, or a pre-150 client, joins right away.
-        let icon = tx.icon().unwrap_or(0);
-        let name = tx.name();
+        let icon = tx.u16(FieldId::UserIconID).unwrap_or(0);
+        let name = tx.string(FieldId::UserName);
         let named = name.as_deref().is_some_and(|name| !name.is_empty()) && icon != 0;
         let joined = named || !modern;
         if joined {
@@ -753,8 +753,8 @@ impl Session {
         self.account_name = account.name;
         self.access = account.access;
         self.access_extra = account.access_extra;
-        let icon = tx.icon().unwrap_or(0);
-        self.take_user_name(tx.name().as_deref(), true, state);
+        let icon = tx.u16(FieldId::UserIconID).unwrap_or(0);
+        self.take_user_name(tx.string(FieldId::UserName).as_deref(), true, state);
         self.take_options(tx, state);
         let selfinfo = self.complete_join(icon, state).await;
         self.record_activity(Activity::Connect, state).await;
@@ -836,8 +836,8 @@ impl Session {
         if self.flood_banned(FloodEvent::NameChange, state).await {
             return Ok(vec![]);
         }
-        self.take_user_name(tx.name().as_deref(), false, state);
-        let icon = tx.icon().unwrap_or(0);
+        self.take_user_name(tx.string(FieldId::UserName).as_deref(), false, state);
+        let icon = tx.u16(FieldId::UserIconID).unwrap_or(0);
         self.take_options(tx, state);
         // Later changes are self-inclusive, unlike the join announcement.
         self.announce_user_change(icon, state, false).await;
@@ -876,9 +876,7 @@ impl Session {
     /// [`myField_AutomaticResponse`]: hotline_proto::FieldId::AutomaticResponse
     /// [`TextLimits::automatic_response`]: crate::TextLimits::automatic_response
     fn take_options(&mut self, tx: &Transaction<IncomingRequest>, state: &SharedState) {
-        let options = UserChangeOptions::from_bits_truncate(
-            tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0),
-        );
+        let options = UserChangeOptions::from_bits_truncate(tx.u16(FieldId::Options).unwrap_or(0));
         self.refuses_pm = options.contains(UserChangeOptions::REFUSE_PM);
         self.refuses_chat = options.contains(UserChangeOptions::REFUSE_CHAT);
         self.automatic_response = options

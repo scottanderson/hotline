@@ -223,8 +223,8 @@ impl HotlineClient {
             .await?;
 
         Ok(LoginResult {
-            version: reply.field(FieldId::Vers).map(Field::as_u16),
-            banner_id: reply.field(FieldId::CommunityBannerID).map(Field::as_u16),
+            version: reply.u16(FieldId::Vers),
+            banner_id: reply.u16(FieldId::CommunityBannerID),
             server_name: reply.string(FieldId::ServerName).map(Into::into),
         })
     }
@@ -537,10 +537,9 @@ impl HotlineClient {
             )),
         ];
         let reply = self.request(Opcode::DownloadFile, fields).await?;
-        let u32_field = |id| reply.field(id).map(Field::as_u32);
         Ok(FileDownload {
-            file_size: u32_field(FieldId::FileSize).unwrap_or_default(),
-            waiting_count: u32_field(FieldId::WaitingCount).unwrap_or_default(),
+            file_size: reply.u32(FieldId::FileSize).unwrap_or_default(),
+            waiting_count: reply.u32(FieldId::WaitingCount).unwrap_or_default(),
             reference: reference(&reply)?,
             transfer_addr: self.transfer_addr()?,
             encoding: self.encoding.get(),
@@ -571,12 +570,11 @@ impl HotlineClient {
             Field::path(FieldId::FilePath, path),
         ];
         let reply = self.request(Opcode::DownloadFldr, fields).await?;
-        let u32_field = |id| reply.field(id).map(Field::as_u32);
-        let item_count = u32_field(FieldId::FldrItemCount).unwrap_or_default();
+        let item_count = reply.u32(FieldId::FldrItemCount).unwrap_or_default();
         Ok(FolderDownload {
             item_count,
-            transfer_size: u32_field(FieldId::TransferSize).unwrap_or_default(),
-            waiting_count: u32_field(FieldId::WaitingCount).unwrap_or_default(),
+            transfer_size: reply.u32(FieldId::TransferSize).unwrap_or_default(),
+            waiting_count: reply.u32(FieldId::WaitingCount).unwrap_or_default(),
             reference: (item_count > 0).then(|| reference(&reply)).transpose()?,
             transfer_addr: self.transfer_addr()?,
             encoding: self.encoding.get(),
@@ -691,8 +689,7 @@ pub(crate) async fn open_transfer(addr: SocketAddr, header: HtxfHeader) -> Resul
 /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
 fn chat_id(reply: &Transaction<IncomingReply>) -> Result<u32> {
     reply
-        .field(FieldId::ChatID)
-        .map(Field::as_u32)
+        .u32(FieldId::ChatID)
         .ok_or(ClientError::MissingField(FieldId::ChatID))
 }
 
@@ -701,8 +698,7 @@ fn chat_id(reply: &Transaction<IncomingReply>) -> Result<u32> {
 /// [`myField_RefNum`]: hotline_proto::FieldId::RefNum
 fn reference(reply: &Transaction<IncomingReply>) -> Result<u32> {
     reply
-        .field(FieldId::RefNum)
-        .map(Field::as_u32)
+        .u32(FieldId::RefNum)
         .ok_or(ClientError::MissingField(FieldId::RefNum))
 }
 

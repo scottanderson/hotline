@@ -64,10 +64,7 @@ impl HotlineClient {
         let text = |id| reply.string(id).map(Into::into);
         Ok(FileInfo {
             name: text(FieldId::FileName).unwrap_or_else(|| name.into()),
-            size: reply
-                .field(FieldId::FileSize)
-                .map(Field::as_u32)
-                .unwrap_or_default(),
+            size: reply.u32(FieldId::FileSize).unwrap_or_default(),
             type_text: text(FieldId::FileTypeString),
             creator_text: text(FieldId::FileCreatorString),
             comment: text(FieldId::FileComment).unwrap_or_default(),

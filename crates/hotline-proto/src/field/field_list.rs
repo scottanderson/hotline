@@ -92,6 +92,11 @@ impl Fields<'_, Received> {
         self.field(id).map(Field::as_string)
     }
 
+    /// `id`'s field as a `u64`, if present and 8 bytes long.
+    pub fn u64(&self, id: FieldId) -> Option<u64> {
+        self.field(id).and_then(Field::as_u64)
+    }
+
     /// `id`'s field as text plus its byte length, if present.
     /// See [`Field::as_string_len`].
     pub(crate) fn string_len(&self, id: FieldId) -> Option<(String, usize)> {

@@ -1,7 +1,7 @@
 //! The private messages that wait to show.
 
 use hotline_proto::types::MsgOption;
-use hotline_proto::{Field, FieldId, IncomingRequest, Transaction};
+use hotline_proto::{FieldId, IncomingRequest, Transaction};
 
 use super::ClientSession;
 
@@ -35,11 +35,11 @@ impl ClientSession {
         from: String,
         text: String,
     ) {
-        let user_id = tx.field(FieldId::UserID).map_or(0, Field::as_u16);
+        let user_id = tx.u16(FieldId::UserID).unwrap_or(0);
         if user_id == 0 || self.messages.len() >= MAX_MESSAGES {
             return;
         }
-        let options = tx.field(FieldId::Options).map(Field::as_u16);
+        let options = tx.u16(FieldId::Options);
         self.messages.push_back(PrivateMessage {
             user_id,
             from: from.into_boxed_str(),
@@ -60,6 +60,7 @@ impl ClientSession {
 #[cfg(test)]
 mod tests {
     use anyhow::Context;
+    use hotline_proto::Field;
     use hotline_proto::Opcode;
     use hotline_proto::text_encoding::EncodingHandle;
 

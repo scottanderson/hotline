@@ -58,7 +58,7 @@ impl Session {
             let reason = "You are not allowed to get client information.";
             Err(reason)?;
         }
-        let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
+        let target_id = tx.u16(FieldId::UserID).unwrap_or(0);
         let target = state
             .user(target_id)
             .await
@@ -93,9 +93,9 @@ impl Session {
             let reason = "You are not allowed to disconnect users.";
             Err(reason)?;
         }
-        let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
+        let target_id = tx.u16(FieldId::UserID).unwrap_or(0);
         state.authorize_kick(target_id).await?;
-        let ban = KickBan::from(tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0));
+        let ban = KickBan::from(tx.u16(FieldId::Options).unwrap_or(0));
         let target_ip = state.user(target_id).await.map(|u| u.remote_addr.ip());
 
         let notice = match (ban, target_ip) {
@@ -174,9 +174,9 @@ impl Session {
             let reason = "You are not allowed to send private messages.";
             Err(reason)?;
         }
-        let target_id = tx.field(FieldId::UserID).map(Field::as_u16).unwrap_or(0);
+        let target_id = tx.u16(FieldId::UserID).unwrap_or(0);
         let message = Self::message_data(tx, state)?;
-        let options = tx.field(FieldId::Options).map(Field::as_u16).unwrap_or(0);
+        let options = tx.u16(FieldId::Options).unwrap_or(0);
         let option = MsgOption::from(options);
         let is_user_message = option == MsgOption::UserMessage;
         let message = match option {

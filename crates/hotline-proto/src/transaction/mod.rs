@@ -240,13 +240,31 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
         Fields(&self.fields).string_len(id)
     }
 
+    /// `id`'s field as a `u16`, if present.
+    pub fn u16(&self, id: FieldId) -> Option<u16> {
+        self.field(id).map(Field::as_u16)
+    }
+
+    /// `id`'s field as a `u32`, if present.
+    pub fn u32(&self, id: FieldId) -> Option<u32> {
+        self.field(id).map(Field::as_u32)
+    }
+
+    /// `id`'s field as a `u64`, if present and 8 bytes long.
+    pub fn u64(&self, id: FieldId) -> Option<u64> {
+        self.field(id).and_then(Field::as_u64)
+    }
+
+    /// `id`'s field as raw bytes, if present.
+    pub fn bytes(&self, id: FieldId) -> Option<&[u8]> {
+        self.field(id).map(Field::as_bytes)
+    }
+
     /// The [`myField_Data`] (101) bytes, empty if absent.
     ///
     /// [`myField_Data`]: crate::FieldId::Data
     pub fn data_bytes(&self) -> &[u8] {
-        self.field(FieldId::Data)
-            .map(Field::as_bytes)
-            .unwrap_or_default()
+        self.bytes(FieldId::Data).unwrap_or_default()
     }
 
     /// The first [`myField_UserNameWithInfo`] (300) field, decoded (`None` if
@@ -278,13 +296,12 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
     /// [`myField_UserName`]: crate::FieldId::UserName
     pub fn user_entry(&self) -> Option<UserNameWithInfo> {
         Some(UserNameWithInfo {
-            user_id: self.field(FieldId::UserID).map(Field::as_u16)?,
-            icon: self.icon().unwrap_or_default(),
+            user_id: self.u16(FieldId::UserID)?,
+            icon: self.u16(FieldId::UserIconID).unwrap_or_default(),
             flags: self
-                .field(FieldId::UserFlags)
-                .map(Field::as_u16)
+                .u16(FieldId::UserFlags)
                 .map_or_else(UserFlags::empty, UserFlags::from_bits_retain),
-            name: self.name().unwrap_or_default().into(),
+            name: self.string(FieldId::UserName).unwrap_or_default().into(),
         })
     }
 
@@ -323,89 +340,12 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
             .map(Field::as_deobfuscated_string)
     }
 
-    /// The [`myField_UserName`] (102) field, if present.
-    ///
-    /// [`myField_UserName`]: crate::FieldId::UserName
-    pub fn name(&self) -> Option<String> {
-        self.string(FieldId::UserName)
-    }
-
-    /// The [`myField_UserIconID`] (104) field, if present.
-    ///
-    /// [`myField_UserIconID`]: crate::FieldId::UserIconID
-    pub fn icon(&self) -> Option<u16> {
-        self.field(FieldId::UserIconID).map(Field::as_u16)
-    }
-
-    /// The [`myField_NewsArtID`] (326) field, if present.
-    ///
-    /// [`myField_NewsArtID`]: crate::FieldId::NewsArtID
-    pub fn news_article_id(&self) -> Option<u32> {
-        self.field(FieldId::NewsArtID).map(Field::as_u32)
-    }
-
-    /// The [`myField_NewsCatName`] (322) field, if present.
-    ///
-    /// [`myField_NewsCatName`]: crate::FieldId::NewsCatName
-    pub fn news_category_name(&self) -> Option<String> {
-        self.string(FieldId::NewsCatName)
-    }
-
-    /// The [`myField_NewsArtTitle`] (328) field, if present.
-    ///
-    /// [`myField_NewsArtTitle`]: crate::FieldId::NewsArtTitle
-    pub fn news_article_title(&self) -> Option<String> {
-        self.string(FieldId::NewsArtTitle)
-    }
-
-    /// The [`myField_NewsArtDataFlav`] (327) field, if present.
-    ///
-    /// [`myField_NewsArtDataFlav`]: crate::FieldId::NewsArtDataFlav
-    pub fn news_article_flavor(&self) -> Option<String> {
-        self.string(FieldId::NewsArtDataFlav)
-    }
-
-    /// The [`myField_NewsArtFlags`] (334) field, if present.
-    ///
-    /// [`myField_NewsArtFlags`]: crate::FieldId::NewsArtFlags
-    pub fn news_article_flags(&self) -> Option<u32> {
-        self.field(FieldId::NewsArtFlags).map(Field::as_u32)
-    }
-
-    /// The [`myField_NewsArtRecurseDel`] (337) field: whether a delete
-    /// should recurse into child articles.
-    ///
-    /// [`myField_NewsArtRecurseDel`]: crate::FieldId::NewsArtRecurseDel
-    pub fn news_article_recurse_delete(&self) -> bool {
-        self.field(FieldId::NewsArtRecurseDel)
-            .map(Field::as_u32)
-            .unwrap_or(0)
-            != 0
-    }
-
-    /// The [`myField_NewsArtData`] (333) field's raw bytes, if present.
-    ///
-    /// [`myField_NewsArtData`]: crate::FieldId::NewsArtData
-    pub fn news_article_data(&self) -> Option<Vec<u8>> {
-        self.field(FieldId::NewsArtData)
-            .map(|f| f.as_bytes().to_vec())
-    }
-
     /// The [`myField_UserAccess`] (110) field, if present, with each bit
     /// kept, also a bit that no flag defines.
     ///
     /// [`myField_UserAccess`]: crate::FieldId::UserAccess
     pub fn access(&self) -> Option<Access> {
-        self.field(FieldId::UserAccess)
-            .and_then(Field::as_u64)
-            .map(Access::from_bits_retain)
-    }
-
-    /// The [`myField_Vers`] (160) field, if present.
-    ///
-    /// [`myField_Vers`]: crate::FieldId::Vers
-    pub fn client_version(&self) -> Option<u16> {
-        self.field(FieldId::Vers).map(Field::as_u16)
+        self.u64(FieldId::UserAccess).map(Access::from_bits_retain)
     }
 }
 

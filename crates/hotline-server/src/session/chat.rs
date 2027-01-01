@@ -43,7 +43,7 @@ impl Session {
         }
 
         let message = tx.string(FieldId::Data).unwrap_or_default();
-        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32);
+        let chat_id = tx.u32(FieldId::ChatID);
         if let Some((prefix, command_line)) = config.console_prefix.and_then(|prefix| {
             let line = message.strip_prefix(prefix)?;
             Some((prefix, line))
@@ -53,7 +53,7 @@ impl Session {
                 .await);
         }
 
-        let style = tx.field(FieldId::ChatOptions).map(Field::as_u16);
+        let style = tx.u16(FieldId::ChatOptions);
 
         let prefix = match style == Some(1) {
             true => format!("\r *** {} ", self.name),
@@ -220,7 +220,7 @@ impl Session {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             Err("You are not allowed to open or create a private chat.")?;
         }
-        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32).unwrap_or(0);
+        let chat_id = tx.u32(FieldId::ChatID).unwrap_or(0);
         let target_ids: Vec<u16> = tx
             .fields(FieldId::UserID)
             .map(Field::as_u16)
@@ -286,7 +286,7 @@ impl Session {
             let reason = "You are not allowed to open or create a private chat.";
             Err(reason)?;
         }
-        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32).unwrap_or(0);
+        let chat_id = tx.u32(FieldId::ChatID).unwrap_or(0);
         let encoding = self.encoding();
         let password = tx.string(FieldId::UserPassword).unwrap_or_default();
         let new = state
@@ -354,7 +354,7 @@ impl Session {
             let reason = "You are not allowed to open or create a private chat.";
             Err(reason)?;
         }
-        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32).unwrap_or(0);
+        let chat_id = tx.u32(FieldId::ChatID).unwrap_or(0);
         if chat_id == 0 {
             return Ok(vec![]);
         }
@@ -387,7 +387,7 @@ impl Session {
             let reason = "You are not allowed to open or create a private chat.";
             Err(reason)?;
         }
-        if let Some(chat_id) = tx.field(FieldId::ChatID).map(Field::as_u32) {
+        if let Some(chat_id) = tx.u32(FieldId::ChatID) {
             state.invite_declined(chat_id, self.user_id).await;
             if let Some(members) = state.chat_room_members(chat_id).await {
                 let notify = Transaction::request(
@@ -431,10 +431,7 @@ impl Session {
         if !self.access_extra.contains(AccessExtra::CHAT_PRIVATE) {
             Err("You are not allowed to open or create a private chat.")?;
         }
-        let chat_id = tx
-            .field(FieldId::ChatID)
-            .map(Field::as_u32)
-            .ok_or("missing chat id")?;
+        let chat_id = tx.u32(FieldId::ChatID).ok_or("missing chat id")?;
         let mut subject = tx
             .string(FieldId::ChatSubject)
             .map(|subject| self.cut_string(state.policy().text_limits().chat_subject, subject));

@@ -165,7 +165,7 @@ impl Session {
             let reason = "You are not allowed to create news categories.";
             Err(reason)?;
         }
-        let name = tx.news_category_name().unwrap_or_default();
+        let name = tx.string(FieldId::NewsCatName).unwrap_or_default();
         let path = tx.path(FieldId::NewsPath).map_err(|_| "bad path")?;
         let (path, name) = news_target(path, name);
         state.news_mkcategory(&self.login, &path, &name).await?;
@@ -185,7 +185,7 @@ impl Session {
             Err(reason)?;
         }
         let path = tx.path(FieldId::NewsPath).map_err(|_| "bad path")?;
-        let id = tx.news_article_id().unwrap_or(0);
+        let id = tx.u32(FieldId::NewsArtID).unwrap_or(0);
         let detail = state.news_article(&self.login, &path, id).await?;
 
         let mut fields = vec![
@@ -200,7 +200,7 @@ impl Session {
         // The reply always echoes back the requested flavor, but only
         // includes the article body when it matches what's stored.
         let encoding = self.encoding();
-        let requested_flavor = tx.news_article_flavor().unwrap_or_default();
+        let requested_flavor = tx.string(FieldId::NewsArtDataFlav).unwrap_or_default();
         fields.push(Field::string(
             FieldId::NewsArtDataFlav,
             requested_flavor.clone(),
@@ -227,11 +227,11 @@ impl Session {
         }
         let path = tx.path(FieldId::NewsPath).map_err(|_| "bad path")?;
         let encoding = self.encoding();
-        let title = tx.news_article_title().unwrap_or_default();
-        let data = tx.news_article_data().unwrap_or_default();
-        let parent_id = tx.news_article_id().unwrap_or(0);
-        let flags = tx.news_article_flags().unwrap_or(0);
-        let mime_type = tx.news_article_flavor().unwrap_or_default();
+        let title = tx.string(FieldId::NewsArtTitle).unwrap_or_default();
+        let data = tx.bytes(FieldId::NewsArtData).unwrap_or_default().to_vec();
+        let parent_id = tx.u32(FieldId::NewsArtID).unwrap_or(0);
+        let flags = tx.u32(FieldId::NewsArtFlags).unwrap_or(0);
+        let mime_type = tx.string(FieldId::NewsArtDataFlav).unwrap_or_default();
         let data = body_from_wire(&mime_type, data, encoding);
 
         let posted = state
@@ -269,8 +269,8 @@ impl Session {
             Err(reason)?;
         }
         let path = tx.path(FieldId::NewsPath).map_err(|_| "bad path")?;
-        let id = tx.news_article_id().unwrap_or(0);
-        let recursive = tx.news_article_recurse_delete();
+        let id = tx.u32(FieldId::NewsArtID).unwrap_or(0);
+        let recursive = tx.u32(FieldId::NewsArtRecurseDel).unwrap_or(0) != 0;
         state
             .news_delete_article(&self.login, &path, id, recursive)
             .await?;

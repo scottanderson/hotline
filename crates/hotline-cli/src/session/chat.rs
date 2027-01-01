@@ -2,7 +2,7 @@
 
 use hotline_client::{HotlineClient, JoinedChat};
 use hotline_proto::text_encoding;
-use hotline_proto::{Field, FieldId, IncomingRequest, Transaction};
+use hotline_proto::{FieldId, IncomingRequest, Transaction};
 
 use super::{ChatInvite, ChatRoom, ClientSession, Pending, display_text};
 use crate::line::LineKind;
@@ -24,7 +24,7 @@ impl ClientSession {
     ///
     /// [`myField_ChatID`]: hotline_proto::FieldId::ChatID
     fn request_room(&mut self, tx: &Transaction<IncomingRequest>) -> Option<&mut ChatRoom> {
-        let chat_id = tx.field(FieldId::ChatID).map(Field::as_u32)?;
+        let chat_id = tx.u32(FieldId::ChatID)?;
         self.room_mut(chat_id)
     }
 
@@ -48,7 +48,7 @@ impl ClientSession {
     ///
     /// [`myTran_InviteToChat`]: hotline_proto::Opcode::InviteToChat
     pub(super) fn apply_invite_to_chat(&mut self, tx: &Transaction<IncomingRequest>) {
-        let Some(chat_id) = tx.field(FieldId::ChatID).map(Field::as_u32) else {
+        let Some(chat_id) = tx.u32(FieldId::ChatID) else {
             return;
         };
         if self.invites.len() >= MAX_INVITES
@@ -92,7 +92,7 @@ impl ClientSession {
     ///
     /// [`myTran_NotifyChatDeleteUser`]: hotline_proto::Opcode::NotifyChatDeleteUser
     pub(super) fn apply_notify_chat_delete_user(&mut self, tx: &Transaction<IncomingRequest>) {
-        let Some(user_id) = tx.field(FieldId::UserID).map(Field::as_u16) else {
+        let Some(user_id) = tx.u16(FieldId::UserID) else {
             return;
         };
         let Some(room) = self.request_room(tx) else {
@@ -228,6 +228,7 @@ impl ClientSession {
 #[cfg(test)]
 mod tests {
     use anyhow::Context;
+    use hotline_proto::Field;
     use hotline_proto::Opcode;
     use hotline_proto::text_encoding::EncodingHandle;
     use hotline_proto::types::{UserFlags, UserNameWithInfo};

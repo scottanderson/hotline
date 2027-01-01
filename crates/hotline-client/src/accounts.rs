@@ -67,8 +67,7 @@ impl UserAccount {
                 Password::Empty
             },
             access: fields
-                .field(FieldId::UserAccess)
-                .and_then(Field::as_u64)
+                .u64(FieldId::UserAccess)
                 .map_or_else(Access::empty, Access::from_bits_retain),
         }
     }

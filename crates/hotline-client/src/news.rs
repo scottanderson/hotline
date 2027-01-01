@@ -110,13 +110,12 @@ impl HotlineClient {
         ];
         let reply = self.request(Opcode::GetNewsArtData, fields).await?;
         let text = |id| reply.string(id).unwrap_or_default().into();
-        let article_id = |field| reply.field(field).map(Field::as_u32).unwrap_or_default();
+        let article_id = |field| reply.u32(field).unwrap_or_default();
         Ok(NewsArticle {
             title: text(FieldId::NewsArtTitle),
             poster: text(FieldId::NewsArtPoster),
             date: reply
-                .field(FieldId::NewsArtDate)
-                .map(Field::as_bytes)
+                .bytes(FieldId::NewsArtDate)
                 .and_then(<[u8]>::first_chunk)
                 .copied()
                 .map(HlDate::decode),
@@ -124,7 +123,10 @@ impl HotlineClient {
             next_id: article_id(FieldId::NewsArtNextArt),
             parent_id: article_id(FieldId::NewsArtParentArt),
             first_child_id: article_id(FieldId::NewsArt1stChildArt),
-            data: reply.news_article_data().unwrap_or_default(),
+            data: reply
+                .bytes(FieldId::NewsArtData)
+                .unwrap_or_default()
+                .to_vec(),
         })
     }
 

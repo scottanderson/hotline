@@ -77,7 +77,7 @@ impl Session {
 
         // `myField_FileXferOptions` (204) == 2 requests the raw file bytes with
         // no resume support.
-        let raw = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(2);
+        let raw = tx.u32(FieldId::FileXferOptions) == Some(2);
         let details = store.details(requester, &dir, &name).await;
         let resource_fork_size = details.resource_fork_size;
         // The size of both forks, in the low 32 bits of the sum.
@@ -222,11 +222,8 @@ impl Session {
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let name = store.stored_name(&name)?;
-        let resume = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(1);
-        let size = tx
-            .field(FieldId::TransferSize)
-            .map(Field::as_u32)
-            .unwrap_or(0);
+        let resume = tx.u32(FieldId::FileXferOptions) == Some(1);
+        let size = tx.u32(FieldId::TransferSize).unwrap_or(0);
         let resume_offset = state
             .authorize_upload(
                 &*store,
@@ -356,11 +353,8 @@ impl Session {
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let name = store.stored_name(&name)?;
-        let resume = tx.field(FieldId::FileXferOptions).map(Field::as_u32) == Some(1);
-        let size = tx
-            .field(FieldId::TransferSize)
-            .map(Field::as_u32)
-            .unwrap_or(0);
+        let resume = tx.u32(FieldId::FileXferOptions) == Some(1);
+        let size = tx.u32(FieldId::TransferSize).unwrap_or(0);
         state
             .start_folder_upload(
                 &*store,
@@ -373,10 +367,7 @@ impl Session {
             )
             .await?;
 
-        let item_count = tx
-            .field(FieldId::FldrItemCount)
-            .map(Field::as_u32)
-            .unwrap_or(0);
+        let item_count = tx.u32(FieldId::FldrItemCount).unwrap_or(0);
         if item_count == 0 {
             self.record_activity(Activity::Upload { name: name.into() }, state)
                 .await;
@@ -418,11 +409,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &Arc<SharedState>,
     ) -> Reply {
-        if let Some(reference) = tx
-            .field(FieldId::RefNum)
-            .map(Field::as_u32)
-            .map(TransferRef)
-        {
+        if let Some(reference) = tx.u32(FieldId::RefNum).map(TransferRef) {
             state.kill_download(reference, self.user_id).await;
         }
         Ok(vec![Outgoing::from(tx.reply(vec![]))])

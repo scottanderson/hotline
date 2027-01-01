@@ -4,7 +4,7 @@ use hotline_client::FileInfo;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding;
 use hotline_proto::types::{FileNameWithInfo, UserFlags, UserNameWithInfo};
-use hotline_proto::{Field, FieldId, IncomingRequest, Opcode, Transaction};
+use hotline_proto::{FieldId, IncomingRequest, Opcode, Transaction};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -236,7 +236,7 @@ pub(crate) fn request_tab(
     tx: &Transaction<IncomingRequest>,
 ) -> Option<Tab> {
     match tx.opcode() {
-        Opcode::ChatMsg => match tx.field(FieldId::ChatID).map(Field::as_u32) {
+        Opcode::ChatMsg => match tx.u32(FieldId::ChatID) {
             None | Some(0) => Some(Tab::Chat),
             Some(id) => session.room(id).map(|room| Tab::Room(room.id)),
         },
@@ -1538,6 +1538,7 @@ fn draw_list_modal<'a>(
 mod tests {
     use anyhow::Context;
     use hotline_client::JoinedChat;
+    use hotline_proto::Field;
     use hotline_proto::text_encoding::EncodingHandle;
     use hotline_proto::types::HlPath;
 
