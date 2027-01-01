@@ -3,7 +3,7 @@
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::UserNameWithInfo;
-use hotline_proto::{Encode, Field, IncomingRequest, Opcode, Outgoing, Transaction};
+use hotline_proto::{Encode, Field, IncomingRequest, Opcode, Outgoing, Transaction, fields};
 
 use super::connection::{Reply, Session};
 use crate::account::AccessExtra;
@@ -73,10 +73,10 @@ impl Session {
         {
             return Ok(Vec::new());
         }
-        let mut fields = vec![Field::string(FieldId::Data, text)];
-        if let Some(chat_id) = chat_id {
-            fields.push(Field::u32(FieldId::ChatID, chat_id));
-        }
+        let fields = fields![
+            Field::string(FieldId::Data, text),
+            Field::maybe(Field::u32, FieldId::ChatID, chat_id),
+        ];
         let relay = Transaction::request(Opcode::ChatMsg, fields);
 
         match chat_id {
@@ -121,10 +121,10 @@ impl Session {
         match reply {
             ConsoleReply::Silent => Vec::new(),
             ConsoleReply::Chat(text) => {
-                let mut fields = vec![Field::string(FieldId::Data, format!("\r{text}"))];
-                if let Some(chat_id) = chat_id {
-                    fields.push(Field::u32(FieldId::ChatID, chat_id));
-                }
+                let fields = fields![
+                    Field::string(FieldId::Data, format!("\r{text}")),
+                    Field::maybe(Field::u32, FieldId::ChatID, chat_id),
+                ];
                 vec![Transaction::request(Opcode::ChatMsg, fields).into()]
             }
             ConsoleReply::Message(text) => vec![Outgoing::from(Transaction::request(

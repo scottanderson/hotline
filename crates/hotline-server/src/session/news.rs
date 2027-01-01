@@ -3,7 +3,7 @@
 use hotline_proto::consts::Access;
 use hotline_proto::types::HlPath;
 use hotline_proto::{Encode, FieldId, TryEncode};
-use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
+use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction, fields};
 
 use super::connection::{MAX_FLAT_NEWS_LEN, Reply, Session};
 use crate::flood::FloodEvent;
@@ -188,7 +188,13 @@ impl Session {
         let id = tx.u32(FieldId::NewsArtID).unwrap_or(0);
         let detail = state.news_article(&self.login, &path, id).await?;
 
-        let mut fields = vec![
+        // The reply names the requested flavor, also when the article has no body in it.
+        let requested_flavor = tx.string(FieldId::NewsArtDataFlav).unwrap_or_default();
+        let body = detail
+            .data
+            .get(requested_flavor.as_str())
+            .map(|data| body_to_wire(&requested_flavor, data, self.encoding()));
+        let fields = fields![
             Field::string(FieldId::NewsArtTitle, detail.title.into_string()),
             Field::string(FieldId::NewsArtPoster, detail.poster.into_string()),
             Field::bytes(FieldId::NewsArtDate, state.wire_date(detail.date).encode()),
@@ -196,19 +202,9 @@ impl Session {
             Field::u32(FieldId::NewsArtNextArt, detail.next_id),
             Field::u32(FieldId::NewsArtParentArt, detail.parent_id),
             Field::u32(FieldId::NewsArt1stChildArt, detail.first_child_id),
+            Field::string(FieldId::NewsArtDataFlav, requested_flavor),
+            Field::maybe(Field::bytes, FieldId::NewsArtData, body),
         ];
-        // The reply always echoes back the requested flavor, but only
-        // includes the article body when it matches what's stored.
-        let encoding = self.encoding();
-        let requested_flavor = tx.string(FieldId::NewsArtDataFlav).unwrap_or_default();
-        fields.push(Field::string(
-            FieldId::NewsArtDataFlav,
-            requested_flavor.clone(),
-        ));
-        if let Some(data) = detail.data.get(requested_flavor.as_str()) {
-            let data = body_to_wire(&requested_flavor, data, encoding);
-            fields.push(Field::bytes(FieldId::NewsArtData, data));
-        }
         Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 

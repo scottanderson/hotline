@@ -7,7 +7,7 @@ use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::htxf::{self, ForkHeader, ResumedFork};
 use hotline_proto::types::{self, HlPath};
-use hotline_proto::{Encode, Field, IncomingRequest, Outgoing, Transaction};
+use hotline_proto::{Encode, Field, IncomingRequest, Outgoing, Transaction, fields};
 
 use super::connection::{Reply, Session};
 use crate::account::AccessExtra;
@@ -166,11 +166,10 @@ impl Session {
             })
             .await;
         let waiting_count = state.admit_download(reference, self.user_id);
-        let mut fields = vec![Field::u32(FieldId::RefNum, reference.0)];
-        if waiting_count > 0 {
-            fields.push(Field::u32(FieldId::WaitingCount, waiting_count));
-        }
-        fields
+        fields![
+            Field::u32(FieldId::RefNum, reference.0),
+            (waiting_count > 0).then_some(Field::u32(FieldId::WaitingCount, waiting_count)),
+        ]
     }
 
     /// [`myTran_DownloadBanner`] (212): request the server banner image over
@@ -269,13 +268,13 @@ impl Session {
             })
             .await;
 
-        let mut fields = vec![Field::u32(FieldId::RefNum, reference.0)];
-        if resume {
-            fields.push(Field::bytes(
+        let fields = fields![
+            Field::u32(FieldId::RefNum, reference.0),
+            resume.then(|| Field::bytes(
                 FieldId::FileResumeData,
                 types::ResumeData { data, resource }.encode(),
-            ));
-        }
+            )),
+        ];
         self.record_activity(Activity::Upload { name: name.into() }, state)
             .await;
         Ok(vec![Outgoing::from(tx.reply(fields))])

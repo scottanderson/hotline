@@ -24,6 +24,14 @@ impl BannerKind {
             Self::Image { format } => *format,
         }
     }
+
+    /// The URL of a [`BannerKind::Url`] banner.
+    pub(crate) fn into_url(self) -> Option<String> {
+        match self {
+            Self::Url(url) => Some(url),
+            Self::Image { .. } => None,
+        }
+    }
 }
 
 #[cfg(test)]

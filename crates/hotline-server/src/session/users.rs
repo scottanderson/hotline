@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use hotline_proto::FieldId;
 use hotline_proto::consts::Access;
 use hotline_proto::types::{MsgOption, UserNameWithInfo};
-use hotline_proto::{Encode, Field, IncomingRequest, Opcode, Outgoing, Transaction};
+use hotline_proto::{Encode, Field, IncomingRequest, Opcode, Outgoing, Transaction, fields};
 
 use super::connection::{KickBan, Reply, Session};
 use crate::account::AccessExtra;
@@ -194,16 +194,16 @@ impl Session {
             replies.extend(self.refusal_bounce(target_id, target, false));
         }
         if !refuses_pm && !message.is_empty() {
-            let mut fields = vec![
+            let quote = tx
+                .non_empty_string(FieldId::QuotingMsg)
+                .map(|quote| self.cut_string(limits.message, quote));
+            let fields = fields![
                 Field::u16(FieldId::UserID, self.user_id),
                 Field::string(FieldId::UserName, self.name.to_string()),
                 Field::u16(FieldId::Options, options),
                 Field::string(FieldId::Data, message),
+                Field::maybe(Field::string, FieldId::QuotingMsg, quote),
             ];
-            if let Some(quote) = tx.non_empty_string(FieldId::QuotingMsg) {
-                let quote = self.cut_string(limits.message, quote);
-                fields.push(Field::string(FieldId::QuotingMsg, quote));
-            }
             state
                 .send_to(target_id, Transaction::request(Opcode::ServerMsg, fields))
                 .await;

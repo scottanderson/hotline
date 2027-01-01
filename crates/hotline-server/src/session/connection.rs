@@ -16,7 +16,7 @@ use hotline_proto::text_encoding::{Encoding, EncodingHandle};
 use hotline_proto::types::{UserChangeOptions, UserFlags, UserNameWithInfo};
 use hotline_proto::{
     ClientHandshake, Encode, Field, Incoming, IncomingRequest, Opcode, Outgoing, OutgoingRequest,
-    ServerHandshake, Transaction,
+    ServerHandshake, Transaction, fields,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -27,7 +27,6 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 use super::accounts::ACCOUNT_DELETED;
 use crate::account::AccessExtra;
 use crate::activity::{Activity, ActivityEntry};
-use crate::banner::BannerKind;
 use crate::console::fields::parse_access_fields;
 use crate::error::{Result, ServerError};
 use crate::flood::{FloodDecision, FloodEvent};
@@ -781,10 +780,10 @@ impl Session {
             return None;
         }
         let kind = state.banner_kind().await?;
-        let mut fields = vec![Field::bytes(FieldId::ServerBannerType, kind.type_tag())];
-        if let BannerKind::Url(url) = kind {
-            fields.push(Field::string(FieldId::ServerBannerUrl, url));
-        }
+        let fields = fields![
+            Field::bytes(FieldId::ServerBannerType, kind.type_tag()),
+            Field::maybe(Field::string, FieldId::ServerBannerUrl, kind.into_url()),
+        ];
         Some(Transaction::request(Opcode::ServerBanner, fields).into())
     }
 
