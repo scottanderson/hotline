@@ -39,7 +39,8 @@ impl Fields<'_> {
     /// This list as a peer reads it after [`Fields::try_encode`] with `encoding`.
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn received(&self, encoding: Encoding) -> Result<Vec<Field<Received>>> {
-        self.0.iter().map(|f| f.received(encoding)).collect()
+        let encoded = self.try_encode(encoding)?;
+        Fields::decode(&encoded, encoding)
     }
 }
 

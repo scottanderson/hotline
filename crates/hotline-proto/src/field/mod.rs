@@ -134,7 +134,7 @@ impl<'a> Field<Built<'a>> {
     }
 
     /// This field as a peer reads it after [`Field::try_encode`] with `encoding`.
-    #[cfg(any(test, feature = "test-util"))]
+    #[cfg(test)]
     pub(crate) fn received(&self, encoding: Encoding) -> Result<Field<Received>> {
         let encoded = self.try_encode(encoding)?;
         let (field, _) = Field::decode(&encoded, encoding)?;
@@ -328,6 +328,19 @@ mod tests {
             f.try_encode(encoding),
             Err(ProtoError::TooLong {
                 what: "field data",
+                len: 65536
+            })
+        ));
+    }
+
+    #[test]
+    fn received_rejects_more_than_65535_fields() {
+        let fields = vec![Field::u16(FieldId::Data, 0); 65536];
+        let received = Fields(&fields).received(text_encoding::DEFAULT);
+        assert!(matches!(
+            received,
+            Err(ProtoError::TooLong {
+                what: "field count",
                 len: 65536
             })
         ));
