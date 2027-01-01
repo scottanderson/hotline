@@ -11,7 +11,7 @@ use hotline_proto::text_encoding::EncodingHandle;
 use hotline_proto::types::{self, FileNameWithInfo, HlPath, MsgOption, UserNameWithInfo};
 use hotline_proto::{
     Built, ClientHandshake, Field, FieldId, Incoming, IncomingReply, Opcode, OutgoingRequest,
-    ServerHandshake, Transaction,
+    ServerHandshake, Transaction, fields,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -24,7 +24,6 @@ use crate::client_event::ClientEvent;
 use crate::client_info_text::ClientInfoText;
 use crate::client_user_info::ClientUserInfo;
 use crate::error::{ClientError, Result};
-use crate::fields::fields;
 use crate::file_download::FileDownload;
 use crate::file_upload::FileUpload;
 use crate::folder_download::FolderDownload;

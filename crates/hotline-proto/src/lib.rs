@@ -12,6 +12,7 @@ mod decode;
 mod encode;
 mod error;
 mod field;
+mod fields;
 mod handshake;
 #[cfg(test)]
 mod hl_protocol_md;

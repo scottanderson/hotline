@@ -1,11 +1,10 @@
 //! File and folder operations other than transfers and listings.
 
 use hotline_proto::types::HlPath;
-use hotline_proto::{Field, FieldId, Opcode};
+use hotline_proto::{Field, FieldId, Opcode, fields};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
-use crate::fields::fields;
 
 /// A file or folder's [`myTran_GetFileInfo`] (206) reply.
 ///

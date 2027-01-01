@@ -1,7 +1,5 @@
 use hotline_proto::types::UserChangeOptions;
-use hotline_proto::{Built, Field, FieldId};
-
-use crate::fields::fields;
+use hotline_proto::{Built, Field, FieldId, fields};
 
 /// This user's name, icon, and options, as [`myTran_Agreed`] (121) and
 /// [`myTran_SetClientUserInfo`] (304) send them.

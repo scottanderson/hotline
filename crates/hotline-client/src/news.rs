@@ -4,11 +4,10 @@ use hotline_proto::IncomingReply;
 use hotline_proto::types::{
     HlDate, HlPath, NewsArticleListData, NewsArticleSummary, NewsCategoryListEntry,
 };
-use hotline_proto::{Field, FieldId, Opcode, Transaction};
+use hotline_proto::{Field, FieldId, Opcode, Transaction, fields};
 
 use crate::client::HotlineClient;
 use crate::error::Result;
-use crate::fields::fields;
 
 /// The entries of a [`myTran_GetNewsCatNameList`] (370) reply. A reply whose
 /// first field is not [`myField_NewsCatListData15`] (323) lists

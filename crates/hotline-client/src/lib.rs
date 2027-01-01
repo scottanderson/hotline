@@ -36,7 +36,6 @@ mod client_event;
 mod client_info_text;
 mod client_user_info;
 mod error;
-mod fields;
 mod file_download;
 mod file_upload;
 mod files;
