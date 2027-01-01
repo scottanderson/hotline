@@ -554,7 +554,6 @@ mod tests {
 
     #[tokio::test]
     async fn del_news_item_removes_a_bundle_and_requires_news_delete_fldr() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
@@ -565,13 +564,11 @@ mod tests {
         let mut denied_access = Access::all();
         denied_access.remove(Access::NEWS_DELETE_FLDR);
         let denied_session = test_session("Bob", denied_access);
+        let path = HlPath::new(["Bundle"]);
         let delete = request(
             Opcode::DelNewsItem,
             1,
-            vec![Field::bytes(
-                FieldId::NewsPath,
-                HlPath::new(["Bundle"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::NewsPath, &path)],
         )?;
         assert!(
             denied_session
@@ -609,13 +606,13 @@ mod tests {
             .news_mkcategory("", &HlPath::default(), "General")
             .await
             .map_err(anyhow::Error::msg)?;
-        let path = HlPath::new(["General"]).try_encode(encoding)?;
-        let path_field = || Field::bytes(FieldId::NewsPath, path.clone());
+        let path = HlPath::new(["General"]);
+        let path_field = || Field::path(FieldId::NewsPath, &path);
 
         let post = request(
             Opcode::PostNewsArt,
             1,
-            vec![
+            fields![
                 path_field(),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
@@ -630,7 +627,7 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
 
-        let listcategory = request(Opcode::GetNewsArtNameList, 2, vec![path_field()])?;
+        let listcategory = request(Opcode::GetNewsArtNameList, 2, fields![path_field()])?;
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
@@ -644,7 +641,7 @@ mod tests {
         let getthread = request(
             Opcode::GetNewsArtData,
             3,
-            vec![
+            fields![
                 path_field(),
                 Field::u32(FieldId::NewsArtID, 1),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
@@ -670,7 +667,7 @@ mod tests {
         let delete = request(
             Opcode::DelNewsArt,
             4,
-            vec![path_field(), Field::u32(FieldId::NewsArtID, 1)],
+            fields![path_field(), Field::u32(FieldId::NewsArtID, 1)],
         )?;
         let [reply] = session
             .on_del_news_art(&delete, &state)
@@ -679,7 +676,7 @@ mod tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("not one reply"))?;
         assert!(!reply.is_error());
-        let listcategory = request(Opcode::GetNewsArtNameList, 5, vec![path_field()])?;
+        let listcategory = request(Opcode::GetNewsArtNameList, 5, fields![path_field()])?;
         let [reply] = session
             .on_get_news_art_name_list(&listcategory, &state)
             .await
@@ -704,13 +701,12 @@ mod tests {
             .await
             .map_err(anyhow::Error::msg)?;
         let path = HlPath::new(["General"]);
-        let encoded = path.try_encode(encoding)?;
-        let path_field = || Field::bytes(FieldId::NewsPath, encoded.clone());
+        let path_field = || Field::path(FieldId::NewsPath, &path);
 
         let post = request(
             Opcode::PostNewsArt,
             1,
-            vec![
+            fields![
                 path_field(),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
@@ -739,8 +735,8 @@ mod tests {
         let get = request(
             Opcode::GetNewsArtData,
             2,
-            vec![
-                Field::bytes(FieldId::NewsPath, path.try_encode(utf8)?),
+            fields![
+                Field::path(FieldId::NewsPath, &path),
                 Field::u32(FieldId::NewsArtID, 1),
                 Field::string(FieldId::NewsArtDataFlav, "text/plain"),
             ],
@@ -798,7 +794,6 @@ mod tests {
 
     #[tokio::test]
     async fn post_news_art_without_a_title_or_a_flavor_stores_them_empty() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
@@ -810,8 +805,8 @@ mod tests {
         let post = request(
             Opcode::PostNewsArt,
             1,
-            vec![
-                Field::bytes(FieldId::NewsPath, path.try_encode(encoding)?),
+            fields![
+                Field::path(FieldId::NewsPath, &path),
                 Field::bytes(FieldId::NewsArtData, b"body".to_vec()),
             ],
         )?;
@@ -898,13 +893,11 @@ mod tests {
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["General"]);
         let mkcategory = request(
             Opcode::NewNewsCat,
             1,
-            vec![Field::bytes(
-                FieldId::NewsPath,
-                HlPath::new(["General"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::NewsPath, &path)],
         )?;
         let [reply] = session
             .on_new_news_cat(&mkcategory, &state)
@@ -924,19 +917,16 @@ mod tests {
 
     #[tokio::test]
     async fn new_news_cat_in_a_missing_bundle_is_an_error() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["Nope"]);
         let mkcategory = request(
             Opcode::NewNewsCat,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::NewsCatName, "General"),
-                Field::bytes(
-                    FieldId::NewsPath,
-                    HlPath::new(["Nope"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::NewsPath, &path),
             ],
         )?;
         assert_eq!(session
@@ -947,7 +937,6 @@ mod tests {
 
     #[tokio::test]
     async fn del_news_art_without_an_article_id_finds_no_article() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let session = test_session("Alice", Access::all());
         state
@@ -955,13 +944,11 @@ mod tests {
             .await
             .map_err(anyhow::Error::msg)?;
 
+        let path = HlPath::new(["General"]);
         let delete = request(
             Opcode::DelNewsArt,
             1,
-            vec![Field::bytes(
-                FieldId::NewsPath,
-                HlPath::new(["General"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::NewsPath, &path)],
         )?;
         assert_eq!(
             session.on_del_news_art(&delete, &state).await,
@@ -1001,14 +988,12 @@ mod tests {
             .await
             .map_err(anyhow::Error::msg)?;
 
+        let path = HlPath::new(["General"]);
         let post = request(
             Opcode::PostNewsArt,
             1,
-            vec![
-                Field::bytes(
-                    FieldId::NewsPath,
-                    HlPath::new(["General"]).try_encode(encoding)?,
-                ),
+            fields![
+                Field::path(FieldId::NewsPath, &path),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, Vec::new()),
             ],
@@ -1033,16 +1018,13 @@ mod tests {
                 Some("refused".into())
             }
         }
-        let encoding = text_encoding::DEFAULT;
         let session = test_session("Alice", Access::all());
+        let path = HlPath::new(["General"]);
         let post = request(
             Opcode::PostNewsArt,
             1,
-            vec![
-                Field::bytes(
-                    FieldId::NewsPath,
-                    HlPath::new(["General"]).try_encode(encoding)?,
-                ),
+            fields![
+                Field::path(FieldId::NewsPath, &path),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"hi".to_vec()),
             ],
@@ -1073,7 +1055,6 @@ mod tests {
 
     #[tokio::test]
     async fn post_news_art_denied_without_post_news_art() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let state = Arc::<SharedState>::default();
         let mut access = Access::all();
         access.remove(Access::POST_NEWS_ART);
@@ -1083,14 +1064,12 @@ mod tests {
             .await
             .map_err(anyhow::Error::msg)?;
 
+        let path = HlPath::new(["General"]);
         let post = request(
             Opcode::PostNewsArt,
             1,
-            vec![
-                Field::bytes(
-                    FieldId::NewsPath,
-                    HlPath::new(["General"]).try_encode(encoding)?,
-                ),
+            fields![
+                Field::path(FieldId::NewsPath, &path),
                 Field::string(FieldId::NewsArtTitle, "Hello"),
                 Field::bytes(FieldId::NewsArtData, b"x".to_vec()),
             ],

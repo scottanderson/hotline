@@ -1241,13 +1241,11 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Drop Box"]);
         let list = request(
             Opcode::GetFileNameList,
             1,
-            vec![Field::bytes(
-                FieldId::FilePath,
-                HlPath::new(["Drop Box"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::FilePath, &path)],
         )?;
         let [reply] = session
             .on_get_file_name_list(&list, &state)
@@ -1270,19 +1268,16 @@ mod tests {
 
     #[tokio::test]
     async fn file_list_of_a_dropbox_is_visible_with_view_drop_boxes() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["Drop Box"]);
         let list = request(
             Opcode::GetFileNameList,
             1,
-            vec![Field::bytes(
-                FieldId::FilePath,
-                HlPath::new(["Drop Box"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::FilePath, &path)],
         )?;
         let [reply] = session
             .on_get_file_name_list(&list, &state)
@@ -1299,7 +1294,6 @@ mod tests {
     #[tokio::test]
     async fn download_file_from_a_dropbox_is_denied_without_view_drop_boxes() -> anyhow::Result<()>
     {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
@@ -1307,15 +1301,13 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Drop Box"]);
         let get = request(
             Opcode::DownloadFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "secret.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         assert!(session.on_download_file(&get, &state).await.is_err());
@@ -1324,7 +1316,6 @@ mod tests {
 
     #[tokio::test]
     async fn delete_file_in_a_dropbox_succeeds_without_view_drop_boxes() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
@@ -1332,15 +1323,13 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Drop Box"]);
         let delete = request(
             Opcode::DeleteFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "secret.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         let [reply] = session
@@ -1369,15 +1358,13 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Drop Box"]);
         let r#move = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "secret.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
                 Field::bytes(
                     FieldId::FileNewPath,
                     HlPath::default().try_encode(encoding)?,
@@ -1405,15 +1392,13 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Drop Box"]);
         let alias = request(
             Opcode::MakeFileAlias,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "secret.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
                 Field::bytes(
                     FieldId::FileNewPath,
                     HlPath::default().try_encode(encoding)?,
@@ -1432,7 +1417,6 @@ mod tests {
 
     #[tokio::test]
     async fn get_file_info_in_a_dropbox_is_denied_without_view_drop_boxes() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
@@ -1441,15 +1425,13 @@ mod tests {
         let mut session = test_session("Alice", access);
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
 
+        let path = HlPath::new(["Drop Box"]);
         let getinfo = request(
             Opcode::GetFileInfo,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "secret.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         assert!(session.on_get_file_info(&getinfo, &state).await.is_err());
@@ -1478,7 +1460,6 @@ mod tests {
 
     #[tokio::test]
     async fn set_file_info_in_a_dropbox_is_denied_without_view_drop_boxes() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Drop Box"]), "secret.txt", *b"hi")?;
         let state = state_with_files(files);
@@ -1486,16 +1467,14 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Drop Box"]);
         let setinfo = request(
             Opcode::SetFileInfo,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "secret.txt"),
                 Field::string(FieldId::FileNewName, "renamed.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         assert!(session.on_set_file_info(&setinfo, &state).await.is_err());
@@ -1504,7 +1483,6 @@ mod tests {
 
     #[tokio::test]
     async fn move_file_into_a_dropbox_succeeds_without_view_drop_boxes() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         files.seed(&HlPath::new(["Drop Box"]), "placeholder.txt", *b"hi")?;
@@ -1513,15 +1491,13 @@ mod tests {
         access.remove(Access::VIEW_DROP_BOXES);
         let session = test_session("Alice", access);
 
+        let new_path = HlPath::new(["Drop Box"]);
         let move_tx = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Drop Box"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         let [reply] = session
@@ -1983,7 +1959,6 @@ mod tests {
 
     #[tokio::test]
     async fn upload_file_into_a_dropbox_is_allowed_without_upload_anywhere() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Uploads"]), "b.txt", *b"")?;
         let state = state_with_files(files);
@@ -1991,15 +1966,13 @@ mod tests {
         access.remove(Access::UPLOAD_ANYWHERE);
         let session = test_session("Alice", access);
 
+        let path = HlPath::new(["Uploads"]);
         let put = request(
             Opcode::UploadFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    hotline_proto::types::HlPath::new(["Uploads"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         let [reply] = session
@@ -2378,20 +2351,17 @@ mod tests {
 
     #[tokio::test]
     async fn upload_file_to_a_missing_folder_is_an_error() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["Nope"]);
         let put = request(
             Opcode::UploadFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Nope"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         assert_eq!(session
@@ -2402,21 +2372,18 @@ mod tests {
 
     #[tokio::test]
     async fn upload_file_into_a_file_is_an_error() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hello")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["a.txt"]);
         let put = request(
             Opcode::UploadFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "b.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["a.txt"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         assert!(session.on_upload_file(&put, &state).await.is_err());
@@ -2488,19 +2455,16 @@ mod tests {
     #[tokio::test]
     async fn delete_file_without_a_file_name_deletes_the_last_name_of_the_path()
     -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Sub"]), "a.txt", *b"bye")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["Sub", "a.txt"]);
         let delete = request(
             Opcode::DeleteFile,
             1,
-            vec![Field::bytes(
-                FieldId::FilePath,
-                HlPath::new(["Sub", "a.txt"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::FilePath, &path)],
         )?;
         let [reply] = session
             .on_delete_file(&delete, &state)
@@ -2520,19 +2484,16 @@ mod tests {
 
     #[tokio::test]
     async fn new_folder_in_a_missing_folder_is_an_error() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["Nope"]);
         let mkdir = request(
             Opcode::NewFolder,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "New"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Nope"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
             ],
         )?;
         assert_eq!(
@@ -2566,21 +2527,18 @@ mod tests {
 
     #[tokio::test]
     async fn move_file_to_a_missing_folder_is_an_error() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let new_path = HlPath::new(["Nope"]);
         let move_tx = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Nope"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         assert_eq!(
@@ -2870,13 +2828,11 @@ mod tests {
         let mut session = test_session("Alice", Access::all());
         session.access_extra.insert(AccessExtra::FILE_GETINFO);
 
+        let path = HlPath::new(["a.txt"]);
         let getinfo = request(
             Opcode::GetFileInfo,
             1,
-            vec![Field::bytes(
-                FieldId::FilePath,
-                HlPath::new(["a.txt"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::FilePath, &path)],
         )?;
         let [reply] = session
             .on_get_file_info(&getinfo, &state)
@@ -3054,7 +3010,6 @@ mod tests {
 
     #[tokio::test]
     async fn move_file_moves_a_partial_upload_by_its_listed_name() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let partial = crate::file::partial_upload_name("a.txt");
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"done")?;
@@ -3063,15 +3018,13 @@ mod tests {
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let new_path = HlPath::new(["Sub"]);
         let move_tx = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, partial.clone()),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         let [reply] = session
@@ -3416,17 +3369,14 @@ mod tests {
     #[tokio::test]
     async fn new_folder_derives_name_from_file_path_when_file_name_is_absent() -> anyhow::Result<()>
     {
-        let encoding = text_encoding::DEFAULT;
         let state = state_with_files(crate::file::InMemoryFileProvider::default());
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["NewFolder"]);
         let mkdir = request(
             Opcode::NewFolder,
             1,
-            vec![Field::bytes(
-                FieldId::FilePath,
-                HlPath::new(["NewFolder"]).try_encode(encoding)?,
-            )],
+            fields![Field::path(FieldId::FilePath, &path)],
         )?;
         let [reply] = session
             .on_new_folder(&mkdir, &state)
@@ -3445,22 +3395,19 @@ mod tests {
 
     #[tokio::test]
     async fn move_file_relocates_a_file() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         files.seed(&HlPath::new(["Sub"]), ".keep", *b"")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let new_path = HlPath::new(["Sub"]);
         let move_tx = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         let [reply] = session
@@ -3486,21 +3433,18 @@ mod tests {
 
     #[tokio::test]
     async fn move_file_to_root_treats_an_absent_new_path_as_root() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::new(["Sub"]), "a.txt", *b"hi")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let path = HlPath::new(["Sub"]);
         let move_tx = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FilePath,
-                    HlPath::new(["Sub"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FilePath, &path),
                 // No FileNewPath field: the destination is the root directory.
             ],
         )?;
@@ -3527,7 +3471,6 @@ mod tests {
 
     #[tokio::test]
     async fn move_file_denied_without_move_files() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
@@ -3535,15 +3478,13 @@ mod tests {
         access.remove(Access::MOVE_FILE);
         let session = test_session("Alice", access);
 
+        let new_path = HlPath::new(["Sub"]);
         let move_tx = request(
             Opcode::MoveFile,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         assert!(session.on_move_file(&move_tx, &state).await.is_err());
@@ -3552,7 +3493,6 @@ mod tests {
 
     #[tokio::test]
     async fn make_file_alias_denied_without_make_aliases() -> anyhow::Result<()> {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         let state = state_with_files(files);
@@ -3560,15 +3500,13 @@ mod tests {
         access.remove(Access::MAKE_ALIAS);
         let session = test_session("Alice", access);
 
+        let new_path = HlPath::new(["Sub"]);
         let symlink = request(
             Opcode::MakeFileAlias,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         assert!(session.on_make_file_alias(&symlink, &state).await.is_err());
@@ -3578,22 +3516,19 @@ mod tests {
     #[tokio::test]
     async fn make_file_alias_creates_an_alias_reachable_at_the_new_location() -> anyhow::Result<()>
     {
-        let encoding = text_encoding::DEFAULT;
         let files = crate::file::InMemoryFileProvider::default();
         files.seed(&HlPath::default(), "a.txt", *b"hi")?;
         files.seed(&HlPath::new(["Sub"]), "b.txt", *b"")?;
         let state = state_with_files(files);
         let session = test_session("Alice", Access::all());
 
+        let new_path = HlPath::new(["Sub"]);
         let symlink = request(
             Opcode::MakeFileAlias,
             1,
-            vec![
+            fields![
                 Field::string(FieldId::FileName, "a.txt"),
-                Field::bytes(
-                    FieldId::FileNewPath,
-                    HlPath::new(["Sub"]).try_encode(encoding)?,
-                ),
+                Field::path(FieldId::FileNewPath, &new_path),
             ],
         )?;
         let [reply] = session

@@ -7,7 +7,7 @@ use std::time::Instant;
 use anyhow::Context;
 use hotline_proto::consts::Access;
 use hotline_proto::text_encoding::{self, EncodingHandle};
-use hotline_proto::{Field, IncomingRequest, Opcode, Outgoing, Transaction};
+use hotline_proto::{Built, Field, IncomingRequest, Opcode, Outgoing, Transaction};
 
 use super::connection::{Session, SessionState};
 use crate::account::AccessExtra;
@@ -41,7 +41,7 @@ pub(super) fn test_session(name: &str, access: Access) -> Session {
 pub(super) fn request(
     opcode: Opcode,
     id: u32,
-    fields: Vec<Field>,
+    fields: Vec<Field<Built<'_>>>,
 ) -> hotline_proto::Result<Transaction<IncomingRequest>> {
     Transaction::request(opcode, fields)
         .with_id(id)
