@@ -11,7 +11,7 @@
 /// let subject: Option<&str> = None;
 /// let fields = fields![
 ///     Field::u32(FieldId::ChatID, 1),
-///     subject.map(|subject| Field::string(FieldId::ChatSubject, subject)),
+///     Field::maybe(Field::string, FieldId::ChatSubject, subject),
 /// ];
 /// assert_eq!(fields, [Field::u32(FieldId::ChatID, 1)]);
 /// ```

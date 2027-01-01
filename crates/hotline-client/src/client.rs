@@ -428,7 +428,7 @@ impl HotlineClient {
         let name = (ban == Ban::Permanent).then_some(name);
         let fields = fields![
             Field::u16(FieldId::UserID, user_id),
-            ban.options().map(|v| Field::u16(FieldId::Options, v)),
+            Field::maybe(Field::u16, FieldId::Options, ban.options()),
             Field::non_empty_string(FieldId::Data, name),
         ];
         self.request(Opcode::DisconnectUser, fields).await?;

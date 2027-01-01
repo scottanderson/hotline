@@ -147,6 +147,16 @@ impl<'a> Field<Built<'a>> {
         Some(Self::new(id, FieldValue::Path(path)))
     }
 
+    /// The field that `build` makes from `id` and the value, or `None` for no
+    /// value.
+    pub fn maybe<T>(
+        build: impl FnOnce(FieldId, T) -> Self,
+        id: FieldId,
+        value: Option<T>,
+    ) -> Option<Self> {
+        Some(build(id, value?))
+    }
+
     /// The bytes before `len` bytes of data: `field_id (2) | field_size (2)`.
     fn header(&self, len: usize) -> Result<[u8; PREFIX_LEN]> {
         let size = u16::try_from(len).map_err(|_| ProtoError::TooLong {
