@@ -781,10 +781,7 @@ impl Session {
             return None;
         }
         let kind = state.banner_kind().await?;
-        let mut fields = vec![Field::bytes(
-            FieldId::ServerBannerType,
-            kind.type_tag().to_vec(),
-        )];
+        let mut fields = vec![Field::bytes(FieldId::ServerBannerType, kind.type_tag())];
         if let BannerKind::Url(url) = kind {
             fields.push(Field::string(FieldId::ServerBannerUrl, url));
         }
