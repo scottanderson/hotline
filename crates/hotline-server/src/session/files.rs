@@ -46,60 +46,6 @@ impl Session {
         Ok(vec![Outgoing::from(tx.reply(fields))])
     }
 
-    /// Decode a path field, [`myField_FilePath`] (202) or [`myField_FileNewPath`]
-    /// (212).
-    /// An absent field is the root directory.
-    ///
-    /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
-    /// [`myField_FileNewPath`]: hotline_proto::FieldId::FileNewPath
-    pub(super) fn path_field(
-        &self,
-        tx: &Transaction<IncomingRequest>,
-        id: FieldId,
-    ) -> std::result::Result<HlPath, &'static str> {
-        let encoding = self.encoding();
-        match tx
-            .field(id)
-            .map(|field| HlPath::decode(field.as_bytes(), encoding))
-        {
-            Some(Ok(path)) => Ok(path),
-            Some(Err(_)) => Err("malformed file path"),
-            None => Ok(HlPath::default()),
-        }
-    }
-
-    /// A request's target: [`myField_FileName`] (201) in the folder
-    /// [`myField_FilePath`] (202). With no name, the target is the last name
-    /// of the path.
-    ///
-    /// [`myField_FileName`]: hotline_proto::FieldId::FileName
-    /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
-    pub(super) fn file_name_and_dir(
-        &self,
-        tx: &Transaction<IncomingRequest>,
-    ) -> std::result::Result<(String, HlPath), &'static str> {
-        let path = self.path_field(tx, FieldId::FilePath)?;
-        if let Some(name) = tx.non_empty_string(FieldId::FileName) {
-            return Ok((name, path));
-        }
-        let (dir, name) = path.split_last();
-        Ok((name, dir))
-    }
-
-    /// An upload's [`myField_FileName`] (201) and its folder,
-    /// [`myField_FilePath`] (202).
-    ///
-    /// [`myField_FileName`]: hotline_proto::FieldId::FileName
-    /// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
-    fn upload_name_and_dir(
-        &self,
-        tx: &Transaction<IncomingRequest>,
-    ) -> std::result::Result<(String, HlPath), &'static str> {
-        let name = tx.string(FieldId::FileName).unwrap_or_default();
-        let path = self.path_field(tx, FieldId::FilePath)?;
-        Ok((name, path))
-    }
-
     /// [`myTran_DownloadFile`] (202): start a download. Allocates a transfer
     /// reference and tells the client the total byte count (flattened-object
     /// overhead plus the data and resource forks) to expect on the data
@@ -122,7 +68,7 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = self.file_name_and_dir(tx)?;
+        let (name, dir) = file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let data_size = state
@@ -272,7 +218,7 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = self.upload_name_and_dir(tx)?;
+        let (name, dir) = upload_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let name = store.stored_name(&name)?;
@@ -353,7 +299,7 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = self.file_name_and_dir(tx)?;
+        let (name, dir) = file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let items = state
@@ -406,7 +352,7 @@ impl Session {
             Err(reason)?;
         }
 
-        let (name, dir) = self.upload_name_and_dir(tx)?;
+        let (name, dir) = upload_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let name = store.stored_name(&name)?;
@@ -491,7 +437,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
-        let (name, dir) = self.file_name_and_dir(tx)?;
+        let (name, dir) = file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         state
             .delete_file(requester, &dir, &name, self.access)
@@ -511,7 +457,7 @@ impl Session {
             let reason = "You are not allowed to create folders.";
             Err(reason)?;
         }
-        let (name, dir) = self.file_name_and_dir(tx)?;
+        let (name, dir) = file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let name = store.stored_name(&name)?;
@@ -537,7 +483,7 @@ impl Session {
             let reason = "You are not allowed to view a file's information.";
             Err(reason)?;
         }
-        let (name, dir) = self.file_name_and_dir(tx)?;
+        let (name, dir) = file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let info = state
@@ -587,7 +533,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
-        let (name, dir) = self.file_name_and_dir(tx)?;
+        let (name, dir) = file_name_and_dir(tx)?;
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let new_name = tx
@@ -632,8 +578,8 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
         state: &SharedState,
     ) -> Reply {
-        let (name, dir) = self.file_name_and_dir(tx)?;
-        let to_dir = self.path_field(tx, FieldId::FileNewPath)?;
+        let (name, dir) = file_name_and_dir(tx)?;
+        let to_dir = path_field(tx, FieldId::FileNewPath)?;
         let requester = FileRequester { login: &self.login };
         state
             .move_file(requester, &dir, &name, &to_dir, self.access)
@@ -653,8 +599,8 @@ impl Session {
             let reason = "You are not allowed to make aliases.";
             Err(reason)?;
         }
-        let (name, dir) = self.file_name_and_dir(tx)?;
-        let link_dir = self.path_field(tx, FieldId::FileNewPath)?;
+        let (name, dir) = file_name_and_dir(tx)?;
+        let link_dir = path_field(tx, FieldId::FileNewPath)?;
         let link_name = tx
             .string(FieldId::FileNewName)
             .unwrap_or_else(|| name.clone());
@@ -674,6 +620,49 @@ impl Session {
             .await?;
         Ok(vec![Outgoing::from(tx.reply(vec![]))])
     }
+}
+
+/// Decode a path field, [`myField_FilePath`] (202) or [`myField_FileNewPath`]
+/// (212).
+/// An absent field is the root directory.
+///
+/// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
+/// [`myField_FileNewPath`]: hotline_proto::FieldId::FileNewPath
+fn path_field(
+    tx: &Transaction<IncomingRequest>,
+    id: FieldId,
+) -> std::result::Result<HlPath, &'static str> {
+    tx.path(id).map_err(|_| "malformed file path")
+}
+
+/// A request's target: [`myField_FileName`] (201) in the folder
+/// [`myField_FilePath`] (202). With no name, the target is the last name
+/// of the path.
+///
+/// [`myField_FileName`]: hotline_proto::FieldId::FileName
+/// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
+fn file_name_and_dir(
+    tx: &Transaction<IncomingRequest>,
+) -> std::result::Result<(String, HlPath), &'static str> {
+    let path = path_field(tx, FieldId::FilePath)?;
+    if let Some(name) = tx.non_empty_string(FieldId::FileName) {
+        return Ok((name, path));
+    }
+    let (dir, name) = path.split_last();
+    Ok((name, dir))
+}
+
+/// An upload's [`myField_FileName`] (201) and its folder,
+/// [`myField_FilePath`] (202).
+///
+/// [`myField_FileName`]: hotline_proto::FieldId::FileName
+/// [`myField_FilePath`]: hotline_proto::FieldId::FilePath
+fn upload_name_and_dir(
+    tx: &Transaction<IncomingRequest>,
+) -> std::result::Result<(String, HlPath), &'static str> {
+    let name = tx.string(FieldId::FileName).unwrap_or_default();
+    let path = path_field(tx, FieldId::FilePath)?;
+    Ok((name, path))
 }
 
 /// A field with the display name of `code`, or with `code` itself when it
