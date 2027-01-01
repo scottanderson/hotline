@@ -35,7 +35,7 @@ impl Session {
         // `myField_FilePath` (202) is optional in the request; root is assumed
         // when absent.
         let encoding = self.encoding();
-        let dir = match tx.file_path(FieldId::FilePath) {
+        let dir = match tx.path(FieldId::FilePath) {
             Some(Ok(dir)) => dir,
             Some(Err(_)) => {
                 Err("Cannot get file list because the specified folder could not be found.")?

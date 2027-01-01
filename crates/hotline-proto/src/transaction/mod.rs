@@ -303,7 +303,7 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
     ///
     /// [`myField_FilePath`]: crate::FieldId::FilePath
     /// [`myField_FileNewPath`]: crate::FieldId::FileNewPath
-    pub fn file_path(&self, id: FieldId) -> Option<Result<HlPath>> {
+    pub fn path(&self, id: FieldId) -> Option<Result<HlPath>> {
         self.field(id)
             .map(|f| HlPath::decode(f.as_bytes(), f.encoding()))
     }
@@ -342,7 +342,7 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
     ///
     /// [`myField_NewsPath`]: crate::FieldId::NewsPath
     pub fn news_path(&self) -> Option<Result<HlPath>> {
-        self.file_path(FieldId::NewsPath)
+        self.path(FieldId::NewsPath)
     }
 
     /// The [`myField_NewsArtID`] (326) field, if present.
