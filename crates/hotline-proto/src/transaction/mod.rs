@@ -229,6 +229,11 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
         Fields(&self.fields).string(id)
     }
 
+    /// `id`'s field as text, or `None` if it is absent or empty.
+    pub fn non_empty_string(&self, id: FieldId) -> Option<String> {
+        self.string(id).filter(|text| !text.is_empty())
+    }
+
     /// `id`'s field as text plus the byte length of the text on the wire, if
     /// present.
     pub fn string_len(&self, id: FieldId) -> Option<(String, usize)> {
@@ -459,6 +464,21 @@ mod tests {
         let incoming =
             TransactionHeader::decode(&prefix).finish_decode(&[0, 0], text_encoding::DEFAULT)?;
         Ok(incoming)
+    }
+
+    #[test]
+    fn non_empty_string_is_none_for_an_absent_or_empty_field() -> anyhow::Result<()> {
+        let fields = vec![
+            Field::string(FieldId::UserName, ""),
+            Field::string(FieldId::Data, "hi"),
+        ];
+        let request = Transaction::request(Opcode::ChatMsg, fields)
+            .with_id(1)
+            .received(text_encoding::DEFAULT)?;
+        assert_eq!(request.non_empty_string(FieldId::ChatSubject), None);
+        assert_eq!(request.non_empty_string(FieldId::UserName), None);
+        assert_eq!(request.non_empty_string(FieldId::Data), Some("hi".into()));
+        Ok(())
     }
 
     #[test]

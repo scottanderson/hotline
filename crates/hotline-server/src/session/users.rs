@@ -200,10 +200,7 @@ impl Session {
                 Field::u16(FieldId::Options, options),
                 Field::string(FieldId::Data, message),
             ];
-            if let Some(quote) = tx
-                .string(FieldId::QuotingMsg)
-                .filter(|quote| !quote.is_empty())
-            {
+            if let Some(quote) = tx.non_empty_string(FieldId::QuotingMsg) {
                 let quote = self.cut_string(limits.message, quote);
                 fields.push(Field::string(FieldId::QuotingMsg, quote));
             }

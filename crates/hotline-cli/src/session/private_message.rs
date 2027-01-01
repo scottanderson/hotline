@@ -45,8 +45,7 @@ impl ClientSession {
             from: from.into_boxed_str(),
             text: text.into_boxed_str(),
             quote: tx
-                .string(FieldId::QuotingMsg)
-                .filter(|quote| !quote.is_empty())
+                .non_empty_string(FieldId::QuotingMsg)
                 .map(String::into_boxed_str),
             reply: !matches!(
                 options.map(MsgOption::from),

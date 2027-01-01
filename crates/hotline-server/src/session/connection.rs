@@ -884,15 +884,13 @@ impl Session {
         self.automatic_response = options
             .contains(UserChangeOptions::AUTOMATIC_RESPONSE)
             .then(|| {
-                tx.string(FieldId::AutomaticResponse)
-                    .filter(|text| !text.is_empty())
-                    .map_or_else(
-                        || "I'm not able to respond right now. Please try later!".into(),
-                        |text| {
-                            self.cut_string(state.policy().text_limits().automatic_response, text)
-                                .into_boxed_str()
-                        },
-                    )
+                tx.non_empty_string(FieldId::AutomaticResponse).map_or_else(
+                    || Box::from("I'm not able to respond right now. Please try later!"),
+                    |text| {
+                        self.cut_string(state.policy().text_limits().automatic_response, text)
+                            .into_boxed_str()
+                    },
+                )
             });
     }
 

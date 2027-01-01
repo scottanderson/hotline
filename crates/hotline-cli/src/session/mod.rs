@@ -312,7 +312,7 @@ impl ClientSession {
     ///
     /// [`myTran_DisconnectMsg`]: hotline_proto::Opcode::DisconnectMsg
     fn apply_disconnect_msg(&mut self, tx: &Transaction<IncomingRequest>) -> EventOutcome {
-        match tx.string(FieldId::Data).filter(|text| !text.is_empty()) {
+        match tx.non_empty_string(FieldId::Data) {
             Some(text) => {
                 let reason = Disconnect::Message(display_text(&text).into());
                 EventOutcome::Disconnected(self.disconnect(reason))

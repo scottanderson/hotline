@@ -85,7 +85,7 @@ impl Session {
         tx: &Transaction<IncomingRequest>,
     ) -> std::result::Result<(String, HlPath), &'static str> {
         let path = self.path_field(tx, FieldId::FilePath)?;
-        if let Some(name) = tx.string(FieldId::FileName).filter(|name| !name.is_empty()) {
+        if let Some(name) = tx.non_empty_string(FieldId::FileName) {
             return Ok((name, path));
         }
         let (dir, name) = path.split_last();
@@ -597,8 +597,8 @@ impl Session {
         let requester = FileRequester { login: &self.login };
         let store = state.files_for(&self.login).await?;
         let new_name = tx
-            .string(FieldId::FileNewName)
-            .filter(|new_name| !new_name.is_empty() && *new_name != name)
+            .non_empty_string(FieldId::FileNewName)
+            .filter(|new_name| *new_name != name)
             .map(|new_name| store.stored_name(&new_name))
             .transpose()?;
         // A comment of one zero byte clears the comment.
