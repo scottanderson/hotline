@@ -298,14 +298,13 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
             .collect()
     }
 
-    /// A path field, [`myField_FilePath`] (202) or [`myField_FileNewPath`] (212),
-    /// decoded.
+    /// A path field, such as [`myField_FilePath`] (202), decoded. An absent
+    /// field is the root.
     ///
     /// [`myField_FilePath`]: crate::FieldId::FilePath
-    /// [`myField_FileNewPath`]: crate::FieldId::FileNewPath
-    pub fn path(&self, id: FieldId) -> Option<Result<HlPath>> {
-        self.field(id)
-            .map(|f| HlPath::decode(f.as_bytes(), f.encoding()))
+    pub fn path(&self, id: FieldId) -> Result<HlPath> {
+        let default = || Ok(HlPath::default());
+        self.field(id).map_or_else(default, Field::as_path)
     }
 
     /// The [`myField_UserLogin`] (105) field, deobfuscated, if present.
@@ -336,13 +335,6 @@ impl<K: Kind<FieldState = Received>> Transaction<K> {
     /// [`myField_UserIconID`]: crate::FieldId::UserIconID
     pub fn icon(&self) -> Option<u16> {
         self.field(FieldId::UserIconID).map(Field::as_u16)
-    }
-
-    /// The [`myField_NewsPath`] (325) field, decoded.
-    ///
-    /// [`myField_NewsPath`]: crate::FieldId::NewsPath
-    pub fn news_path(&self) -> Option<Result<HlPath>> {
-        self.path(FieldId::NewsPath)
     }
 
     /// The [`myField_NewsArtID`] (326) field, if present.

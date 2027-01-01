@@ -32,16 +32,10 @@ impl Session {
             Err(reason)?;
         }
 
-        // `myField_FilePath` (202) is optional in the request; root is assumed
-        // when absent.
         let encoding = self.encoding();
-        let dir = match tx.path(FieldId::FilePath) {
-            Some(Ok(dir)) => dir,
-            Some(Err(_)) => {
-                Err("Cannot get file list because the specified folder could not be found.")?
-            }
-            None => HlPath::default(),
-        };
+        let dir = tx
+            .path(FieldId::FilePath)
+            .map_err(|_| "Cannot get file list because the specified folder could not be found.")?;
 
         let requester = FileRequester { login: &self.login };
         let entries = state.list_files(requester, &dir, self.access).await?;

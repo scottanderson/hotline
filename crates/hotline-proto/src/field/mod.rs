@@ -249,6 +249,11 @@ impl Field<Received> {
         &self.state.bytes
     }
 
+    /// Interpret this field's data as a path.
+    pub fn as_path(&self) -> Result<HlPath> {
+        HlPath::decode(self.as_bytes(), self.encoding())
+    }
+
     /// Interpret this field's data as a nested [`Fields`] list.
     pub fn as_field_list(&self) -> Result<Vec<Self>> {
         Fields::decode(self.as_bytes(), self.encoding())
