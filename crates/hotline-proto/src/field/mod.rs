@@ -117,6 +117,15 @@ impl<'a> Field<Built<'a>> {
         Self::new(id, FieldValue::Text(value.into()))
     }
 
+    /// [`Field::string`], or `None` for no string or an empty one.
+    pub fn non_empty_string(id: FieldId, value: impl Into<Option<&'a str>>) -> Option<Self> {
+        let value = value.into()?;
+        if value.is_empty() {
+            return None;
+        }
+        Some(Self::string(id, value))
+    }
+
     /// Build a `LOGIN`/`PASSWORD`-style field: text obfuscated with
     /// Hotline's symmetric XOR-0xFF transform.
     pub fn obfuscated_string(id: FieldId, value: impl Into<Cow<'a, str>>) -> Self {
@@ -297,6 +306,17 @@ mod tests {
         let (decoded, _) = Field::decode(&f.try_encode(encoding)?, encoding)?;
         assert_eq!(decoded.as_string(), "h\u{e9}llo");
         Ok(())
+    }
+
+    #[test]
+    fn non_empty_string_gives_no_field_for_an_empty_string() {
+        let id = FieldId::FileNewName;
+        assert_eq!(Field::non_empty_string(id, None), None);
+        assert_eq!(Field::non_empty_string(id, ""), None);
+        assert_eq!(
+            Field::non_empty_string(id, "a"),
+            Some(Field::string(id, "a"))
+        );
     }
 
     #[test]

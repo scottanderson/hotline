@@ -23,6 +23,9 @@ pub struct FileInfo {
     pub comment: Box<str>,
 }
 
+/// The text that clears the comment of a file.
+const CLEARED: &str = "\0";
+
 impl HotlineClient {
     /// The file or folder `name` in the folder at `path` and its path field.
     pub(crate) fn name_fields<'a>(
@@ -87,15 +90,10 @@ impl HotlineClient {
         new_name: &str,
         comment: Option<&str>,
     ) -> Result<()> {
+        let comment = comment.map(|comment| if comment.is_empty() { CLEARED } else { comment });
         let mut fields = self.name_fields(path, name)?;
-        if !new_name.is_empty() {
-            fields.push(Field::string(FieldId::FileNewName, new_name));
-        }
-        match comment {
-            Some("") => fields.push(Field::bytes(FieldId::FileComment, vec![0])),
-            Some(comment) => fields.push(Field::string(FieldId::FileComment, comment)),
-            None => {}
-        }
+        fields.extend(Field::non_empty_string(FieldId::FileNewName, new_name));
+        fields.extend(Field::non_empty_string(FieldId::FileComment, comment));
         self.request(Opcode::SetFileInfo, fields).await?;
         Ok(())
     }
