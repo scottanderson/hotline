@@ -767,7 +767,7 @@ impl Session {
     /// If a banner is configured and this client's reported version can display
     /// one ([`myField_Vers`] (160) >= 151), build the [`myTran_ServerBanner`] (122)
     /// request: [`myField_ServerBannerType`] (152), plus [`myField_ServerBannerUrl`]
-    /// (153) for a URL banner. An image banner sends no URL; the client is
+    /// (153) if the banner has a URL. For an image banner, the client is
     /// expected to follow up with [`myTran_DownloadBanner`] (212).
     ///
     /// [`myField_Vers`]: hotline_proto::FieldId::Vers

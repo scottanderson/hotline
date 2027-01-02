@@ -14,14 +14,15 @@ use hotline_server::{BannerKind, BannerProvider, BoxedReader};
 pub(crate) struct FileBannerProvider {
     path: PathBuf,
     format: [u8; 4],
+    url: Option<String>,
 }
 
 impl FileBannerProvider {
     /// Opens `path`, inferring the wire format tag from its extension
     /// (`.jpg`/`.jpeg` -> `JPEG`, `.gif` -> `GIFf`, `.pct`/`.pict` ->
     /// `PICT`, `.bmp`/`.dib` -> `BMP `). Fails if `path` doesn't exist or
-    /// its extension isn't one of those.
-    pub(crate) async fn open(path: impl Into<PathBuf>) -> io::Result<Self> {
+    /// its extension isn't one of those. A click on the image opens `url`.
+    pub(crate) async fn open(path: impl Into<PathBuf>, url: Option<String>) -> io::Result<Self> {
         let path = path.into();
         tokio::fs::metadata(&path).await?;
         let format = format_from_extension(&path).ok_or_else(|| {
@@ -30,7 +31,7 @@ impl FileBannerProvider {
                 format!("{}: unrecognized banner image extension", path.display()),
             )
         })?;
-        Ok(Self { path, format })
+        Ok(Self { path, format, url })
     }
 }
 
@@ -50,6 +51,7 @@ impl BannerProvider for FileBannerProvider {
     async fn kind(&self) -> Option<BannerKind> {
         Some(BannerKind::Image {
             format: self.format,
+            url: self.url.clone(),
         })
     }
 
@@ -74,10 +76,31 @@ mod tests {
         let path = dir.path().join("banner.gif");
         tokio::fs::write(&path, b"GIF89a...").await?;
 
-        let provider = FileBannerProvider::open(&path).await?;
+        let provider = FileBannerProvider::open(&path, None).await?;
         assert_eq!(
             provider.kind().await,
-            Some(BannerKind::Image { format: *b"GIFf" })
+            Some(BannerKind::Image {
+                format: *b"GIFf",
+                url: None,
+            })
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reports_the_url_that_a_click_opens() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("banner.gif");
+        tokio::fs::write(&path, b"GIF89a...").await?;
+
+        let url = Some("http://example.com/".to_string());
+        let provider = FileBannerProvider::open(&path, url.clone()).await?;
+        assert_eq!(
+            provider.kind().await,
+            Some(BannerKind::Image {
+                format: *b"GIFf",
+                url,
+            })
         );
         Ok(())
     }
@@ -88,7 +111,7 @@ mod tests {
         let path = dir.path().join("banner.jpg");
         tokio::fs::write(&path, b"hello banner").await?;
 
-        let provider = FileBannerProvider::open(&path).await?;
+        let provider = FileBannerProvider::open(&path, None).await?;
         assert_eq!(provider.size().await?, 12);
 
         let mut reader = provider.open_read().await?;
@@ -103,7 +126,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("missing.jpg");
 
-        assert!(FileBannerProvider::open(&path).await.is_err());
+        assert!(FileBannerProvider::open(&path, None).await.is_err());
         Ok(())
     }
 
@@ -113,7 +136,7 @@ mod tests {
         let path = dir.path().join("banner.webp");
         tokio::fs::write(&path, b"...").await?;
 
-        assert!(FileBannerProvider::open(&path).await.is_err());
+        assert!(FileBannerProvider::open(&path, None).await.is_err());
         Ok(())
     }
 }

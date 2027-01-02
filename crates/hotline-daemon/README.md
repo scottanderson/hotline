@@ -163,7 +163,8 @@ matching server-only account flag.
 `--tracker host[:port]` registers the server with a tracker. Repeat it
 for more than one tracker. The name, description and password in each
 beacon use `--encoding`. `--banner` takes an image file, or an
-`http://` or `https://` URL.
+`http://` or `https://` URL. `--banner-url` gives the page that a click
+on the image file opens.
 
 ## Stopping
 

@@ -141,6 +141,11 @@ pub(crate) struct Args {
     #[arg(long)]
     pub banner: Option<String>,
 
+    /// Page that a click on the image of `--banner` opens. A URL banner
+    /// does not use it.
+    #[arg(long, requires = "banner")]
+    pub banner_url: Option<String>,
+
     /// Log more: `-v` adds debug lines and `-vv` trace lines.
     #[arg(short, long, action = ArgAction::Count, conflicts_with = "quiet")]
     pub verbose: u8,

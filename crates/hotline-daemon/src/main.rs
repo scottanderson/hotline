@@ -152,7 +152,7 @@ async fn main() -> anyhow::Result<()> {
         Some(value) if value.starts_with("http://") || value.starts_with("https://") => {
             Arc::new(UrlBannerProvider::new(value))
         }
-        Some(path) => FileBannerProvider::open(&path)
+        Some(path) => FileBannerProvider::open(&path, args.banner_url)
             .await
             .map(Arc::new)
             .with_context(|| format!("failed to open banner file {path} (--banner)"))?,

@@ -200,6 +200,7 @@ impl crate::banner::BannerProvider for TestImageBanner {
     async fn kind(&self) -> Option<crate::banner::BannerKind> {
         Some(crate::banner::BannerKind::Image {
             format: self.format,
+            url: None,
         })
     }
 
